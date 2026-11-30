@@ -1,0 +1,20 @@
+FORM JDF99C status=200 pages=4
+TextField | 0.0 | 1@156,629 | Enter the Tenant's name.
+CheckBox | 0.1 | 1@413,632=Yes | Check to include any other occupants.
+TextField | 1.1 | 1@232,546 | Enter the date by when the Tenancy must leave. (use MM/DD/YYYY format)
+TextField | 1.2 | 1@169,522 | Enter the time by when the Tenancy must leave. Use h:MM tt (ex: 9:30 am) format.
+RadioGroup | Group1.0 | 1@252,524=AM 1@310,524=PM | What time of day is the move out? opts=AM/PM
+RadioGroup | Group3.0 | 1@107,408=The home is being demolished or converted.  Explain in the space provided. 1@107,298=The landlord is making substantial home renovations or repairs. 2@107,706=For Landlord use. 2@107,594=Becuase the home is going up for sale. 2@107,540=Becuase no new rental agreement was reached. 2@107,486=Becuase the tenants have a history of late payments. | Why is the tenancy being terminated? opts=The home is being demolished or converted.  Explain in the space provided./The landlord is making substantial home renovations or repairs./For Landlord use./Becuase the home is going up for sale./Becuase no new rental agreement was reached./Becuase the tenants have a history of late payments.
+TextField | 3B.1 | 1@263,250 | Enter the expected completion date of the repairs/renovations. Use MM/DD/YYYY format.
+CheckBox | 3C.1 | 2@163,644=Yes | Check if the landlord or their spouse is on active duty in the U.S. Military.
+TextField | 3.0 | 2@108,237 | Explain the situation for why the tenant is being evicted.
+TextField | 4.1 | 2@175,192 | Enter the street address of the rental property. Enter the city, county, and other location information in the next fields.
+TextField | 4.2 | 2@128,175 | Enter the city the residential property is in.
+TextField | 4.3 | 2@340,175 | Enter the county the rental property is in.
+TextField | 5.1 | 2@154,114 | Place for signature signature. Print and sign the form, or type "/S/" and type name for e-signature.
+TextField | 5.2 | 2@138,81 | Enter the date the form was signed. Use MM/DD/YYYY format.
+RadioGroup | Group5.0 | 2@161,99=The Landlord 2@243,99=The Landlord's Agent 2@360,99=The Landlord's Attorney | Who is signing the form? opts=The Landlord/The Landlord's Agent/The Landlord's Attorney
+RadioGroup | Group6.0 | 3@143,643=By Personal Service 3@143,626=By Posting on the property.  Enter the date personal service was attempted in the space provided. | How was this form served? opts=By Personal Service/By Posting on the property.  Enter the date personal service was attempted in the space provided.
+TextField | 6.2 | 3@289,608 | Enter the date personal service was attempted and failed. Use MM/DD/YYYY format.
+TextField | 6.3 | 3@154,572 | Space for signature of person who served the form. Print and sign the form, or type "/S/" and type name for e-signature.
+TextField | 6.1 | 3@231,682 | Enter the date this notice was served. Use MM/DD/YYYY format.
