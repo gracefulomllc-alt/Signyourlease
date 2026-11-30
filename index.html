@@ -669,7 +669,10 @@
     app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading completed leases&hellip;</p>`;
     let items = [];
     try { const r = await fetch('/api/archive?key=' + encodeURIComponent(staffKey())); if (r.ok) items = (await r.json()).items || []; } catch (e) {}
-    const fmtTerm = (it) => it.termType === 'mtm' ? 'Month-to-month from ' + fmtDate(it.startDate) : (it.startDate ? fmtDate(it.startDate) + ' to ' + fmtDate(it.endDate) : '');
+    // a fixed lease that has ended (and wasn't replaced) is month-to-month now, per the lease's own continuation clause
+    const newestFor = {}; items.forEach(it => { const k = (it.property || '') + '|' + (it.tenant || ''); if (!newestFor[k] || (it.startDate || '') > (newestFor[k].startDate || '')) newestFor[k] = it; });
+    const fmtTerm = (it) => it.termType === 'mtm' ? 'Month-to-month from ' + fmtDate(it.startDate)
+      : (it.startDate ? fmtDate(it.startDate) + ' to ' + fmtDate(it.endDate) : '') + (it.endDate && it.endDate < todayISO() && newestFor[(it.property || '') + '|' + (it.tenant || '')] === it ? ' · now month-to-month since ' + fmtDate(addDaysISO(it.endDate, 1)) : '');
     const rows = (list) => list.length ? list.map(it => `
       <div style="padding:0.85rem 0;border-bottom:1px solid #F1E4D8;">
         <strong>${esc(it.tenant || 'Tenant')}</strong><br>
@@ -1502,6 +1505,7 @@
         <div class="card"><div class="section-label">Dates</div><div class="grid">
           ${f('cf-since', 'Tenant since', c.tenancyStart, 'date', 'First day this tenant lived at the property, under any lease. The for-cause law applies after 12 months.')}
           ${f('cf-lstart', 'Current lease start', c.leaseStart, 'date')}${f('cf-lend', 'Current lease end (blank if month-to-month)', c.leaseEnd, 'date')}
+          ${c.leaseEnd && c.leaseEnd < todayISO() ? `<p class="hint full" style="grid-column:1/-1;margin:0;">This lease ended ${esc(fmtDate(c.leaseEnd))}, so the tenant has been <strong>month-to-month since ${esc(fmtDate(addDaysISO(c.leaseEnd, 1)))}</strong> on the same terms (unless a new lease was signed).</p>` : ''}
         </div></div>
         <div class="card"><div class="section-label">Things that change the rules</div>
           ${chk('cf-sub', 'Tenant uses a housing voucher or other rent subsidy', c.subsidized, 'Notices give at least 30 days (HB25-1240).')}
@@ -3221,6 +3225,7 @@
       <div style="max-width:720px;margin:0 auto;">
         <h1 style="margin-bottom:0.2rem;">${esc(c.tenantName)}${c.tenantName2 ? ' and ' + esc(c.tenantName2) : ''}</h1>
         <p class="subhead" style="margin-bottom:1rem;">${esc(c.propertyLine || '')}${c.city ? ', ' + esc(c.city) : ''}${c.rent ? ' &middot; ' + fmtMoney(c.rent) + '/month' : ''}</p>
+        ${c.leaseEnd && c.leaseEnd < todayISO() ? `<div class="banner" style="background:#E8ECF5;border:1px solid #C9D2E8;color:#2A3756;"><span>Lease ended ${esc(fmtDate(c.leaseEnd))}. ${esc(c.tenantName.split(' ')[0])} has been <strong>month-to-month since ${esc(fmtDate(addDaysISO(c.leaseEnd, 1)))}</strong> on the same terms, unless a new lease was signed.</span></div>` : ''}
         ${caseWarnings(c)}
         <div class="card" style="border-top-color:var(--brass);">
           <div class="section-label">Eviction steps, start to finish</div>
