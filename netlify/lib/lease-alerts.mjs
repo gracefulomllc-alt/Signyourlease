@@ -12,7 +12,7 @@ export async function runLeaseAlerts({ now = new Date(), send = sendMail, site =
   const book = await buildBook({ today });
   const renewals = getStore({ name: RENEW_STORE, consistency: 'strong' });
   for (const it of book) {
-    if (!it.current || it.daysLeft == null || it.daysLeft > 90) continue;
+    if (!it.current || it.daysLeft == null || it.daysLeft > 90 || it.daysLeft < 0) continue; // after the end date it's simply month-to-month
     const st = it.state || {};
     if (st.status === 'done' || st.status === 'ended') continue;
     const sent = st.alerts || {};
@@ -21,7 +21,7 @@ export async function runLeaseAlerts({ now = new Date(), send = sendMail, site =
     const mark = Math.min(...due); // send only the most urgent one that's due
     const when = it.daysLeft < 0 ? 'ended ' + (-it.daysLeft) + ' day' + (it.daysLeft === -1 ? '' : 's') + ' ago' : it.daysLeft === 0 ? 'ends today' : 'ends in ' + it.daysLeft + ' day' + (it.daysLeft === 1 ? '' : 's');
     const subject = 'Lease ' + when + ': ' + it.tenant + ', ' + it.property;
-    const text = `The lease for ${it.tenant} at ${it.property}${it.cityZip ? ', ' + it.cityZip : ''} ${when} (${it.endDate}).\n\nOpen Lease Desk to choose what happens next: renew, raise the rent, go month-to-month, or not renew. A rent increase needs at least 60 days' written notice, and not renewing a tenant of 12 months or more needs a reason the law allows and at least 90 days' notice.`;
+    const text = `The lease for ${it.tenant} at ${it.property}${it.cityZip ? ', ' + it.cityZip : ''} ${when} (${it.endDate}).\n\nIf you do nothing, it goes month-to-month on the same terms the day after it ends. To renew, raise the rent, or not renew instead, open Lease Desk. A rent increase needs at least 60 days' written notice, and not renewing a tenant of 12 months or more needs a reason the law allows and at least 90 days' notice.`;
     const link = site + '/#/renewals/' + encodeURIComponent(it.key);
     try {
       await send({ to, subject, text: text + '\n\nOpen it: ' + link, html: reminderHtml(subject, text, link) });

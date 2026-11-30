@@ -61,6 +61,10 @@
   .paper h2 { font-family: 'Playfair Display', serif; font-size: 1.5rem; font-weight: 700; text-align: center; margin: 0 0 1.75rem; }
   .paper h3 { font-size: 1rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
   .paper p { margin: 0 0 0.9rem; }
+  .wz-opt.no { border-color: #E3B3AC !important; background: #FDF3F1 !important; }
+  .wz-opt.heads { border-color: #E9D3A3 !important; }
+  .opt-flag { display: block; font-size: 0.86rem; font-weight: 600; margin-top: 0.35rem; line-height: 1.35; }
+  .opt-flag.no { color: #9A2B1F; } .opt-flag.warn { color: #7A5410; } .opt-flag.info { color: #2A4A7A; }
   .ask-other { margin-top: 0.9rem; } .ask-other label { display: block; font-weight: 600; font-size: 0.92rem; margin-bottom: 0.3rem; }
   .ask-money { display: flex; align-items: center; gap: 0.35rem; } .ask-money span { font-size: 1.2rem; font-weight: 700; }
   .ask-stop, .ask-warn, .ask-ok { border-radius: 8px; padding: 0.75rem 0.9rem; margin: 0.7rem 0 0; font-size: 0.98rem; }
@@ -1101,7 +1105,8 @@
     // ---------- 2. reason
     else if (s === 'reason') {
       app.innerHTML = wzShell(2, 7, 'What is going on with ' + esc(w.tenant.tenantName.split(' ')[0]) + '?', 'Pick the one that fits best.', `
-        <div class="wz-list">${WZ_REASONS.map(r => wzBig('', r.title, r.sub, `data-r="${r.id}"`)).join('')}</div>`);
+        <div class="wz-list">${WZ_REASONS.map(r => { let fl = null; if (r.id === 'nofault') { const t = tenure(w.tenant); fl = t.known && t.isCovered ? { lvl: 'warn', msg: 'They\'ve lived there 12+ months: only certain reasons are allowed, with 90 days\' notice. Use Lease renewals for a lease that\'s ending.' } : t.known ? { lvl: 'info', msg: 'Under 12 months: you can choose not to renew with the right notice.' } : null; }
+          return wzBig('', r.title, r.sub + (fl ? '' : ''), `data-r="${r.id}"`).replace('</button>', optFlagHtml(fl) + '</button>'); }).join('')}</div>`);
       document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
         w.reason = b.dataset.r; w.notice = { rent: [], rule: '', what: '', who: '', kinds: [] };
         wzGo(w.reason === 'nofault' ? 'nofault' : 'details');
@@ -1132,8 +1137,8 @@
         if (!n.rent.length) n.rent = [];
         app.innerHTML = wzShell(3, 7, 'Which months have not been paid?', 'Tap every month that is unpaid. Change the amount if they paid part of it.', `
           <div class="wz-list">${months.map((m, i) => {
-            const on = n.rent.find(x => x.due === m.iso);
-            return `<div class="wz-month ${on ? 'on' : ''}" data-i="${i}"><button class="wz-opt" style="margin:0;"><strong>${on ? '&#10003; ' : ''}${esc(m.label)}</strong><span>Due ${esc(fmtDate(m.iso))}</span></button>
+            const on = n.rent.find(x => x.due === m.iso); const notDue = m.iso > todayISO();
+            return `<div class="wz-month ${on ? 'on' : ''}" data-i="${i}"><button class="wz-opt ${notDue ? 'no' : ''}" style="margin:0;"><strong>${on ? '&#10003; ' : ''}${esc(m.label)}</strong><span>Due ${esc(fmtDate(m.iso))}</span>${notDue ? optFlagHtml({ lvl: 'stop', msg: 'This rent isn\'t due yet, so it can\'t go on the notice.' }) : ''}</button>
               ${on ? `<div class="wz-amt"><label>Amount still owed for ${esc(m.label.split(' ')[0])}</label><input type="number" inputmode="decimal" class="wz-input" data-amt="${m.iso}" value="${esc(on.amount)}"></div>` : ''}</div>`;
           }).join('')}</div>
           <div class="banner" style="background:#FBF1DC;border:1px solid #E9D3A3;color:#5A3E0B;"><span><strong>Rent only.</strong> Don't include late fees, utilities, or damages. The court can throw out the case if you do.${w.flags.subsidized ? ' Only the tenant\'s share, not the housing authority\'s.' : ''}</span></div>
@@ -1143,10 +1148,14 @@
         tot();
         document.querySelectorAll('.wz-month > .wz-opt').forEach(b => b.addEventListener('click', () => {
           const m = months[+b.parentElement.dataset.i]; const idx = n.rent.findIndex(x => x.due === m.iso);
+          if (idx < 0 && m.iso > todayISO()) { wzErr('Rent for ' + m.label + ' isn\'t due until ' + fmtDate(m.iso) + ', so it can\'t go on the notice.'); return; }
           if (idx >= 0) n.rent.splice(idx, 1); else n.rent.push({ due: m.iso, period: m.label, amount: w.tenant.rent || '' });
           wzDraw();
         }));
-        document.querySelectorAll('[data-amt]').forEach(inp => inp.addEventListener('input', () => { const x = n.rent.find(y => y.due === inp.dataset.amt); x.amount = inp.value; tot(); }));
+        document.querySelectorAll('[data-amt]').forEach(inp => inp.addEventListener('input', () => { const x = n.rent.find(y => y.due === inp.dataset.amt); x.amount = inp.value; tot();
+          const over = (parseFloat(inp.value) || 0) > (parseFloat(w.tenant.rent) || Infinity) + 0.01; let fl = inp.parentElement.querySelector('.opt-flag');
+          if (over && !fl) { fl = document.createElement('span'); fl.className = 'opt-flag no'; inp.parentElement.appendChild(fl); }
+          if (fl) fl.innerHTML = over ? '&#10005; Not allowed: more than one month\'s rent (' + esc(fmtMoney(w.tenant.rent)) + '). Only rent goes on the notice, not late fees or other charges.' : ''; }));
         document.getElementById('wz-go').addEventListener('click', () => {
           if (!n.rent.length) return wzErr('Tap at least one unpaid month.');
           if (n.rent.some(x => !(parseFloat(x.amount) > 0))) return wzErr('Enter the amount owed for each month you picked.');
@@ -2495,6 +2504,26 @@
   }
 
   // ---- navigation
+  // ---- check an answer before it's chosen, so blocked choices are labeled up front
+  const STOPWORDS = /can't|has to|must|needed|Only|isn't allowed|not allowed/;
+  function optFlagHtml(f) { if (!f) return ''; return `<span class="opt-flag ${f.lvl === 'stop' ? 'no' : f.lvl}">${f.lvl === 'stop' ? '&#10005; Not allowed: ' : f.lvl === 'warn' ? '&#9888; ' : '&#9432; '}${esc(f.msg)}</span>`; }
+  function optClass(f) { return !f ? '' : f.lvl === 'stop' ? 'no' : f.lvl === 'warn' ? 'heads' : ''; }
+  function askPreview(c, q, v) {
+    const a = askA(c); const had = Object.prototype.hasOwnProperty.call(a, q.id); const old = a[q.id];
+    a[q.id] = v; let f = null;
+    try {
+      const o = (q.q(c, a).options || []).find(x => String(x.v) === String(v));
+      if (o && o.stop) f = { lvl: 'stop', msg: o.stop };
+      else if (q.check) { const m = q.check(c, a); if (m) f = { lvl: STOPWORDS.test(m) ? 'stop' : 'warn', msg: m }; }
+      if (!f) { const x = askCheck(c, q.phase).find(i => i.q === q.id && !/^Not answered/.test(i.msg)); if (x) f = { lvl: x.lvl, msg: x.msg }; }
+    } catch (e) {} finally { if (had) a[q.id] = old; else delete a[q.id]; }
+    return f;
+  }
+  function liveCheck(boxId, fn) {
+    // re-check as the person types or picks a date
+    return (v) => { const box = document.getElementById(boxId); if (!box) return; const f = v ? fn(v) : null;
+      box.innerHTML = f ? `<div class="ask-${f.lvl === 'stop' ? 'stop' : f.lvl === 'warn' ? 'warn' : 'ok'}">${f.lvl === 'stop' ? '<strong>Not allowed.</strong> ' : ''}${esc(f.msg)}</div>` : ''; };
+  }
   function askShow(c, q) { const a = askA(c); return !q.when || q.when(c, a); }
   function askList(c, phase) { return ASK.filter(q => q.phase === phase && askShow(c, q)); }
   function askNextPhase(c) {
@@ -2524,8 +2553,8 @@
     const opts = spec.options || [];
     const isOther = spec.type === 'choice' && cur != null && cur !== '' && !opts.some(o => String(o.v) === String(cur));
     if (spec.type === 'choice') {
-      body = `<div class="wz-list">${opts.map((o, k) => `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}</button>`).join('')}</div>
-        ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="ask-other" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}" placeholder="${esc(spec.otherPh || '')}"><button class="btn btn-primary" id="ask-other-go">Use this</button></div></div>` : ''}`;
+      body = `<div class="wz-list">${opts.map((o, k) => { const fl = askPreview(c, q, o.v); return `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''} ${optClass(fl)}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}${optFlagHtml(fl)}</button>`; }).join('')}</div>
+        ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="ask-other" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}" placeholder="${esc(spec.otherPh || '')}"><button class="btn btn-primary" id="ask-other-go">Use this</button></div><div id="ask-live"></div></div>` : ''}`;
     } else if (spec.type === 'multi') {
       const sel = new Set(Array.isArray(cur) ? cur : []);
       const allOpts = Array.from(new Set([...opts.map(o => o.v), ...sel]));
@@ -2533,14 +2562,14 @@
         <div class="ask-other"><label>${esc(spec.other || 'Add')}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="ask-other" placeholder="Full legal name"><button class="btn btn-ghost" id="ask-add">Add</button></div></div>
         <button class="btn btn-primary wz-next" id="ask-next">Next</button>`;
     } else if (spec.type === 'date') {
-      body = `<div class="wz-list">${(spec.quick || []).map(([l, k]) => `<button type="button" class="wz-opt ${cur === addDaysISO(todayISO(), k) ? 'on' : ''}" data-d="${addDaysISO(todayISO(), k)}"><strong>${l}</strong><span>${esc(fmtDate(addDaysISO(todayISO(), k)))}</span></button>`).join('')}</div>
-        <div class="ask-other"><label>${spec.quick ? 'Or pick the date' : 'Pick the date'}</label><input type="date" class="wz-input" id="ask-date" value="${esc(cur || '')}"></div>
+      body = `<div class="wz-list">${(spec.quick || []).map(([l, k]) => { const dv = addDaysISO(todayISO(), k); const fl = askPreview(c, q, dv); return `<button type="button" class="wz-opt ${cur === dv ? 'on' : ''} ${optClass(fl)}" data-d="${dv}"><strong>${l}</strong><span>${esc(fmtDate(dv))}</span>${optFlagHtml(fl)}</button>`; }).join('')}</div>
+        <div class="ask-other"><label>${spec.quick ? 'Or pick the date' : 'Pick the date'}</label><input type="date" class="wz-input" id="ask-date" value="${esc(cur || '')}"><div id="ask-live"></div></div>
         <button class="btn btn-primary wz-next" id="ask-next">Next</button>`;
     } else if (spec.type === 'dates2') {
       const v = Array.isArray(cur) ? cur : ['', ''];
       body = `<div class="ask-other"><label>First try</label><input type="date" class="wz-input" id="ask-d1" value="${esc(v[0] || '')}"></div><div class="ask-other"><label>Second try (a different day)</label><input type="date" class="wz-input" id="ask-d2" value="${esc(v[1] || '')}"></div><button class="btn btn-primary wz-next" id="ask-next">Next</button>`;
     } else if (spec.type === 'text' || spec.type === 'money') {
-      body = `<div class="ask-other">${spec.type === 'money' ? '<div class="ask-money"><span>$</span>' : ''}<input class="wz-input" id="ask-text" ${spec.type === 'money' ? 'inputmode="decimal"' : ''} value="${esc(cur == null ? '' : String(cur))}" placeholder="${esc(spec.ph || (spec.type === 'money' ? '0.00' : ''))}">${spec.type === 'money' ? '</div>' : ''}</div><button class="btn btn-primary wz-next" id="ask-next">Next</button>`;
+      body = `<div class="ask-other">${spec.type === 'money' ? '<div class="ask-money"><span>$</span>' : ''}<input class="wz-input" id="ask-text" ${spec.type === 'money' ? 'inputmode="decimal"' : ''} value="${esc(cur == null ? '' : String(cur))}" placeholder="${esc(spec.ph || (spec.type === 'money' ? '0.00' : ''))}">${spec.type === 'money' ? '</div>' : ''}<div id="ask-live"></div></div><button class="btn btn-primary wz-next" id="ask-next">Next</button>`;
     } else if (spec.type === 'info') {
       body = `<button class="btn btn-primary wz-next" id="ask-next">OK, next</button>`;
     } else if (spec.type === 'rent') {
@@ -2567,6 +2596,8 @@
       if ((o && o.stop) || (ck && /can't|has to|must|needed|Only/.test(ck))) { askDraw(c, phase, i); return; }
       askDraw(c, phase, askList(c, phase).indexOf(q) + 1); };
     document.getElementById('ask-back').addEventListener('click', () => { if (i === 0) renderTrack(c); else askDraw(c, phase, i - 1); });
+    const live = liveCheck('ask-live', (v) => askPreview(c, q, spec.type === 'money' || spec.otherType === 'money' ? String(num(v)) : v));
+    ['ask-other', 'ask-date', 'ask-text'].forEach(id => { const el = document.getElementById(id); if (el) { el.addEventListener('input', () => live(el.value.trim())); el.addEventListener('change', () => live(el.value.trim())); if (el.value) live(el.value.trim()); } });
     const skip = document.getElementById('ask-skip'); if (skip) skip.addEventListener('click', () => askDraw(c, phase, i + 1));
     document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => go(opts[+b.dataset.k].v)));
     document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => go(b.dataset.d)));
@@ -2804,7 +2835,7 @@
   function rnDue(it) {
     if (!it.endDate) return { label: 'Month-to-month', kind: 'info' };
     const d = it.daysLeft;
-    if (d < 0) return { label: 'Ended ' + fmtDate(it.endDate) + ' (' + (-d) + ' day' + (d === -1 ? '' : 's') + ' ago)', kind: 'bad' };
+    if (d < 0) return { label: 'Month-to-month since ' + fmtDate(addDaysISO(it.endDate, 1)) + ' (lease ended, not re-signed)', kind: 'info' };
     if (d === 0) return { label: 'Ends today', kind: 'bad' };
     return { label: 'Ends ' + fmtDate(it.endDate) + ' · ' + d + ' day' + (d === 1 ? '' : 's'), kind: d <= 30 ? 'bad' : d <= 60 ? 'warn' : d <= 90 ? 'warn' : 'ok' };
   }
@@ -2813,8 +2844,8 @@
     try { await rnFetch(); } catch (e) { app.innerHTML = header() + badBox('Couldn\'t load leases. Check your connection and try again.'); return; }
     const cur = rnCache.items.filter(i => i.current);
     const done = (i) => i.state && i.state.status === 'done';
-    const need = cur.filter(i => i.endDate && i.daysLeft <= 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
-    const mtm = cur.filter(i => !i.endDate && !done(i));
+    const need = cur.filter(i => i.endDate && i.daysLeft >= 0 && i.daysLeft <= 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
+    const mtm = cur.filter(i => (!i.endDate || i.daysLeft < 0) && !done(i));
     const later = cur.filter(i => i.endDate && i.daysLeft > 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
     const handled = cur.filter(done);
     const row = (it) => { const due = rnDue(it); const st = it.state || {};
@@ -2826,13 +2857,13 @@
     app.innerHTML = header() + `
       <div style="max-width:720px;margin:0 auto;">
         <h1 style="margin-bottom:0.3rem;">Lease renewals</h1>
-        <p class="subhead">Every lease signed in Lease Desk plus old leases you upload. Leases ending within 90 days need a decision.</p>
+        <p class="subhead">Every lease signed in Lease Desk plus old leases you upload. Leases ending within 90 days need a decision. <strong>If you don't re-sign a lease, it goes month-to-month the day after it ends</strong>, on the same terms.</p>
         <div class="card" style="border-top-color:var(--brass);">
           <label class="btn btn-primary" style="cursor:pointer;display:inline-block;">&#8679; Upload old lease PDFs<input type="file" id="rn-files" accept="application/pdf" multiple style="position:absolute;width:1px;height:1px;opacity:0;"></label>
           <p class="hint">Pick one or more PDFs. Lease Desk reads each one and shows what it found for you to confirm.</p>
           <div id="rn-up"></div>
         </div>
-        ${sec('Needs a decision', need, 'Nothing ends in the next 90 days.')}
+        ${sec('Ending soon', need, 'Nothing ends in the next 90 days.')}
         ${sec('Month-to-month', mtm, 'No month-to-month tenants.')}
         ${sec('Later', later, 'No other leases yet.')}
         ${handled.length ? sec('Handled', handled, '') : ''}
@@ -2978,8 +3009,10 @@
   const RNQ = [
     { id: 'moveIn', q: (ctx) => ({ title: 'When did ' + (ctx.L.tenants[0] || 'the tenant') + ' first move in?', help: 'Colorado\'s for-cause rules apply once a tenant has lived there 12 months or more. If this lease was a renewal, pick the original move-in date.', type: 'choice', otherType: 'date', other: 'A different date',
       options: [ctx.L.tenancyStart && ctx.L.tenancyStart !== ctx.L.startDate ? { v: ctx.L.tenancyStart, label: fmtDate(ctx.L.tenancyStart), sub: 'Move-in date on file' } : null, ctx.L.startDate ? { v: ctx.L.startDate, label: fmtDate(ctx.L.startDate), sub: 'When this lease started' } : null].filter(Boolean) }) },
-    { id: 'decision', q: (ctx) => ({ title: 'What do you want to do when this lease ends?', help: ctx.L.endDate ? 'Lease ends ' + fmtDate(ctx.L.endDate) + '. Current rent ' + money2(ctx.L.rent) + '.' : 'Month-to-month now, at ' + money2(ctx.L.rent) + '.', type: 'choice',
-      options: [{ v: 'renew', label: 'Renew, same rent', sub: 'New lease, sent for e-sign' }, { v: 'raise', label: 'Renew with a rent increase', sub: 'Includes the 60-day rent notice' }, { v: 'mtm', label: 'Go month-to-month', sub: 'Same terms, no end date' }, { v: 'end', label: 'Don\'t renew', sub: 'The tenant moves out' }] }) },
+    { id: 'decision', q: (ctx) => { const L = ctx.L; const ended = L.endDate && L.endDate < todayISO();
+      return { title: ended ? 'This lease ended. What now?' : 'What do you want to do when this lease ends?',
+        help: !L.endDate ? 'Month-to-month now, at ' + money2(L.rent) + '.' : ended ? 'It ended ' + fmtDate(L.endDate) + ' and has been month-to-month since ' + fmtDate(addDaysISO(L.endDate, 1)) + ', at ' + money2(L.rent) + '.' : 'Lease ends ' + fmtDate(L.endDate) + '. Current rent ' + money2(L.rent) + '. If you do nothing, it goes month-to-month on ' + fmtDate(addDaysISO(L.endDate, 1)) + '.', type: 'choice',
+      options: [{ v: 'mtm', label: ended || !L.endDate ? 'Keep it month-to-month' : 'Let it go month-to-month', sub: 'The default if you don\'t re-sign. Same terms, no end date.' }, { v: 'renew', label: 'Renew, same rent', sub: 'New lease, sent for e-sign' }, { v: 'raise', label: 'Renew with a rent increase', sub: 'Includes the 60-day rent notice' }, { v: 'end', label: 'Don\'t renew', sub: 'The tenant moves out' }] }; } },
     { id: 'term', when: (ctx) => ['renew', 'raise'].includes(ctx.a.decision), q: () => ({ title: 'How long is the new lease?', type: 'choice', options: [{ v: '12', label: '12 months', sub: 'Most common' }, { v: '6', label: '6 months' }, { v: 'custom', label: 'Pick an end date' }] }) },
     { id: 'termEnd', when: (ctx) => ['renew', 'raise'].includes(ctx.a.decision) && ctx.a.term === 'custom', q: () => ({ title: 'New lease end date', type: 'date' }) },
     { id: 'mtmRent', when: (ctx) => ctx.a.decision === 'mtm', q: (ctx) => ({ title: 'Keep the rent at ' + money2(ctx.L.rent) + '?', type: 'choice', options: [{ v: 'same', label: 'Yes, same rent' }, { v: 'raise', label: 'No, raise it', sub: 'Needs 60 days\' written notice' }] }) },
@@ -3016,6 +3049,27 @@
     const list = rnList(ctx); const i = list.findIndex(q => ctx.a[q.id] == null || ctx.a[q.id] === '');
     rnDraw(ctx, i < 0 ? list.length : i);
   }
+  function rnPreview(ctx, q, v) {
+    const had = Object.prototype.hasOwnProperty.call(ctx.a, q.id); const old = ctx.a[q.id]; ctx.a[q.id] = v; let f = null;
+    try {
+      const o = (q.q(ctx).options || []).find(x => String(x.v) === String(v));
+      if (o && o.stop) f = { lvl: 'stop', msg: o.stop };
+      if (!f) {
+        // fill in what isn't answered yet so the plan can be worked out (notice today, any higher rent)
+        const tmp = Object.assign({}, ctx.a); if (!tmp.noticeDate) tmp.noticeDate = todayISO(); if ((tmp.decision === 'raise' || tmp.mtmRent === 'raise') && !num(tmp.newRent)) tmp.newRent = String(ctx.L.rent + 1);
+        const p = rnPlan({ ...ctx, a: tmp });
+        const stop = p.stops.find(x => q.id === 'newRent' || !/higher than the current/.test(x)) || (tmp.decision === 'end' && p.covered && !tmp.reason ? '' : '');
+        if (stop && (q.id !== 'decision' || !/listed reasons/.test(stop))) f = { lvl: 'stop', msg: stop };
+        else if (q.id === 'decision') {
+          if (v === 'raise') f = { lvl: 'info', msg: 'If you give notice today, the new rent can start ' + fmtDate(p.effective) + ' at the earliest (60 days\' written notice, once in 12 months).' };
+          if (v === 'end') f = p.covered ? { lvl: 'warn', msg: 'They\'ll have lived there 12+ months, so only certain reasons are allowed (like selling, family moving in, or major repairs), with 90 days\' notice. Earliest move-out with notice today: ' + fmtDate(p.moveOut) + '.' }
+            : { lvl: 'info', msg: 'Under 12 months: no reason needed. ' + p.noticeDays + ' days\' notice; earliest move-out with notice today: ' + fmtDate(p.moveOut) + '.' };
+          if (v === 'mtm') f = { lvl: 'info', msg: 'Nothing to sign. Same rent and terms.' };
+        } else if (p.notes.length && ['newRent', 'noticeDate', 'lastIncrease', 'refusedISO', 'military', 'termEnd'].includes(q.id)) f = { lvl: 'warn', msg: p.notes[0] };
+      }
+    } catch (e) {} finally { if (had) ctx.a[q.id] = old; else delete ctx.a[q.id]; }
+    return f;
+  }
   function rnList(ctx) { return RNQ.filter(q => !q.when || q.when(ctx)); }
   async function rnSaveState(ctx, extra) {
     ctx.st = Object.assign({}, ctx.st, extra || {}, { a: ctx.a, decision: ctx.a.decision || '' });
@@ -3027,10 +3081,10 @@
     const isOther = spec.type === 'choice' && cur && !opts.some(o => String(o.v) === String(cur));
     const sel = opts.find(o => String(o.v) === String(cur));
     let body = '';
-    if (spec.type === 'choice') body = `<div class="wz-list">${opts.map((o, k) => `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}</button>`).join('')}</div>
-      ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="rn-other" type="${spec.otherType === 'date' ? 'date' : 'text'}" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}"><button class="btn btn-primary" id="rn-other-go">Use this</button></div></div>` : ''}`;
-    if (spec.type === 'date') body = `<div class="wz-list">${(spec.quick || []).map(([l, k]) => `<button type="button" class="wz-opt ${cur === addDaysISO(todayISO(), k) ? 'on' : ''}" data-d="${addDaysISO(todayISO(), k)}"><strong>${l}</strong><span>${esc(fmtDate(addDaysISO(todayISO(), k)))}</span></button>`).join('')}</div>
-      <div class="ask-other"><label>${spec.quick ? 'Or pick the date' : 'Pick the date'}</label><input type="date" class="wz-input" id="rn-date" value="${esc(cur || '')}"></div><button class="btn btn-primary wz-next" id="rn-next">Next</button>`;
+    if (spec.type === 'choice') body = `<div class="wz-list">${opts.map((o, k) => { const fl = rnPreview(ctx, q, o.v); return `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''} ${optClass(fl)}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}${optFlagHtml(fl)}</button>`; }).join('')}</div>
+      ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="rn-other" type="${spec.otherType === 'date' ? 'date' : 'text'}" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}"><button class="btn btn-primary" id="rn-other-go">Use this</button></div><div id="rn-live"></div></div>` : ''}`;
+    if (spec.type === 'date') body = `<div class="wz-list">${(spec.quick || []).map(([l, k]) => { const dv = addDaysISO(todayISO(), k); const fl = rnPreview(ctx, q, dv); return `<button type="button" class="wz-opt ${cur === dv ? 'on' : ''} ${optClass(fl)}" data-d="${dv}"><strong>${l}</strong><span>${esc(fmtDate(dv))}</span>${optFlagHtml(fl)}</button>`; }).join('')}</div>
+      <div class="ask-other"><label>${spec.quick ? 'Or pick the date' : 'Pick the date'}</label><input type="date" class="wz-input" id="rn-date" value="${esc(cur || '')}"><div id="rn-live"></div></div><button class="btn btn-primary wz-next" id="rn-next">Next</button>`;
     if (spec.type === 'text') body = `<div class="ask-other"><input class="wz-input" id="rn-text" value="${esc(cur || '')}" placeholder="${esc(spec.ph || '')}"></div><button class="btn btn-primary wz-next" id="rn-next">Next</button>`;
     app.innerHTML = header() + `
       <button class="step-back" id="rn-back">&larr; ${i === 0 ? 'All leases' : 'Back'}</button>
@@ -3046,6 +3100,8 @@
     window.scrollTo(0, 0);
     const go = (v) => { ctx.a[q.id] = v; rnSaveState(ctx); const o = opts.find(x => String(x.v) === String(v)); if (o && o.stop) { rnDraw(ctx, i); return; } rnDraw(ctx, rnList(ctx).indexOf(q) + 1); };
     document.getElementById('rn-back').addEventListener('click', () => { if (i === 0) goHash('#/renewals'); else rnDraw(ctx, i - 1); });
+    const live = liveCheck('rn-live', (v) => rnPreview(ctx, q, spec.otherType === 'money' ? String(num(v)) : v));
+    ['rn-other', 'rn-date'].forEach(id => { const el = document.getElementById(id); if (el) { el.addEventListener('input', () => live(el.value.trim())); el.addEventListener('change', () => live(el.value.trim())); if (el.value) live(el.value.trim()); } });
     const keep = document.getElementById('rn-keep'); if (keep) keep.addEventListener('click', () => rnDraw(ctx, i + 1));
     document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => go(opts[+b.dataset.k].v)));
     document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => go(b.dataset.d)));
@@ -3077,7 +3133,7 @@
     if (a.decision === 'raise') steps.push('Deliver the rent-increase notice and offer letter on ' + fmtDate(a.noticeDate) + ' (hand it over, or post it after trying). Fill in the proof-of-delivery box.');
     if (a.decision === 'renew') steps.push('Give the tenant the offer letter. Ask for an answer by ' + fmtDate(p.replyBy) + '.');
     if (a.decision === 'renew' || a.decision === 'raise') steps.push('When they accept, tap "Create the renewal lease" below and send it for e-sign. It starts ' + fmtDate(p.lease && p.lease.start) + ' and ends ' + fmtDate(p.lease && p.lease.end) + '.', 'If they decline, come back and choose "Don\'t renew" with "They turned down a renewal". You\'ll need to give 90 days\' notice from the date they declined.');
-    if (a.decision === 'mtm') steps.push('Give the tenant the month-to-month letter' + (a.mtmRent === 'raise' ? ' and the rent-increase notice on ' + fmtDate(a.noticeDate) : '') + '.', 'Optional: tap "Create a month-to-month lease" to sign a fresh month-to-month agreement.');
+    if (a.decision === 'mtm') steps.push('Nothing has to be signed: the tenancy continues month-to-month on the same terms' + (L.endDate ? ' starting ' + fmtDate(addDaysISO(L.endDate, 1)) : '') + '. Giving the tenant the month-to-month letter is optional but keeps things clear.' + (a.mtmRent === 'raise' ? ' Deliver the rent-increase notice on ' + fmtDate(a.noticeDate) + '.' : ''), 'Optional: tap "Create a month-to-month lease" to sign a fresh month-to-month agreement.');
     if (a.decision === 'end') steps.push('Sign the notice and deliver it on ' + fmtDate(a.noticeDate) + ': hand it to the tenant, or post it on the door after trying to hand it over' + (p.covered ? '' : '') + '. Fill in the service section.', p.covered ? 'Keep proof of the reason (listing agreement, permit, move-in plan, late-payment demands). The court will ask for it if they don\'t leave.' : 'Keep a copy. If they don\'t leave by ' + fmtDate(p.moveOut) + ', start an eviction in Lease Desk.', 'Return the security deposit, or send an itemized statement, within 30 days after move-out (up to 60 if the lease says so).');
     app.innerHTML = header() + `
       <button class="step-back" onclick="goHash('#/renewals')">&larr; All leases</button>
