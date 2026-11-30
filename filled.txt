@@ -1,0 +1,34 @@
+== JDF99C https://www.coloradojudicial.gov/sites/default/files/2025-05/JDF99C.pdf misses=[]
+  0.0 = Jane Sample and John Sample
+  0.1 = X
+  1.1 = 11/30/2026
+  1.2 = 11:59
+  Group1.0 = PM
+  Group3.0 = Becuase the home is going up for sale.
+  3.0 = The owner is withdrawing the home from the rental market to sell it.
+  4.1 = 411 Thunderwolf Dr, Unit 3
+  4.2 = Pueblo
+  4.3 = Pueblo
+  Group5.0 = The Landlord
+  pages=4
+== JDF99B https://www.coloradojudicial.gov/sites/default/files/2025-05/JDF99B.pdf misses=[]
+  0.0 = Jane Sample and John Sample
+  0.1 = X
+  1.1 = 11/30/2026
+  1.2 = 11:59 p.m.
+  Group1.0 = PM
+  Group2.0 = The nonrenewal of a periodic lease. Check the fixed term length in the provided field.
+  3.0 = Nonrenewal of a fixed-term lease of 6 months to 1 year (28 days notice).
+  4.1 = 411 Thunderwolf Dr, Unit 3
+  4.2 = Pueblo
+  4.3 = Pueblo
+  Group5.0 = The Landlord
+  7.1 = 11/20/2026
+  Group6.0 = By Personal Service
+  pages=3
+== LDRENT own misses=[]
+  pages=1
+== LDOFFER own misses=[]
+  pages=1
+== LDMTM own misses=[]
+  pages=1
