@@ -70,6 +70,10 @@
   .ask-row { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.6rem; padding: 0.55rem 0; border-bottom: 1px solid #F1E4D8; font-size: 0.92rem; }
   .ask-row span { color: var(--ink-soft); grid-column: 1 / -1; } .ask-row strong { font-weight: 600; } .ask-row a { font-size: 0.85rem; }
   .tr-check.off span { color: var(--ink-soft); }
+  .rn-row { display: flex; gap: 0.75rem; align-items: center; padding: 0.8rem 0; border-bottom: 1px solid #F1E4D8; }
+  .rn-row .btn { flex: none; }
+  .rn-miss { border-color: #D9A13B !important; background: #FFF8EA !important; }
+  .rn-steps { margin: 0; padding-left: 1.2rem; } .rn-steps li { margin: 0.45rem 0; }
   .ev-tabs { display: flex; gap: 0.3rem; margin-bottom: -1px; flex-wrap: wrap; }
   .ev-tab { font: inherit; font-weight: 700; padding: 0.6rem 1rem; border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: #F4EEE5; color: var(--ink-soft); cursor: pointer; }
   .ev-tab.on { background: var(--card); color: var(--ink); border-top: 3px solid var(--burgundy); }
@@ -584,6 +588,7 @@
     if (hash === '#/new') { if (!landlordAuthed()) { renderGate('#/new'); return; } renderNewLeaseChooser(); return; }
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
+    if (hash === '#/renewals' || hash.startsWith('#/renewals/')) { if (!landlordAuthed()) { renderGate(hash); return; } if (hash === '#/renewals') renderRenewals(); else openRenewal(decodeURIComponent(hash.slice(11))); return; }
     if (hash === '#/archive') { if (!landlordAuthed()) { renderGate('#/archive'); return; } renderArchive(); return; }
     if (hash === '#/evict') { if (!landlordAuthed()) { renderGate('#/evict'); return; } renderEvictWizard(); return; }
     if (hash.startsWith('#/evict/steps/')) { if (!landlordAuthed()) { renderGate(hash); return; } openTrack(hash.slice(14)); return; }
@@ -645,6 +650,7 @@
             ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
             ${tile('#/status', 'Lease status', 'See who still needs to sign or countersign.', false)}
             ${tile('#/archive', 'Completed leases', 'Every fully signed lease, saved until you delete it. Download any as a PDF.', false)}
+            ${tile('#/renewals', 'Lease renewals', 'Upload old leases, see what\'s expiring, and renew, raise rent, or end step by step.', false)}
             ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}
             ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
             ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
@@ -1110,7 +1116,7 @@
           ${under ? `<p>${esc(w.tenant.tenantName)} has lived there less than 12 months (until ${esc(fmtDate(t.covered))}). You may end the tenancy at the end of the lease without a reason by giving written notice on time:</p>
             <ul><li>Lease of 1 year or more, or month-to-month for over 6 months: <strong>91 days</strong> before it ends</li><li>Month-to-month 1 to 6 months: <strong>28 days</strong></li><li>Shorter: <strong>21 days</strong> or less</li></ul>
             <p>If they use a housing voucher, give at least 30 days even if the lease says less.</p>`
-          : `<p>${t.known ? esc(w.tenant.tenantName) + ' has lived there 12 months or more.' : 'If they have lived there 12 months or more,'} Colorado only allows a no-fault move-out for specific reasons, like selling the home, moving a family member in, or major repairs. It needs <strong>90 days' notice</strong> on the court's form <strong>JDF 99C</strong>, and some reasons require paying relocation help.</p>
+          : `<p>${t.known ? esc(w.tenant.tenantName) + ' has lived there 12 months or more.' : 'If they have lived there 12 months or more,'} Colorado only allows a no-fault move-out for specific reasons, like selling the home, moving a family member in, or major repairs. It needs <strong>90 days' notice</strong> on the court's form <strong>JDF 99C</strong>. For a lease that's ending, use <a href="#" onclick="goHash('#/renewals');return false;">Lease renewals</a>, which walks through it.</p>
             <p>Because the rules are strict, talk to a Colorado eviction attorney before sending it.</p>`}
           <div class="btn-row" style="flex-wrap:wrap;">
             <a class="btn btn-primary" href="https://www.coloradojudicial.gov/self-help/residential-evictions" target="_blank" rel="noopener">Open the court's eviction forms</a>
@@ -2715,6 +2721,422 @@
   }
   window.askNextPhase = askNextPhase;
 
+  // =====================================================================
+  // LEASE RENEWALS: upload old leases, see what's expiring, decide step by step
+  // =====================================================================
+  const RN_PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  let __pdfLib = null;
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (__pdfLib) return __pdfLib;
+    __pdfLib = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = RN_PDFJS + 'pdf.min.js';
+      s.onload = () => { if (!window.pdfjsLib) return rej(new Error('pdf')); window.pdfjsLib.GlobalWorkerOptions.workerSrc = RN_PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+      s.onerror = () => { __pdfLib = null; rej(new Error('pdf')); };
+      document.head.appendChild(s);
+    });
+    return __pdfLib;
+  }
+  // Text from a PDF; scanned PDFs (no text layer) are read page by page with OCR
+  async function pdfText(buf, onStatus) {
+    const lib = await loadPdfJs();
+    const doc = await lib.getDocument({ data: buf.slice(0) }).promise;
+    let text = '';
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i); const tc = await pg.getTextContent();
+      let lastY = null; tc.items.forEach(it => { const y = it.transform ? Math.round(it.transform[5]) : 0; text += (lastY !== null && Math.abs(y - lastY) > 2 ? '\n' : ' ') + it.str; lastY = y; });
+      text += '\n';
+    }
+    if (text.replace(/\s/g, '').length > 300) return text;
+    // scanned: OCR the first pages (dates, names and rent are almost always there)
+    let ocr = '';
+    for (let i = 1; i <= Math.min(doc.numPages, 4); i++) {
+      if (onStatus) onStatus('Reading scanned page ' + i + ' of ' + Math.min(doc.numPages, 4) + '…');
+      const pg = await doc.getPage(i); const vp = pg.getViewport({ scale: 2 });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      ocr += (await ocrImage(blob)) + '\n';
+    }
+    return ocr;
+  }
+  // Best guesses from a lease's text. Everything is shown for you to confirm.
+  const RN_DATE = '(\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.]\\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})';
+  function parseLeaseText(raw) {
+    const t = String(raw || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ');
+    const flat = t.replace(/\s+/g, ' ');
+    const g = {};
+    const grab = (re) => { const m = re.exec(flat); return m ? ocrDate(m[m.length - 1]) : ''; };
+    g.startDate = grab(new RegExp('(?:commenc\\w*|begin\\w*|start\\w*|effective)\\s*(?:date)?\\s*(?:on|is|of|:)?\\s*(?:the\\s+\\w+\\s+day\\s+of\\s+)?' + RN_DATE, 'i'))
+      || grab(new RegExp('(?:lease\\s+)?term\\D{0,40}?(?:from\\s+)?' + RN_DATE, 'i'));
+    g.endDate = grab(new RegExp('(?:end\\w*|expir\\w*|terminat\\w*|through|until|thru)\\s*(?:date)?\\s*(?:on|is|of|:)?\\s*' + RN_DATE, 'i'));
+    if (!g.endDate) { const m = new RegExp(RN_DATE + '\\s*(?:to|through|-|–)\\s*' + RN_DATE, 'i').exec(flat); if (m) { g.startDate = g.startDate || ocrDate(m[1]); g.endDate = ocrDate(m[2]); } }
+    if (g.endDate && g.startDate && g.endDate <= g.startDate) g.endDate = '';
+    const money = (re) => { const m = re.exec(flat); return m ? m[1].replace(/,/g, '') : ''; };
+    g.rent = money(/(?:monthly\s+rent|base\s+rent|rent\s+(?:amount|of|is|shall be))\D{0,60}?\$\s?([\d,]+(?:\.\d{2})?)/i) || money(/\$\s?([\d,]+(?:\.\d{2})?)\s*(?:per|\/|a|each)\s*month/i) || money(/\brent\b\D{0,30}\$\s?([\d,]+(?:\.\d{2})?)/i);
+    g.deposit = money(/security\s+deposit\D{0,80}?\$\s?([\d,]+(?:\.\d{2})?)/i);
+    if (/month[\s-]+to[\s-]+month/i.test(flat) && !g.endDate) g.termType = 'mtm';
+    // property: one of yours, found anywhere in the text
+    const nt = normStreet(flat);
+    const hits = PROPERTIES.map((p, i) => ({ p, i })).filter(({ p }) => nt.indexOf(normStreet(p.street)) >= 0 || (/thunderwolf/i.test(p.street) && /411\s+troy/i.test(flat)));
+    const unitM = /(?:unit|apt\.?|apartment|#)\s*([A-Z]?\d{1,4}|[A-Z])\b/i.exec(flat);
+    let pick = hits[0];
+    if (hits.length > 1 && unitM) pick = hits.find(({ p }) => new RegExp('\\b' + unitM[1] + '$', 'i').test(p.unit || '')) || pick;
+    if (pick) { g.propIndex = pick.i; g.entity = pick.p.entity; }
+    // tenant names
+    const NAME = "([A-Z][a-zA-Z'’.-]+(?:\\s+[A-Z][a-zA-Z'’.-]+){1,3})";
+    let m = new RegExp(NAME + '(?:\\s*(?:,|and|&)\\s*' + NAME + ')?\\s*\\(?\\s*(?:collectively\\s*,?\\s*)?(?:hereinafter\\s+)?(?:referred to as\\s+)?["“]?(?:the\\s+)?["“]?(?:Tenants?|Residents?|Lessees?)["”]', '').exec(flat);
+    if (!m) { const mm = new RegExp('(?:Tenant|Resident|Lessee)s?(?:\\(s\\))?(?:\\s+Name)?s?\\s*[:\\-]\\s*' + NAME + '(?:\\s*(?:,|and|&)\\s*' + NAME + ')?').exec(t); if (mm) m = mm; }
+    const bad = /^(The|This|Landlord|Lessor|Owner|Agreement|Lease|Property|Premises|Residential|Colorado|Tenant)/;
+    const cut = (n) => { if (!n) return ''; n = n.split(/\.\s|\.$/)[0]; const w = n.trim().split(/\s+/); while (w.length > 1 && /^(Leased|Property|Premises|Landlord|Address|Phone|Email|Unit|Rent|Term|Date|Lease|Owner|Agent)$/i.test(w[w.length - 1])) w.pop(); return w.length >= 2 ? w.join(' ') : ''; };
+    if (m) { g.tenantName = bad.test(m[1]) ? '' : cut(m[1]); g.tenantName2 = m[2] && !bad.test(m[2]) ? cut(m[2]) : ''; }
+    if (g.entity && g.tenantName && g.tenantName.indexOf(g.entity) >= 0) g.tenantName = '';
+    return g;
+  }
+  window.__parseLeaseText = parseLeaseText;
+
+  // ---- list
+  const rnCache = { items: null, settings: null };
+  async function rnFetch() {
+    const r = await fetch('/api/renewals?key=' + encodeURIComponent(staffKey()));
+    if (!r.ok) throw new Error('load'); const j = await r.json(); rnCache.items = j.items || []; rnCache.settings = j.settings || {}; return j;
+  }
+  function rnDue(it) {
+    if (!it.endDate) return { label: 'Month-to-month', kind: 'info' };
+    const d = it.daysLeft;
+    if (d < 0) return { label: 'Ended ' + fmtDate(it.endDate) + ' (' + (-d) + ' day' + (d === -1 ? '' : 's') + ' ago)', kind: 'bad' };
+    if (d === 0) return { label: 'Ends today', kind: 'bad' };
+    return { label: 'Ends ' + fmtDate(it.endDate) + ' · ' + d + ' day' + (d === 1 ? '' : 's'), kind: d <= 30 ? 'bad' : d <= 60 ? 'warn' : d <= 90 ? 'warn' : 'ok' };
+  }
+  async function renderRenewals() {
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading leases&hellip;</p>`;
+    try { await rnFetch(); } catch (e) { app.innerHTML = header() + badBox('Couldn\'t load leases. Check your connection and try again.'); return; }
+    const cur = rnCache.items.filter(i => i.current);
+    const done = (i) => i.state && i.state.status === 'done';
+    const need = cur.filter(i => i.endDate && i.daysLeft <= 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
+    const mtm = cur.filter(i => !i.endDate && !done(i));
+    const later = cur.filter(i => i.endDate && i.daysLeft > 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
+    const handled = cur.filter(done);
+    const row = (it) => { const due = rnDue(it); const st = it.state || {};
+      return `<div class="rn-row"><div style="flex:1;min-width:0;"><strong>${esc(it.tenant || 'Tenant not set')}</strong><br><span class="hint" style="margin:0;">${esc(it.property)}${it.cityZip ? ', ' + esc(it.cityZip) : ''}${it.rent ? ' &middot; $' + esc(it.rent) + '/mo' : ''}</span><br>
+        ${badge(esc(due.label), due.kind)} ${badge(it.source === 'upload' ? 'Uploaded PDF' : 'Signed in Lease Desk', 'info')}${st.status === 'done' ? ' ' + badge(esc(st.summary || 'Handled'), 'ok') : st.decision ? ' ' + badge('In progress', 'warn') : ''}</div>
+        <button class="btn ${done(it) ? 'btn-ghost' : 'btn-primary'}" onclick="goHash('#/renewals/${encodeURIComponent(it.key)}')">${done(it) ? 'See plan' : st.decision ? 'Continue' : 'Decide'}</button></div>`; };
+    const sec = (title, list, empty) => `<div class="card"><div class="section-label" style="margin-top:0;">${title} (${list.length})</div>${list.length ? list.map(row).join('') : `<p class="hint" style="margin:0;">${empty}</p>`}</div>`;
+    const s = rnCache.settings || {};
+    app.innerHTML = header() + `
+      <div style="max-width:720px;margin:0 auto;">
+        <h1 style="margin-bottom:0.3rem;">Lease renewals</h1>
+        <p class="subhead">Every lease signed in Lease Desk plus old leases you upload. Leases ending within 90 days need a decision.</p>
+        <div class="card" style="border-top-color:var(--brass);">
+          <label class="btn btn-primary" style="cursor:pointer;display:inline-block;">&#8679; Upload old lease PDFs<input type="file" id="rn-files" accept="application/pdf" multiple style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+          <p class="hint">Pick one or more PDFs. Lease Desk reads each one and shows what it found for you to confirm.</p>
+          <div id="rn-up"></div>
+        </div>
+        ${sec('Needs a decision', need, 'Nothing ends in the next 90 days.')}
+        ${sec('Month-to-month', mtm, 'No month-to-month tenants.')}
+        ${sec('Later', later, 'No other leases yet.')}
+        ${handled.length ? sec('Handled', handled, '') : ''}
+        <div class="card"><div class="section-label" style="margin-top:0;">&#9993; Expiring-lease emails</div>
+          <label class="checkbox-row"><input type="checkbox" id="rn-on" ${s.on !== false ? 'checked' : ''}><span>Email me 90, 60, and 30 days before a lease ends</span></label>
+          <div class="field" style="margin-top:0.5rem;"><label>Send to</label><input type="text" id="rn-to" value="${esc(s.to || '')}"></div>
+          <button class="btn btn-ghost" id="rn-save">Save</button> <span id="rn-saved" class="hint"></span>
+          <p class="hint">Uses the same email setup as eviction reminders (the Gmail setting in Netlify).</p></div>
+      </div>`;
+    window.scrollTo(0, 0);
+    document.getElementById('rn-files').addEventListener('change', (e) => rnUpload(Array.from(e.target.files || [])));
+    document.getElementById('rn-save').addEventListener('click', async () => {
+      const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'settings', settings: { on: document.getElementById('rn-on').checked, to: document.getElementById('rn-to').value.trim() } }) });
+      document.getElementById('rn-saved').textContent = r.ok ? 'Saved' : 'Not saved';
+    });
+  }
+
+  // ---- upload: read each PDF, confirm, save
+  async function rnUpload(files) {
+    const box = document.getElementById('rn-up'); if (!files.length) return;
+    const queue = [];
+    for (let k = 0; k < files.length; k++) {
+      const f = files[k];
+      box.innerHTML = `<p class="hint">Reading ${esc(f.name)} (${k + 1} of ${files.length})… <span id="rn-st"></span></p>`;
+      try {
+        const buf = await f.arrayBuffer();
+        const text = window.__pdfTextOverride ? await window.__pdfTextOverride(f) : await pdfText(buf, (m) => { const el = document.getElementById('rn-st'); if (el) el.textContent = m; });
+        queue.push({ file: f, buf, guess: parseLeaseText(text) });
+      } catch (e) { queue.push({ file: f, buf: null, guess: {}, err: true }); }
+    }
+    rnConfirm(queue, 0);
+  }
+  function rnB64(buf) { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+  function rnConfirm(queue, k) {
+    if (k >= queue.length) { renderRenewals(); return; }
+    const q = queue[k]; const g = q.guess; const found = ['tenantName', 'startDate', 'endDate', 'rent', 'propIndex'].filter(x => g[x] != null && g[x] !== '').length;
+    const opt = PROPERTIES.map((p, i) => `<option value="${i}" ${g.propIndex === i ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+    app.innerHTML = header() + `
+      <div class="wz" style="max-width:600px;">
+        <p class="wz-step">Upload ${k + 1} of ${queue.length} &middot; ${esc(q.file.name)}</p>
+        <h1 class="wz-q">Check what Lease Desk found</h1>
+        ${q.err ? badBox('Couldn\'t read this PDF. Fill in what you can from it, or skip it.') : found < 4 ? warnBox('Some details weren\'t clear in this PDF. Fill in the highlighted boxes.') : '<div class="ask-ok">&#10003; Found the main details. Check them before saving.</div>'}
+        <div class="card big-form">
+          <div class="field"><label>Property</label><select id="rc-prop" class="${g.propIndex == null ? 'rn-miss' : ''}"><option value="">Pick the property</option>${opt}</select></div>
+          <div class="field"><label>Tenant</label><input id="rc-t1" class="${g.tenantName ? '' : 'rn-miss'}" value="${esc(g.tenantName || '')}" placeholder="Full name as on the lease"></div>
+          <div class="field"><label>Second tenant (if any)</label><input id="rc-t2" value="${esc(g.tenantName2 || '')}"></div>
+          <div class="grid">
+            <div class="field"><label>Lease start</label><input type="date" id="rc-start" class="${g.startDate ? '' : 'rn-miss'}" value="${esc(g.startDate || '')}"></div>
+            <div class="field"><label>Lease end</label><input type="date" id="rc-end" class="${g.endDate || g.termType === 'mtm' ? '' : 'rn-miss'}" value="${esc(g.endDate || '')}"></div>
+          </div>
+          <label class="checkbox-row"><input type="checkbox" id="rc-mtm" ${g.termType === 'mtm' ? 'checked' : ''}><span>Month-to-month (no end date)</span></label>
+          <div class="grid">
+            <div class="field"><label>Monthly rent</label><input id="rc-rent" inputmode="decimal" class="${g.rent ? '' : 'rn-miss'}" value="${esc(g.rent || '')}"></div>
+            <div class="field"><label>Security deposit</label><input id="rc-dep" inputmode="decimal" value="${esc(g.deposit || '')}"></div>
+          </div>
+          <div class="field"><label>When did they first move in?</label><input type="date" id="rc-movein" value="${esc(g.startDate || '')}"><p class="hint" style="margin:0.2rem 0 0;">If this lease was a renewal, use the original move-in date. It decides whether Colorado's 12-month rules apply.</p></div>
+        </div>
+        <p class="error-text" id="rc-err" style="display:none;"></p>
+        <button class="btn btn-primary wz-next" id="rc-save">Save this lease</button>
+        <button class="btn btn-ghost wz-next" id="rc-skip">Skip this file</button>
+      </div>`;
+    window.scrollTo(0, 0);
+    document.getElementById('rc-mtm').addEventListener('change', (e) => { if (e.target.checked) document.getElementById('rc-end').value = ''; });
+    document.getElementById('rc-skip').addEventListener('click', () => rnConfirm(queue, k + 1));
+    document.getElementById('rc-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); const err = document.getElementById('rc-err');
+      const pi = v('rc-prop'); const mtm = document.getElementById('rc-mtm').checked;
+      const miss = [!pi && 'property', !v('rc-t1') && 'tenant', !v('rc-start') && 'lease start', !mtm && !v('rc-end') && 'lease end (or check month-to-month)', !v('rc-rent') && 'rent'].filter(Boolean);
+      if (miss.length) { err.textContent = 'Fill in: ' + miss.join(', ') + '.'; err.style.display = ''; return; }
+      const p = PROPERTIES[+pi];
+      const lease = { tenantName: v('rc-t1'), tenantName2: v('rc-t2'), propertyAddress: p.street, unitLabel: p.unit || '', cityZip: p.cityZip, entity: p.entity,
+        startDate: v('rc-start'), endDate: mtm ? '' : v('rc-end'), termType: mtm ? 'mtm' : 'fixed', rent: v('rc-rent').replace(/[^\d.]/g, ''), deposit: v('rc-dep').replace(/[^\d.]/g, ''),
+        tenancyStart: v('rc-movein') || v('rc-start'), fileName: q.file.name };
+      this.disabled = true; this.textContent = 'Saving…';
+      const body = { key: staffKey(), action: 'import', lease };
+      if (q.buf && q.buf.byteLength <= 4.2 * 1024 * 1024) body.pdfBase64 = rnB64(q.buf);
+      try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(); }
+      catch (e) { err.textContent = 'Couldn\'t save. Check your connection and try again.'; err.style.display = ''; this.disabled = false; this.textContent = 'Save this lease'; return; }
+      rnConfirm(queue, k + 1);
+    });
+  }
+
+  // ---- one lease: decide step by step
+  const RNC = {};
+  function rnLease(j) {
+    // one shape for both kinds of lease
+    const d = j.lease || {};
+    return { tenants: [d.tenantName, d.tenantName2].filter(Boolean), propertyAddress: d.propertyAddress || '', unitLabel: d.unitLabel || '', cityZip: d.cityZip || '', entity: d.entity || '',
+      agent: d.agent || '', landlordAddr: d.landlordAddr || '', startDate: d.startDate || '', endDate: d.termType === 'mtm' ? '' : (d.endDate || ''), termType: d.termType || (d.endDate ? 'fixed' : 'mtm'),
+      rent: num(d.rent), deposit: d.deposit || '', dueDay: d.dueDay || '1', tenancyStart: d.tenancyStart || '' };
+  }
+  const rnFirstOfNextAfter = (iso, day) => { const d = parseISO(iso); let t = new Date(d.getFullYear(), d.getMonth(), +day || 1); if (t < d) t = new Date(d.getFullYear(), d.getMonth() + 1, +day || 1); return isoOf(t); };
+  const rnMonthsBetween = (a, b) => { const x = parseISO(a), y = parseISO(b); return (y.getFullYear() - x.getFullYear()) * 12 + (y.getMonth() - x.getMonth()) - (y.getDate() < x.getDate() ? 1 : 0); };
+  function rnPlan(ctx) {
+    const L = ctx.L, a = ctx.a; const today = todayISO();
+    const p = { notes: [], stops: [], forms: [], lease: null };
+    const newStart = L.endDate ? addDaysISO(L.endDate, 1) : rnFirstOfNextAfter(addDaysISO(today, 1), L.dueDay);
+    const moveIn = a.moveIn || L.tenancyStart || L.startDate;
+    const refEnd = L.endDate || newStart;
+    p.covered = moveIn ? rnMonthsBetween(moveIn, refEnd) >= 12 && a.exempt !== 'yes' : true;
+    const dec = a.decision;
+    const raise = dec === 'raise' || (dec === 'mtm' && a.mtmRent === 'raise');
+    let start = newStart;
+    if (raise) {
+      const nd = a.noticeDate || today;
+      let eff = rnFirstOfNextAfter(addDaysISO(nd, 60), L.dueDay); if (eff < newStart) eff = newStart;
+      if (a.lastIncrease && a.lastIncrease !== 'none') { const twelve = isoOf(addMonths(parseISO(a.lastIncrease), 12)); if (eff < twelve) eff = rnFirstOfNextAfter(twelve, L.dueDay); }
+      p.effective = eff;
+      if (eff > newStart) p.notes.push('The new rent can\'t start until ' + fmtDate(eff) + (a.lastIncrease && a.lastIncrease !== 'none' && eff >= isoOf(addMonths(parseISO(a.lastIncrease), 12)) && eff > rnFirstOfNextAfter(addDaysISO(nd, 60), L.dueDay) ? ' (12 months after the last increase)' : ' (60 days after the notice is delivered on ' + fmtDate(nd) + ')') + '. From ' + fmtDate(newStart) + ' until then, the tenant stays month-to-month at the current rent of ' + money2(L.rent) + '.');
+      if (dec === 'raise') start = eff;
+      if (!num(a.newRent) || num(a.newRent) <= L.rent) p.stops.push('Pick a new rent higher than the current ' + money2(L.rent) + '.');
+    }
+    if (dec === 'renew' || dec === 'raise') {
+      const months = a.term === '6' ? 6 : 12;
+      const end = a.term === 'custom' && a.termEnd ? a.termEnd : isoOf(new Date(addMonths(parseISO(start), months).getTime() - 86400000));
+      if (end <= start) p.stops.push('The new end date has to be after ' + fmtDate(start) + '.');
+      p.lease = { start, end, rent: dec === 'raise' ? num(a.newRent) : L.rent };
+      p.replyBy = addDaysISO(today, L.endDate && L.endDate <= addDaysISO(today, 21) ? 7 : 14);
+      p.forms.push('LDOFFER'); if (dec === 'raise') p.forms.unshift('LDRENT');
+      if (L.endDate && L.endDate < today) p.notes.push('This lease already ended. The tenant has likely been month-to-month since ' + fmtDate(newStart) + '; the renewal starts ' + fmtDate(start) + '.');
+    }
+    if (dec === 'mtm') { p.forms.push('LDMTM'); if (raise) p.forms.push('LDRENT'); p.mtmStart = newStart; }
+    if (dec === 'end') {
+      const nd = a.noticeDate || today;
+      if (p.covered) {
+        const days = a.reason === 'occupy' && a.military === 'yes' ? 45 : 90;
+        const from = a.reason === 'refused' && a.refusedISO && a.refusedISO > nd ? a.refusedISO : nd;
+        p.moveOut = [L.endDate || '', addDaysISO(from, days)].sort().pop();
+        p.noticeDays = days; p.forms.push('JDF99C');
+        if (!a.reason || a.reason === 'none') p.stops.push('Colorado only allows ending this tenancy for one of the listed reasons (C.R.S. 38-12-1303). Without one, offer a renewal instead.');
+        if (p.moveOut > (L.endDate || '')) p.notes.push('With ' + days + ' days\' notice from ' + fmtDate(from) + ', the earliest move-out is ' + fmtDate(p.moveOut) + '. The tenant stays on the same terms until then.');
+      } else {
+        const months = L.endDate && L.startDate ? rnMonthsBetween(L.startDate, addDaysISO(L.endDate, 1)) : 1;
+        const days = months >= 12 ? 91 : months >= 6 ? 28 : 21;
+        // fixed lease: ends on its end date if the notice is early enough; month-to-month: the end of the first rental month at least that many days out
+        p.moveOut = L.endDate ? [L.endDate, addDaysISO(nd, days)].sort().pop() : addDaysISO(rnFirstOfNextAfter(addDaysISO(nd, days + 1), L.dueDay), -1);
+        p.noticeDays = days; p.forms.push('JDF99B');
+        if (L.endDate && addDaysISO(nd, days) > L.endDate) p.notes.push('This lease needs ' + days + ' days\' notice before it ends. Delivered ' + fmtDate(nd) + ', the move-out date becomes ' + fmtDate(p.moveOut) + '.');
+      }
+    }
+    return p;
+  }
+  const RNQ = [
+    { id: 'moveIn', q: (ctx) => ({ title: 'When did ' + (ctx.L.tenants[0] || 'the tenant') + ' first move in?', help: 'Colorado\'s for-cause rules apply once a tenant has lived there 12 months or more. If this lease was a renewal, pick the original move-in date.', type: 'choice', otherType: 'date', other: 'A different date',
+      options: [ctx.L.tenancyStart && ctx.L.tenancyStart !== ctx.L.startDate ? { v: ctx.L.tenancyStart, label: fmtDate(ctx.L.tenancyStart), sub: 'Move-in date on file' } : null, ctx.L.startDate ? { v: ctx.L.startDate, label: fmtDate(ctx.L.startDate), sub: 'When this lease started' } : null].filter(Boolean) }) },
+    { id: 'decision', q: (ctx) => ({ title: 'What do you want to do when this lease ends?', help: ctx.L.endDate ? 'Lease ends ' + fmtDate(ctx.L.endDate) + '. Current rent ' + money2(ctx.L.rent) + '.' : 'Month-to-month now, at ' + money2(ctx.L.rent) + '.', type: 'choice',
+      options: [{ v: 'renew', label: 'Renew, same rent', sub: 'New lease, sent for e-sign' }, { v: 'raise', label: 'Renew with a rent increase', sub: 'Includes the 60-day rent notice' }, { v: 'mtm', label: 'Go month-to-month', sub: 'Same terms, no end date' }, { v: 'end', label: 'Don\'t renew', sub: 'The tenant moves out' }] }) },
+    { id: 'term', when: (ctx) => ['renew', 'raise'].includes(ctx.a.decision), q: () => ({ title: 'How long is the new lease?', type: 'choice', options: [{ v: '12', label: '12 months', sub: 'Most common' }, { v: '6', label: '6 months' }, { v: 'custom', label: 'Pick an end date' }] }) },
+    { id: 'termEnd', when: (ctx) => ['renew', 'raise'].includes(ctx.a.decision) && ctx.a.term === 'custom', q: () => ({ title: 'New lease end date', type: 'date' }) },
+    { id: 'mtmRent', when: (ctx) => ctx.a.decision === 'mtm', q: (ctx) => ({ title: 'Keep the rent at ' + money2(ctx.L.rent) + '?', type: 'choice', options: [{ v: 'same', label: 'Yes, same rent' }, { v: 'raise', label: 'No, raise it', sub: 'Needs 60 days\' written notice' }] }) },
+    { id: 'newRent', when: (ctx) => ctx.a.decision === 'raise' || ctx.a.mtmRent === 'raise', q: (ctx) => { const r = ctx.L.rent; const o = (x, l) => ({ v: String(Math.round(x)), label: money2(Math.round(x)), sub: l });
+      return { title: 'New monthly rent', help: 'Colorado has no cap on the amount, but rent can go up only once in 12 months.', type: 'choice', other: 'A different amount', otherType: 'money',
+        options: [o(r * 1.03, '+3%'), o(r * 1.05, '+5%'), o(r + 25, '+$25'), o(r + 50, '+$50')] }; } },
+    { id: 'lastIncrease', when: (ctx) => ctx.a.decision === 'raise' || ctx.a.mtmRent === 'raise', q: (ctx) => ({ title: 'When did the rent last go up for this tenant?', type: 'choice', other: 'Pick the date it took effect', otherType: 'date',
+      options: [{ v: 'none', label: 'Not in the last 12 months' }, ctx.L.startDate ? { v: ctx.L.startDate, label: 'When this lease started', sub: fmtDate(ctx.L.startDate) } : null].filter(Boolean) }) },
+    { id: 'exempt', when: (ctx) => ctx.a.decision === 'end', q: () => ({ title: 'Does the owner live on the property, or right next door?', help: 'Only counts for a single-family home, duplex, or triplex where the owner lives in it or next door. That tenancy is exempt from the for-cause rules.', type: 'choice',
+      options: [{ v: 'no', label: 'No' }, { v: 'yes', label: 'Yes' }] }) },
+    { id: 'reason', when: (ctx) => ctx.a.decision === 'end' && rnPlan(ctx).covered, q: () => ({ title: 'Why won\'t you renew?', help: 'This tenant has lived there 12 months or more, so Colorado only allows these reasons (C.R.S. 38-12-1303).', type: 'choice',
+      options: [{ v: 'sell', label: 'Selling the home' }, { v: 'occupy', label: 'Owner or close family moving in' }, { v: 'repairs', label: 'Major repairs that need it empty' }, { v: 'demolish', label: 'Tearing down or converting it' },
+        { v: 'refused', label: 'They turned down a renewal with reasonable terms' }, { v: 'late', label: 'They paid late 3+ times this lease' }, { v: 'none', label: 'None of these', stop: 'Without one of these reasons, Colorado requires you to offer a renewal. Go back and choose Renew instead.' }] }) },
+    { id: 'homeType', when: (ctx) => ctx.a.reason === 'sell', q: () => ({ title: 'What kind of home is it?', type: 'choice', options: [{ v: 'sfh', label: 'Single-family home, townhome, or condo' }, { v: 'multi', label: 'A unit in a building with other rentals', stop: 'Selling only counts for a single-family home, townhome, or condo. Pick another reason or offer a renewal.' }] }) },
+    { id: 'who', when: (ctx) => ctx.a.reason === 'occupy', q: () => ({ title: 'Who will move in?', help: 'They must move in within 3 months after the tenant leaves and live there as their main home. No similar unit in the same building can be vacant.', type: 'choice', other: 'Someone else (name and relationship)',
+      options: ['The owner', 'Owner\'s spouse or partner', 'Owner\'s child', 'Owner\'s parent', 'Owner\'s grandchild or grandparent'].map(v => ({ v, label: v })) }) },
+    { id: 'military', when: (ctx) => ctx.a.reason === 'occupy', q: () => ({ title: 'Is the owner (or spouse) on active military duty?', type: 'choice', options: [{ v: 'no', label: 'No', sub: '90 days\' notice' }, { v: 'yes', label: 'Yes', sub: '45 days\' notice' }] }) },
+    { id: 'repairsText', when: (ctx) => ctx.a.reason === 'repairs', q: () => ({ title: 'What work is being done?', help: 'It must need a permit (structural, electrical, plumbing, or mechanical) or be hazardous-material cleanup, and keep the unit empty at least 60 days. Not cosmetic work, and not repairs you owe the tenant for habitability. The tenant can ask to move back in after.', type: 'text', ph: 'Full electrical rewire and new plumbing, permit applied for' }) },
+    { id: 'repairsDone', when: (ctx) => ctx.a.reason === 'repairs', q: () => ({ title: 'Expected completion date', type: 'date' }) },
+    { id: 'demoText', when: (ctx) => ctx.a.reason === 'demolish', q: () => ({ title: 'What is the plan?', help: 'Include the timeline. Attach proof, like a permit application, to the notice.', type: 'text', ph: 'Demolition permit applied for; demolition planned for June 2027' }) },
+    { id: 'offered', when: (ctx) => ctx.a.reason === 'refused', q: () => ({ title: 'Did you offer them a renewal in writing?', type: 'choice', options: [{ v: 'yes', label: 'Yes, and they said no (or didn\'t answer by the deadline)' }, { v: 'no', label: 'Not yet', stop: 'Make the offer first: go back, choose Renew, and give them the offer letter Lease Desk makes. If they decline, come back to this step.' }] }) },
+    { id: 'refusedISO', when: (ctx) => ctx.a.reason === 'refused', q: () => ({ title: 'When did they turn it down?', help: 'The 90 days\' notice counts from this date or later.', type: 'date', quick: [['Today', 0], ['Yesterday', -1]] }) },
+    { id: 'lateOk', when: (ctx) => ctx.a.reason === 'late', q: () => ({ title: 'For each late payment, did you serve a written demand notice?', help: 'A payment counts only if it came more than 10 days late and you served a demand (like JDF 99A). Payments made within the demand\'s time don\'t count.', type: 'choice',
+      options: [{ v: 'yes', label: 'Yes, 3 or more times this lease' }, { v: 'no', label: 'No, or fewer than 3', stop: 'This reason needs 3 or more qualifying late payments during this lease. Pick another reason or offer a renewal.' }] }) },
+    { id: 'noticeDate', when: (ctx) => ctx.a.decision === 'end' || ctx.a.decision === 'raise' || ctx.a.mtmRent === 'raise', q: (ctx) => ({ title: ctx.a.decision === 'end' ? 'When will the notice be delivered?' : 'When will you give them the rent-increase notice?', help: 'Hand it to them, or post it on the door after trying to hand it over. Lease Desk counts the days from this date.', type: 'date', quick: [['Today', 0], ['Tomorrow', 1]] }) },
+  ];
+  async function openRenewal(key) {
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading&hellip;</p>`;
+    let j; try { const r = await fetch('/api/renewals?id=' + encodeURIComponent(key) + '&key=' + encodeURIComponent(staffKey())); if (!r.ok) throw new Error(); j = await r.json(); }
+    catch (e) { app.innerHTML = header() + badBox('Couldn\'t open that lease.'); return; }
+    const ctx = { key, j, L: rnLease(j), a: Object.assign({}, (j.state || {}).a || {}), st: j.state || {} };
+    RNC.ctx = ctx;
+    if (ctx.st.status === 'done') return rnReview(ctx);
+    const list = rnList(ctx); const i = list.findIndex(q => ctx.a[q.id] == null || ctx.a[q.id] === '');
+    rnDraw(ctx, i < 0 ? list.length : i);
+  }
+  function rnList(ctx) { return RNQ.filter(q => !q.when || q.when(ctx)); }
+  async function rnSaveState(ctx, extra) {
+    ctx.st = Object.assign({}, ctx.st, extra || {}, { a: ctx.a, decision: ctx.a.decision || '' });
+    try { await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'state', id: ctx.key, state: { a: ctx.a, decision: ctx.a.decision || '', status: ctx.st.status || 'deciding', summary: ctx.st.summary || '', renewalLeaseAt: ctx.st.renewalLeaseAt || 0 } }) }); } catch (e) {}
+  }
+  function rnDraw(ctx, i) {
+    const list = rnList(ctx); if (i >= list.length) return rnReview(ctx);
+    const q = list[i]; const spec = q.q(ctx); const cur = ctx.a[q.id]; const opts = spec.options || [];
+    const isOther = spec.type === 'choice' && cur && !opts.some(o => String(o.v) === String(cur));
+    const sel = opts.find(o => String(o.v) === String(cur));
+    let body = '';
+    if (spec.type === 'choice') body = `<div class="wz-list">${opts.map((o, k) => `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}</button>`).join('')}</div>
+      ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="rn-other" type="${spec.otherType === 'date' ? 'date' : 'text'}" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}"><button class="btn btn-primary" id="rn-other-go">Use this</button></div></div>` : ''}`;
+    if (spec.type === 'date') body = `<div class="wz-list">${(spec.quick || []).map(([l, k]) => `<button type="button" class="wz-opt ${cur === addDaysISO(todayISO(), k) ? 'on' : ''}" data-d="${addDaysISO(todayISO(), k)}"><strong>${l}</strong><span>${esc(fmtDate(addDaysISO(todayISO(), k)))}</span></button>`).join('')}</div>
+      <div class="ask-other"><label>${spec.quick ? 'Or pick the date' : 'Pick the date'}</label><input type="date" class="wz-input" id="rn-date" value="${esc(cur || '')}"></div><button class="btn btn-primary wz-next" id="rn-next">Next</button>`;
+    if (spec.type === 'text') body = `<div class="ask-other"><input class="wz-input" id="rn-text" value="${esc(cur || '')}" placeholder="${esc(spec.ph || '')}"></div><button class="btn btn-primary wz-next" id="rn-next">Next</button>`;
+    app.innerHTML = header() + `
+      <button class="step-back" id="rn-back">&larr; ${i === 0 ? 'All leases' : 'Back'}</button>
+      <div class="wz">
+        <div class="wz-bar"><div style="width:${Math.round(i / list.length * 100)}%;"></div></div>
+        <p class="wz-step">${esc(ctx.L.tenants.join(' and '))} &middot; ${esc(ctx.L.propertyAddress + (ctx.L.unitLabel ? ', ' + ctx.L.unitLabel : ''))}</p>
+        <h1 class="wz-q">${esc(spec.title)}</h1>
+        ${spec.help ? `<p class="wz-help">${esc(spec.help)}</p>` : ''}
+        ${body}
+        ${sel && sel.stop ? `<div class="ask-stop"><strong>Stop here.</strong> ${esc(sel.stop)}</div>` : ''}
+        ${cur && spec.type === 'choice' && !(sel && sel.stop) ? '<button class="btn btn-ghost wz-next" id="rn-keep">Keep this answer &rarr;</button>' : ''}
+      </div>`;
+    window.scrollTo(0, 0);
+    const go = (v) => { ctx.a[q.id] = v; rnSaveState(ctx); const o = opts.find(x => String(x.v) === String(v)); if (o && o.stop) { rnDraw(ctx, i); return; } rnDraw(ctx, rnList(ctx).indexOf(q) + 1); };
+    document.getElementById('rn-back').addEventListener('click', () => { if (i === 0) goHash('#/renewals'); else rnDraw(ctx, i - 1); });
+    const keep = document.getElementById('rn-keep'); if (keep) keep.addEventListener('click', () => rnDraw(ctx, i + 1));
+    document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => go(opts[+b.dataset.k].v)));
+    document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => go(b.dataset.d)));
+    const og = document.getElementById('rn-other-go'); if (og) og.addEventListener('click', () => { const v = document.getElementById('rn-other').value.trim(); if (v) go(spec.otherType === 'money' ? String(num(v)) : v); });
+    const nx = document.getElementById('rn-next'); if (nx) nx.addEventListener('click', () => { const el = document.getElementById(spec.type === 'date' ? 'rn-date' : 'rn-text'); const v = el.value.trim(); if (!v) { trToast('Fill this in', true); return; } go(v); });
+  }
+  function rnCounty(cityZip) { return /pueblo/i.test(cityZip) ? 'Pueblo' : /colorado springs|fountain|monument|manitou/i.test(cityZip) ? 'El Paso' : /loveland|fort collins/i.test(cityZip) ? 'Larimer' : ''; }
+  function rnData(ctx, p) {
+    const L = ctx.L, a = ctx.a; const ownerP = PROPERTIES.find(x => x.street === L.propertyAddress) || {};
+    const street = L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : ''); const city = (L.cityZip.split(',')[0] || '').trim(); const zip = (L.cityZip.match(/\d{5}/) || [''])[0];
+    const reasonText = { sell: 'The owner is withdrawing the home from the rental market to sell it.', occupy: (a.who || 'The owner') + ' will move in and live there as a primary residence within 3 months after the tenant leaves.',
+      repairs: a.repairsText || '', demolish: a.demoText || '', refused: 'At the end of the lease, the tenant declined a new lease with reasonable terms' + (a.refusedISO ? ' on ' + fmtDate(a.refusedISO) : '') + '.',
+      late: 'The tenant paid rent late more than two times during the rental agreement; for each, a demand for compliance was served.' }[a.reason] || '';
+    return { tenants: L.tenants, street, city, county: rnCounty(L.cityZip), zip, state: 'CO', rent: String(L.rent), landlord: L.entity || ownerP.entity || '', signer: L.agent || '',
+      notice: { moveOut: p.moveOut || '', nonrenewal: true, nonrenewalText: 'Nonrenewal of a fixed-term lease of ' + (p.noticeDays === 91 ? '1 year or longer (91 days\' notice)' : p.noticeDays === 28 ? '6 months to 1 year (28 days\' notice)' : '1 to 6 months (21 days\' notice)') + '. The lease ends ' + fmtDate(L.endDate || p.moveOut) + '.',
+        noFault: a.reason || '', noFaultText: reasonText, repairsDone: a.repairsDone || '', military: a.military === 'yes' },
+      renew: { landlordAddress: L.landlordAddr, dateText: fmtDate(a.noticeDate || todayISO()), oldRent: money2(L.rent), newRent: money2(p.lease ? p.lease.rent : (a.newRent ? num(a.newRent) : L.rent)),
+        effectiveText: fmtDate(p.effective || ''), withOffer: ctx.a.decision === 'raise', endText: fmtDate(L.endDate || ''), termText: p.lease ? fmtDate(p.lease.start) + ' to ' + fmtDate(p.lease.end) : '',
+        replyByText: fmtDate(p.replyBy || ''), covered: p.covered, startText: fmtDate(p.mtmStart || '') } };
+  }
+  const RN_FORM_NAMES = { LDOFFER: 'Renewal offer letter', LDRENT: 'Notice of rent increase', LDMTM: 'Month-to-month letter', JDF99C: 'JDF 99C Notice of No-Fault Eviction (court form)', JDF99B: 'JDF 99B Notice to Terminate Tenancy: nonrenewal (court form)' };
+  function rnReview(ctx) {
+    const p = rnPlan(ctx); const a = ctx.a, L = ctx.L; const list = rnList(ctx);
+    const unanswered = list.filter(q => ctx.a[q.id] == null || ctx.a[q.id] === '');
+    const stopOpt = list.map(q => (q.q(ctx).options || []).find(o => String(o.v) === String(a[q.id]) && o.stop)).filter(Boolean);
+    const stops = p.stops.concat(stopOpt.map(o => o.stop)).concat(unanswered.map(q => 'Not answered yet: ' + q.q(ctx).title));
+    const head = { renew: 'Renew at the same rent', raise: 'Renew at ' + money2(num(a.newRent)), mtm: 'Go month-to-month' + (a.mtmRent === 'raise' ? ', rent ' + money2(num(a.newRent)) : ''), end: 'Don\'t renew: move-out ' + fmtDate(p.moveOut || '') }[a.decision] || '';
+    const steps = [];
+    if (a.decision === 'raise') steps.push('Deliver the rent-increase notice and offer letter on ' + fmtDate(a.noticeDate) + ' (hand it over, or post it after trying). Fill in the proof-of-delivery box.');
+    if (a.decision === 'renew') steps.push('Give the tenant the offer letter. Ask for an answer by ' + fmtDate(p.replyBy) + '.');
+    if (a.decision === 'renew' || a.decision === 'raise') steps.push('When they accept, tap "Create the renewal lease" below and send it for e-sign. It starts ' + fmtDate(p.lease && p.lease.start) + ' and ends ' + fmtDate(p.lease && p.lease.end) + '.', 'If they decline, come back and choose "Don\'t renew" with "They turned down a renewal". You\'ll need to give 90 days\' notice from the date they declined.');
+    if (a.decision === 'mtm') steps.push('Give the tenant the month-to-month letter' + (a.mtmRent === 'raise' ? ' and the rent-increase notice on ' + fmtDate(a.noticeDate) : '') + '.', 'Optional: tap "Create a month-to-month lease" to sign a fresh month-to-month agreement.');
+    if (a.decision === 'end') steps.push('Sign the notice and deliver it on ' + fmtDate(a.noticeDate) + ': hand it to the tenant, or post it on the door after trying to hand it over' + (p.covered ? '' : '') + '. Fill in the service section.', p.covered ? 'Keep proof of the reason (listing agreement, permit, move-in plan, late-payment demands). The court will ask for it if they don\'t leave.' : 'Keep a copy. If they don\'t leave by ' + fmtDate(p.moveOut) + ', start an eviction in Lease Desk.', 'Return the security deposit, or send an itemized statement, within 30 days after move-out (up to 60 if the lease says so).');
+    app.innerHTML = header() + `
+      <button class="step-back" onclick="goHash('#/renewals')">&larr; All leases</button>
+      <div class="wz" style="max-width:640px;">
+        <p class="wz-step">${esc(L.tenants.join(' and '))} &middot; ${esc(L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : ''))}</p>
+        <h1 class="wz-q">${stops.length ? 'Fix these first' : esc(head)}</h1>
+        ${stops.map(s => `<div class="ask-stop">${esc(s)}</div>`).join('')}
+        ${p.notes.map(n => `<div class="ask-warn">${esc(n)}</div>`).join('')}
+        ${!stops.length ? `<div class="card" style="margin-top:0.8rem;"><div class="section-label" style="margin-top:0;">Your steps</div><ol class="rn-steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
+          <div class="card"><div class="section-label" style="margin-top:0;">Papers</div><ul class="tr-plist">${p.forms.map(f => `<li>${esc(RN_FORM_NAMES[f])}</li>`).join('')}</ul>
+            <button class="btn btn-primary" id="rn-dl" style="margin-top:0.5rem;">Download the papers, filled in</button><div id="rn-note"></div>
+            ${a.decision === 'renew' || a.decision === 'raise' ? '<button class="btn btn-primary" id="rn-lease" style="margin-top:0.6rem;">Create the renewal lease</button>' : a.decision === 'mtm' ? '<button class="btn btn-ghost" id="rn-lease" style="margin-top:0.6rem;">Create a month-to-month lease</button>' : ''}
+          </div>` : ''}
+        <div class="card"><div class="section-label" style="margin-top:0;">Your answers</div>
+          ${list.map(q => { const v = a[q.id]; const sp = q.q(ctx); const o = (sp.options || []).find(x => String(x.v) === String(v));
+            return `<div class="ask-row"><span>${esc(sp.title)}</span><strong>${esc(o ? o.label : /ISO$|Date$|moveIn|termEnd|lastIncrease|repairsDone/.test(q.id) && /^\d{4}-/.test(v || '') ? fmtDate(v) : sp.otherType === 'money' ? money2(v) : (v || 'Not answered'))}</strong><a href="#" data-fix="${q.id}">Change</a></div>`; }).join('')}
+        </div>
+        ${!stops.length ? `<button class="btn ${ctx.st.status === 'done' ? 'btn-ghost' : 'btn-primary'} wz-next" id="rn-done">${ctx.st.status === 'done' ? 'Reopen this lease' : 'Mark as handled'}</button>` : ''}
+        ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the uploaded PDF</a> &middot; ` : ''}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
+      </div>`;
+    window.scrollTo(0, 0);
+    document.querySelectorAll('[data-fix]').forEach(x => x.addEventListener('click', (e) => { e.preventDefault(); ctx.st.status = 'deciding'; rnDraw(ctx, rnList(ctx).findIndex(q => q.id === x.dataset.fix)); }));
+    const dl = document.getElementById('rn-dl');
+    if (dl) dl.addEventListener('click', async function () {
+      this.disabled = true; this.textContent = 'Making the papers…';
+      try { const info = await downloadOfficial(p.forms.map(f => ({ form: f, lang: 'en' })), rnData(ctx, p), head + ' - ' + L.tenants[0] + '.pdf', head);
+        document.getElementById('rn-note').innerHTML = officialNote((info || []).filter(x => !x.own)); this.textContent = 'Downloaded. Download again'; }
+      catch (e) { document.getElementById('rn-note').innerHTML = badBox('Couldn\'t make the papers. Try again in a minute.'); this.textContent = 'Download the papers, filled in'; }
+      this.disabled = false;
+    });
+    const lb = document.getElementById('rn-lease'); if (lb) lb.addEventListener('click', async () => { ctx.st.renewalLeaseAt = Date.now(); await rnSaveState(ctx); rnStartLease(ctx, p); });
+    const dn = document.getElementById('rn-done'); if (dn) dn.addEventListener('click', async () => {
+      if (ctx.st.status === 'done') { ctx.st.status = 'deciding'; await rnSaveState(ctx); rnReview(ctx); return; }
+      ctx.st.status = 'done'; ctx.st.summary = head; await rnSaveState(ctx); goHash('#/renewals'); });
+    const del = document.getElementById('rn-del'); if (del) del.addEventListener('click', async (e) => { e.preventDefault();
+      if (del.dataset.c !== '1') { del.dataset.c = '1'; del.textContent = 'Tap again to remove it'; return; }
+      await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete-import', id: ctx.j.lease.id }) }).catch(() => {});
+      goHash('#/renewals'); });
+  }
+  // ---- open the normal lease form, filled in for the renewal
+  function rnStartLease(ctx, p) {
+    const d = ctx.j.source === 'leasedesk' ? JSON.parse(JSON.stringify(ctx.j.lease)) : {};
+    const L = ctx.L; const mtm = ctx.a.decision === 'mtm';
+    const keep = ['entity', 'landlordEmail', 'landlordPhone', 'agent', 'landlordAddr', 'propertyAddress', 'unitLabel', 'cityZip', 'tenantName', 'tenantPhone', 'tenantEmail', 'tenantName2', 'tenantPhone2', 'tenantEmail2',
+      'dueDay', 'hasPetRent', 'petRentAmount', 'petCount', 'lateFee', 'pets', 'hasSharedUtilities', 'utilMode', 'pre1978', 'radonKnown', 'radonInfo', 'additional', 'occupants', 'deposits'];
+    const draft = {}; keep.forEach(k => { if (d[k] != null) draft[k] = d[k]; });
+    Object.assign(draft, { entity: draft.entity || L.entity, propertyAddress: draft.propertyAddress || L.propertyAddress, unitLabel: draft.unitLabel || L.unitLabel, cityZip: draft.cityZip || L.cityZip,
+      tenantName: draft.tenantName || L.tenants[0] || '', tenantName2: draft.tenantName2 || L.tenants[1] || '',
+      termType: mtm ? 'mtm' : 'fixed', startDate: mtm ? (p.mtmStart || '') : p.lease.start, endDate: mtm ? '' : p.lease.end,
+      rent: String(mtm ? (ctx.a.mtmRent === 'raise' ? num(ctx.a.newRent) : L.rent) : p.lease.rent), supersede: true,
+      priorTerm: (L.startDate ? fmtDate(L.startDate) : '') + (L.endDate ? ' to ' + fmtDate(L.endDate) : ' (month-to-month)'), prorateFirst: false });
+    draft.deposits = (d.deposits && d.deposits.length ? d.deposits.filter(r => r.status !== 'nonrefundable').map(r => ({ ...r, status: 'carried', plan: [], down: '' }))
+      : (L.deposit ? [{ label: 'Security Deposit', amount: String(L.deposit), status: 'carried' }] : [{ label: 'Security Deposit', amount: '', status: 'carried' }]));
+    landlordDraft = draft; window.__restoreDraft = true; window.__intakePrefill = null;
+    renderForm(); window.scrollTo(0, 0);
+    const t2 = document.getElementById('tenant2-fields'); if (draft.tenantName2 && t2) { t2.style.display = ''; const b = document.getElementById('toggle-tenant2'); if (b) b.textContent = '− Remove second tenant'; }
+  }
+  window.renderRenewals = renderRenewals; window.openRenewal = openRenewal;
+
   // ---- one tenant file
   function caseWarnings(c) {
     const w = [];
@@ -3444,6 +3866,7 @@
           ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
           ${tile('#/status', 'Lease status', 'Who still needs to sign or countersign.', false)}
           ${tile('#/archive', 'Completed leases', 'Every fully signed lease. Download any as a PDF.', false)}
+          ${tile('#/renewals', 'Lease renewals', 'What\'s expiring, and what to do next.', false)}
           ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
             ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
           ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}

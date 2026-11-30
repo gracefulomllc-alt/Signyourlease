@@ -1,0 +1,63 @@
+// Lease renewals: the lease list (signed + uploaded), uploaded leases, each lease's renewal choices, and alert settings.
+import { getStore } from '@netlify/blobs';
+import { ARCHIVE_STORE } from '../lib/archive-lib.mjs';
+import { buildBook, IMPORT_STORE, RENEW_STORE, getSettings, saveSettings } from '../lib/lease-book.mjs';
+
+const STAFF_CODES = ['1208', '6040'];
+const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
+const IMPORT_FIELDS = ['tenantName', 'tenantName2', 'tenantPhone', 'tenantEmail', 'tenantPhone2', 'tenantEmail2', 'propertyAddress', 'unitLabel', 'cityZip', 'entity', 'agent',
+  'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes'];
+const clean = (d) => { const o = {}; IMPORT_FIELDS.forEach(k => { if (d[k] != null) o[k] = String(d[k]).slice(0, 400); }); return o; };
+
+export default async (req) => {
+  const url = new URL(req.url);
+  const imported = getStore({ name: IMPORT_STORE, consistency: 'strong' });
+  const renewals = getStore({ name: RENEW_STORE, consistency: 'strong' });
+  if (req.method === 'GET') {
+    if (!STAFF_CODES.includes(url.searchParams.get('key') || '')) return json({ error: 'unauthorized' }, 401);
+    const pdf = url.searchParams.get('pdf');
+    if (pdf) {
+      const buf = await imported.get('pdf:' + pdf, { type: 'arrayBuffer' }).catch(() => null);
+      if (!buf) return json({ error: 'not found' }, 404);
+      return new Response(buf, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="lease.pdf"' } });
+    }
+    const id = url.searchParams.get('id');
+    if (id) {
+      const [src, raw] = [id.slice(0, 1), id.slice(2)];
+      const lease = src === 'a' ? await getStore({ name: ARCHIVE_STORE, consistency: 'strong' }).get(raw, { type: 'json' }).catch(() => null)
+        : await imported.get(raw, { type: 'json' }).catch(() => null);
+      if (!lease) return json({ error: 'not found' }, 404);
+      const state = await renewals.get(id, { type: 'json' }).catch(() => null);
+      return json({ key: id, source: src === 'a' ? 'leasedesk' : 'upload', lease, state });
+    }
+    return json({ items: await buildBook(), settings: await getSettings() });
+  }
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
+  if (!STAFF_CODES.includes(String(b.key || ''))) return json({ error: 'unauthorized' }, 401);
+  if (b.action === 'import') {
+    const d = clean(b.lease || {});
+    if (!d.tenantName || !d.propertyAddress) return json({ error: 'tenant and property are required' }, 400);
+    const id = b.id && /^[a-z0-9-]{6,40}$/.test(b.id) ? b.id : 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const prev = await imported.get(id, { type: 'json' }).catch(() => null);
+    let hasPdf = !!(prev && prev.hasPdf);
+    if (b.pdfBase64) { const bytes = Uint8Array.from(atob(b.pdfBase64), c => c.charCodeAt(0)); await imported.set('pdf:' + id, bytes); hasPdf = true; }
+    const rec = { ...(prev || {}), ...d, id, hasPdf, uploadedAt: (prev && prev.uploadedAt) || Date.now() };
+    await imported.setJSON(id, rec);
+    return json({ ok: true, id, key: 'i:' + id });
+  }
+  if (b.action === 'delete-import') {
+    await imported.delete(String(b.id)).catch(() => {}); await imported.delete('pdf:' + b.id).catch(() => {}); await renewals.delete('i:' + b.id).catch(() => {});
+    return json({ ok: true });
+  }
+  if (b.action === 'state') {
+    if (!/^[ai]:[\w-]+$/.test(String(b.id || ''))) return json({ error: 'bad id' }, 400);
+    const prev = (await renewals.get(b.id, { type: 'json' }).catch(() => null)) || {};
+    const next = { ...prev, ...(b.state || {}), alerts: prev.alerts || {}, updatedAt: Date.now() }; // the server owns which alerts were sent
+    await renewals.setJSON(b.id, next);
+    return json({ ok: true, state: next });
+  }
+  if (b.action === 'settings') return json({ ok: true, settings: await saveSettings({ on: !!(b.settings || {}).on, to: String((b.settings || {}).to || '').slice(0, 300) }) });
+  return json({ error: 'unknown action' }, 400);
+};
+export const config = { path: '/api/renewals' };

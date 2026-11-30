@@ -33,7 +33,7 @@ const PAGES = {
 // file name on the court site, when it isn't the form id
 const FILE = { FORM7: 'Form7', FORM26: 'Form26', FORM27: 'Form27', FORM29: 'Form29', JDF89: 'JDF89', JDF111: 'JDF111' };
 // Forms Lease Desk writes itself (no court version exists statewide)
-const OWN = new Set(['LDREP', 'LDMIL', 'LDCOVER']);
+const OWN = new Set(['LDREP', 'LDMIL', 'LDCOVER', 'LDRENT', 'LDOFFER', 'LDMTM']);
 // Last known good links, used only if the form page can't be read.
 const FALLBACK = {
   JDF98: '/sites/default/files/2025-04/JDF98.pdf',

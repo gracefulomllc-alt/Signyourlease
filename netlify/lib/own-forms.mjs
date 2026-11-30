@@ -91,6 +91,43 @@ export async function buildOwn(formId, v) {
     pg.line('Printed name: ' + v.signer + (v.signerTitle ? ', ' + v.signerTitle : '') + '      City and state where signed: ____________________', W - M);
     pg.text('Attach the SCRA status report for each tenant. Run the search with the tenant\'s date of birth or Social Security number from the rental application. A report older than 30 days may not be accepted, so run it close to the day you ask for judgment.', { size: 8.5 });
   }
+  if (formId === 'LDRENT' || formId === 'LDOFFER' || formId === 'LDMTM') {
+    const r = v.renew || {}; const pg = page(doc, fonts);
+    const to = (v.tenantsList || []).join(' and ');
+    pg.text(v.entity || v.plaintiff || '', { bold: true, size: 12, after: 0 });
+    pg.text(r.landlordAddress || '', { size: 10, after: 14 });
+    pg.text(r.dateText || '', { size: 11, after: 10 });
+    pg.text('To: ' + to + ', and all other occupants', { after: 0 });
+    pg.text('Premises: ' + (v.premises || ''), { after: 14 });
+    if (formId === 'LDRENT') {
+      pg.text('NOTICE OF RENT INCREASE', { bold: true, center: true, size: 14, after: 2 });
+      pg.text('(C.R.S. 38-12-701 and 38-12-702)', { center: true, size: 10, after: 14 });
+      pg.text('Your monthly rent for the premises above will change as follows:');
+      pg.text('Current monthly rent: ' + (r.oldRent || ''), { indent: 18, after: 0 });
+      pg.text('New monthly rent: ' + (r.newRent || ''), { indent: 18, bold: true, after: 0 });
+      pg.text('The new rent starts on: ' + (r.effectiveText || ''), { indent: 18, bold: true });
+      pg.text('This notice is given at least 60 days before the new rent starts. Rent has not been increased in the 12 months before the new rent starts. All other terms of your tenancy stay the same unless you sign a new written lease.' + (r.withOffer ? ' A renewal lease at the new rent is offered to you with this notice.' : ''));
+    }
+    if (formId === 'LDOFFER') {
+      pg.text('OFFER TO RENEW YOUR LEASE', { bold: true, center: true, size: 14, after: 14 });
+      pg.text('Your current lease ends on ' + (r.endText || '') + '. We would like to renew it on these terms:');
+      pg.text('New lease term: ' + (r.termText || ''), { indent: 18, after: 0 });
+      pg.text('Monthly rent: ' + (r.newRent || ''), { indent: 18, after: 0 });
+      pg.text('Other terms: the same as your current lease, updated to current Colorado law.', { indent: 18 });
+      pg.text('Please tell us by ' + (r.replyByText || '') + ' whether you accept. If you accept, we will send the new lease to sign electronically. If you do not accept by that date, we will treat this offer as declined' + (r.covered ? ', and the tenancy may end with at least 90 days\' written notice under C.R.S. 38-12-1303 (tenant declined a new lease with reasonable terms).' : '.'));
+    }
+    if (formId === 'LDMTM') {
+      pg.text('NOTICE: YOUR TENANCY CONTINUES MONTH-TO-MONTH', { bold: true, center: true, size: 14, after: 14 });
+      pg.text('Your lease ends on ' + (r.endText || '') + '. Starting ' + (r.startText || '') + ', your tenancy continues from month to month on the same terms as your current lease' + (r.newRent && r.newRent !== r.oldRent ? ', except that rent will be ' + r.newRent + ' per month starting ' + (r.effectiveText || '') + ' (see the separate Notice of Rent Increase)' : ', at the same rent of ' + (r.oldRent || '') + ' per month') + '.');
+      pg.text('Rent is still due on the same day each month. Either of us may end a month-to-month tenancy only with the written notice Colorado law requires (C.R.S. 13-40-107), and, for tenancies covered by C.R.S. 38-12-1303, only for a reason that law allows.');
+    }
+    pg.gap(16);
+    pg.line('Signature: ' + (v.signer || '') + (v.signer && v.entity && v.signer !== v.entity ? ', for ' + v.entity : '') + '                                     Date', W - M);
+    pg.gap(8);
+    pg.text('PROOF OF DELIVERY', { bold: true, size: 11, after: 4 });
+    pg.text('[  ] Handed to the tenant on ____________   [  ] Mailed first-class on ____________   [  ] Posted on the door on ____________', { size: 10 });
+    pg.line('Delivered by (signature and printed name)', W - M);
+  }
   if (formId === 'LDCOVER') {
     const cv = v.cover || {}; let pg = page(doc, fonts);
     pg.text(cv.title || 'Packet checklist', { bold: true, size: 16, after: 2 });

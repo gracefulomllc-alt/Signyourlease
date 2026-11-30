@@ -60,16 +60,23 @@ export const MAPPERS = {
     return {
       '0.0': d.tenants.join(' and '), '0.1': true,
       '1.1': mdy(n.moveOut), '1.2': n.moveOut ? '11:59 p.m.' : '', 'Group1.0': n.moveOut ? /^(PM|p\.? ?m\.?)$/i : '',
-      'Group2.0': n.substantialOn ? /substantial/i : n.repeatOn ? /repeat/i : '',
+      'Group2.0': n.nonrenewal ? /nonrenewal/i : n.substantialOn ? /substantial/i : n.repeatOn ? /repeat/i : '',
       '2B.0': n.substantialOn ? k : '',
       '2C.2': n.repeatOn ? mdy(n.repeatPrior) : '', '2C.1': !!(n.repeatOn && d.assisted),
-      '3.0': n.repeatOn ? ('Lease term violated again: ' + n.repeatTerm + '. ' + n.repeatText) : n.substantialOn ? n.substantialText : '',
+      '3.0': n.nonrenewal ? n.nonrenewalText : n.repeatOn ? ('Lease term violated again: ' + n.repeatTerm + '. ' + n.repeatText) : n.substantialOn ? n.substantialText : '',
       '4.1': d.street, '4.2': d.city, '4.3': d.county,
       'Group5.0': /^The Landlord$/,
       ...serviceBlock(n, '7.1', 'Group6.0', '7.2'),
     };
   },
-  JDF99C: (d) => ({ '0.0': d.tenants.join(' and '), '0.1': true, '4.1': d.street, '4.2': d.city, '4.3': d.county, 'Group5.0': /^The Landlord$/ }),
+  JDF99C: (d) => {
+    const n = d.notice || {};
+    const R = { demolish: /demolished/i, repairs: /renovations/i, occupy: /For Landlord use/i, sell: /for sale/i, refused: /no new rental/i, late: /late payments/i };
+    return { '0.0': d.tenants.join(' and '), '0.1': true,
+      '1.1': mdy(n.moveOut), '1.2': n.moveOut ? '11:59' : '', 'Group1.0': n.moveOut ? /^PM$/ : '',
+      'Group3.0': R[n.noFault] || '', '3B.1': n.noFault === 'repairs' ? mdy(n.repairsDone) : '', '3C.1': !!n.military, '3.0': n.noFaultText || '',
+      '4.1': d.street, '4.2': d.city, '4.3': d.county, 'Group5.0': /^The Landlord$/ };
+  },
   JDF101: (d) => {
     const n = d.notice; const pa = splitAddr(d.plaintiffAddress); const x = d.x || {};
     const rentDaily = d.rent ? (parseFloat(d.rent) * 12 / 365) : 0;
@@ -206,6 +213,9 @@ MAPPERS.LDREP = (d) => {
     rep: r.name || '', repRole: r.role || '' };
 };
 MAPPERS.LDMIL = (d) => ({ ...MAPPERS.LDREP(d), mil: (d.x || {}).militaryCheck || {}, tenantsList: d.tenants, signer: d.signer || d.landlord, signerTitle: (d.x || {}).signerTitle || '' });
+MAPPERS.LDRENT = (d) => ({ ...MAPPERS.LDREP(d), renew: d.renew || {}, tenantsList: d.tenants, signer: d.signer || d.landlord });
+MAPPERS.LDOFFER = MAPPERS.LDRENT;
+MAPPERS.LDMTM = MAPPERS.LDRENT;
 MAPPERS.LDCOVER = (d) => ({ ...MAPPERS.LDREP(d), cover: (d.x || {}).cover || {} });
 export function valuesFor(form, d) {
   const fn = MAPPERS[form];
