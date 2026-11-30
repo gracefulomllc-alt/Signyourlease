@@ -1,0 +1,15 @@
+name: Fetch test libraries
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir /tmp/v && cd /tmp/v && npm pack pdfjs-dist@3.11.174 && tar xzf pdfjs-dist-3.11.174.tgz
+          mkdir /tmp/out && cp package/build/pdf.min.js package/build/pdf.worker.min.js /tmp/out/
+      - run: |
+          git config user.name "probe-bot"; git config user.email "probe-bot@users.noreply.github.com"
+          git checkout --orphan v-tmp && git rm -rfq . && cp /tmp/out/* . && git add -A && git commit -qm "test libs" && git push -f origin HEAD:refs/heads/test-libs
