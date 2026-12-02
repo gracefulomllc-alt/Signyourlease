@@ -593,6 +593,8 @@
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
     if (hash === '#/renewals' || hash.startsWith('#/renewals/')) { if (!landlordAuthed()) { renderGate(hash); return; } if (hash === '#/renewals') renderRenewals(); else openRenewal(decodeURIComponent(hash.slice(11))); return; }
+    if (hash.startsWith('#/ad/')) { renderAddendumSign(hash.slice(5)); return; }
+    if (hash.startsWith('#/addendum/')) { if (!landlordAuthed()) { renderGate(hash); return; } renderAddendumStatus(hash.slice(11)); return; }
     if (hash === '#/archive') { if (!landlordAuthed()) { renderGate('#/archive'); return; } renderArchive(); return; }
     if (hash === '#/evict') { if (!landlordAuthed()) { renderGate('#/evict'); return; } renderEvictWizard(); return; }
     if (hash.startsWith('#/evict/steps/')) { if (!landlordAuthed()) { renderGate(hash); return; } openTrack(hash.slice(14)); return; }
@@ -682,6 +684,7 @@
         <div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="archivePdf('${esc(it.id)}', this)">Download PDF</button>
           <button class="btn btn-ghost" onclick="openArchived('${esc(it.id)}')">Open</button>
+          <button class="btn btn-ghost" onclick="adStart('a:${esc(it.id)}')">Change</button>
           <button class="btn btn-ghost" style="color:#A8372D;" onclick="deleteArchived('${esc(it.id)}', '${esc(it.tenant || 'this tenant').replace(/&#39;/g, "\\&#39;")}', this)">Delete</button>
         </div>
       </div>`).join('') : '<p class="hint" style="margin:0.5rem 0 0;">No matches.</p>';
@@ -727,6 +730,7 @@
     app.innerHTML = header() + `
       <button class="step-back" onclick="goHash('#/archive')">&larr; All completed leases</button>
       <div class="banner banner-success">Fully signed. Tenant on ${fmtDateTime(d.tenantSignedAt)}, landlord on ${fmtDateTime(d.landlordSignedAt)}.</div>
+      <div id="ad-card"></div>
       <div class="card no-print"><div class="btn-row" style="margin-top:0;flex-wrap:wrap;">
         <button class="btn btn-primary" id="arch-pdf">Download PDF</button>
         <button class="btn" onclick="window.print()">Print / Save as PDF</button>
@@ -743,6 +747,7 @@
         <p class="hint" style="margin-bottom:0.75rem;">Only do this once you've saved the PDF somewhere else, like Innago. This can't be undone.</p>
         <button class="btn" id="arch-del" style="color:#A8372D;border-color:#E9B8B2;">Delete this lease</button>
       </div>`;
+    adLeaseCardHtml('a:' + id).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
     document.getElementById('arch-pdf').addEventListener('click', function () { downloadLeasePdf(d, this); });
     document.getElementById('arch-del').addEventListener('click', async function () {
       if (!confirm('Permanently delete the lease for ' + (d.tenantName || 'this tenant') + '? Make sure you have the PDF saved.')) return;
@@ -3156,9 +3161,11 @@
             return `<div class="ask-row"><span>${esc(sp.title)}</span><strong>${esc(o ? o.label : /ISO$|Date$|moveIn|termEnd|lastIncrease|repairsDone/.test(q.id) && /^\d{4}-/.test(v || '') ? fmtDate(v) : sp.otherType === 'money' ? money2(v) : (v || 'Not answered'))}</strong><a href="#" data-fix="${q.id}">Change</a></div>`; }).join('')}
         </div>
         ${!stops.length ? `<button class="btn ${ctx.st.status === 'done' ? 'btn-ghost' : 'btn-primary'} wz-next" id="rn-done">${ctx.st.status === 'done' ? 'Reopen this lease' : 'Mark as handled'}</button>` : ''}
+        <div id="ad-card" style="margin-top:1rem;"></div>
         ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the uploaded PDF</a> &middot; ` : ''}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
       </div>`;
     window.scrollTo(0, 0);
+    adLeaseCardHtml(ctx.key).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
     document.querySelectorAll('[data-fix]').forEach(x => x.addEventListener('click', (e) => { e.preventDefault(); ctx.st.status = 'deciding'; rnDraw(ctx, rnList(ctx).findIndex(q => q.id === x.dataset.fix)); }));
     const dl = document.getElementById('rn-dl');
     if (dl) dl.addEventListener('click', async function () {
@@ -3196,6 +3203,332 @@
     const t2 = document.getElementById('tenant2-fields'); if (draft.tenantName2 && t2) { t2.style.display = ''; const b = document.getElementById('toggle-tenant2'); if (b) b.textContent = '− Remove second tenant'; }
   }
   window.renderRenewals = renderRenewals; window.openRenewal = openRenewal;
+
+  // =====================================================================
+  // LEASE ADDENDA: change a signed lease (add or remove a person, rent, pet) and send it out to sign
+  // =====================================================================
+  const AD = {};
+  const PET_CAP = (rent) => Math.max(35, Math.round(num(rent) * 0.015 * 100) / 100);
+  const firstOfNextMonth = () => { const d = new Date(); return isoOf(new Date(d.getFullYear(), d.getMonth() + 1, 1)); };
+  // the lease as it stands now (after any earlier addenda)
+  function adBase(leaseKey, d) {
+    const last = (d.addenda || []).slice().sort((x, y) => (x.completedAt || 0) - (y.completedAt || 0)).pop();
+    const tenants = last && last.tenants ? last.tenants : [d.tenantName, d.tenantName2].filter(Boolean).flatMap(n => String(n).split(/\s+and\s+/));
+    return { leaseKey, tenants, rent: String(last && last.rent ? last.rent : d.rent || ''), entity: d.entity || '', property: (d.propertyAddress || '') + (d.unitLabel ? ', ' + d.unitLabel : ''),
+      cityZip: d.cityZip || '', startDate: d.startDate || '', endDate: d.termType === 'mtm' ? '' : (d.endDate || ''), termType: d.termType || '', dueDay: d.dueDay || '1',
+      landlordSigner: d.landlordSignerName || d.agent || '', count: (d.addenda || []).length,
+      contacts: { [d.tenantName || '']: { phone: d.tenantPhone || '', email: d.tenantEmail || '' }, [d.tenantName2 || '']: { phone: d.tenantPhone2 || '', email: d.tenantEmail2 || '' } } };
+  }
+  window.adStart = async function (leaseKey) {
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading the lease&hellip;</p>`;
+    let d;
+    try {
+      if (leaseKey.startsWith('a:')) d = await fetchArchived(leaseKey.slice(2));
+      else { const r = await fetch('/api/renewals?id=' + encodeURIComponent(leaseKey) + '&key=' + encodeURIComponent(staffKey())); d = (await r.json()).lease; }
+    } catch (e) { app.innerHTML = header() + badBox('Couldn\'t load that lease.'); return; }
+    AD.ctx = { base: adBase(leaseKey, d), a: {} };
+    adDraw(0);
+  };
+  const ADQ = [
+    { id: 'what', q: (x) => ({ title: 'What do you want to change?', help: 'Pick everything that changes. It all goes on one addendum that everyone signs.', type: 'multi',
+      options: [{ v: 'add', label: 'Add a person to the lease' }, { v: 'remove', label: 'Remove a person from the lease' }, { v: 'rent', label: 'Change the rent' }, { v: 'pet', label: 'Add a pet' }] }) },
+    { id: 'addName', when: (x) => adHas(x, 'add'), q: () => ({ title: 'New person\'s full legal name', help: 'As it appears on their photo ID. They\'ll fill out the tenant form and upload their ID before signing.', type: 'text', ph: 'First Middle Last' }) },
+    { id: 'addContact', when: (x) => adHas(x, 'add'), q: () => ({ title: 'Their cell phone or email', help: 'Lease Desk makes their private signing link; you text or email it to them.', type: 'text', ph: '(719) 555-0100 or name@email.com' }) },
+    { id: 'removeWho', when: (x) => adHas(x, 'remove'), q: (x) => ({ title: 'Who is leaving the lease?', type: 'choice',
+      options: x.base.tenants.map(n => ({ v: n, label: n, stop: x.base.tenants.length === 1 && !adHas(x, 'add') ? 'This is the only tenant. Removing them ends the tenancy, which takes a notice instead. Add the new person in the same addendum, or use Lease renewals or the eviction guide.' : '' })) }) },
+    { id: 'rentWhy', when: (x) => adHas(x, 'rent'), q: (x) => ({ title: 'Why is the rent changing?', type: 'choice',
+      options: [adHas(x, 'add') ? { v: 'person', label: 'Because a person is being added' } : null, { v: 'increase', label: 'A rent increase' }, { v: 'decrease', label: 'Lowering the rent' }].filter(Boolean) }) },
+    { id: 'lastIncrease', when: (x) => adHas(x, 'rent') && x.a.rentWhy !== 'decrease', q: (x) => ({ title: 'When did the rent last go up for this household?', type: 'choice', other: 'Pick the date it took effect', otherType: 'date',
+      options: [{ v: 'none', label: 'Not in the last 12 months' }, x.base.startDate ? { v: x.base.startDate, label: 'When this lease started', sub: fmtDate(x.base.startDate) } : null].filter(Boolean) }) },
+    { id: 'newRent', when: (x) => adHas(x, 'rent'), q: (x) => { const r = num(x.base.rent); const o = (v, l) => ({ v: String(Math.round(v)), label: money2(Math.round(v)), sub: l });
+      return { title: 'New monthly rent (now ' + money2(r) + ')', help: 'Pet rent is separate; don\'t include it here. No "add a person" or paperwork fee: Colorado bans those kinds of fees.', type: 'choice', other: 'A different amount', otherType: 'money',
+        options: x.a.rentWhy === 'decrease' ? [o(r - 25, '-$25'), o(r - 50, '-$50')] : [o(r + 25, '+$25'), o(r + 50, '+$50'), o(r + 100, '+$100'), o(r * 1.05, '+5%')] }; } },
+    { id: 'petWhat', when: (x) => adHas(x, 'pet'), q: () => ({ title: 'Describe the pet', help: 'Type, name, breed, and weight.', type: 'text', ph: 'Dog, Max, lab mix, 45 lb' }) },
+    { id: 'assist', when: (x) => adHas(x, 'pet'), q: () => ({ title: 'Is it an assistance or service animal?', help: 'An assistance animal (service animal or emotional support animal) isn\'t a pet under the law.', type: 'choice',
+      options: [{ v: 'no', label: 'No, it\'s a pet' }, { v: 'yes', label: 'Yes, an assistance or service animal', sub: 'No pet rent, deposit, or fee can be charged' }] }) },
+    { id: 'petRent', when: (x) => adHas(x, 'pet') && x.a.assist === 'no', q: (x) => { const cap = PET_CAP(x.base.rent);
+      return { title: 'Monthly pet rent', help: 'Colorado caps pet rent at $35 a month or 1.5% of the rent, whichever is more: ' + money2(cap) + ' here.', type: 'choice', other: 'A different amount', otherType: 'money',
+        options: [{ v: '0', label: 'No pet rent' }, { v: String(cap), label: money2(cap), sub: 'The most allowed' }] }; } },
+    { id: 'petDeposit', when: (x) => adHas(x, 'pet') && x.a.assist === 'no', q: () => ({ title: 'Pet security deposit', help: 'Colorado caps it at $300, and it must be refundable. No non-refundable pet fee.', type: 'choice', other: 'A different amount', otherType: 'money',
+      options: [{ v: '0', label: 'No pet deposit' }, { v: '300', label: '$300.00', sub: 'The most allowed, refundable' }] }) },
+    { id: 'effective', q: (x) => ({ title: 'When does the change take effect?', help: adHas(x, 'remove') ? 'This is also the day ' + (x.a.removeWho || 'the person leaving') + ' must be moved out by and stops being responsible for future rent.' : '', type: 'date',
+      quick: [['Today', todayISO()], ['1st of next month', firstOfNextMonth()], ...(adNeeds60(x) ? [['Earliest for a rent increase', adEarliest(x)]] : [])] }) },
+  ];
+  function adHas(x, k) { return Array.isArray(x.a.what) && x.a.what.includes(k); }
+  function adNeeds60(x) { return adHas(x, 'rent') && num(x.a.newRent || 0) > num(x.base.rent) && x.a.rentWhy !== 'decrease'; }
+  function adEarliest(x) {
+    let e = addDaysISO(todayISO(), 60); const due = +x.base.dueDay || 1; let d = parseISO(e); let t = new Date(d.getFullYear(), d.getMonth(), due); if (t < d) t = new Date(d.getFullYear(), d.getMonth() + 1, due); e = isoOf(t);
+    if (x.a.lastIncrease && x.a.lastIncrease !== 'none') { const tw = isoOf(addMonths(parseISO(x.a.lastIncrease), 12)); if (e < tw) e = tw; }
+    return e;
+  }
+  // checks for one answer (used to label choices before you tap them)
+  function adCheck(x, q, v) {
+    const had = Object.prototype.hasOwnProperty.call(x.a, q.id); const old = x.a[q.id]; x.a[q.id] = v; let f = null;
+    try {
+      const o = (q.q(x).options || []).find(y => String(y.v) === String(v)); if (o && o.stop) f = { lvl: 'stop', msg: o.stop };
+      const r = num(x.base.rent);
+      if (!f && q.id === 'what' && Array.isArray(v) && v.includes('remove') && x.base.tenants.length === 1 && !v.includes('add')) f = { lvl: 'stop', msg: 'There\'s only one tenant on this lease. To swap tenants, also pick "Add a person".' };
+      if (!f && q.id === 'newRent') {
+        if (num(v) <= 0) f = { lvl: 'stop', msg: 'Enter a rent amount.' };
+        else if (x.a.rentWhy === 'decrease' && num(v) >= r) f = { lvl: 'stop', msg: 'That isn\'t lower than the current ' + money2(r) + '.' };
+        else if (x.a.rentWhy !== 'decrease' && num(v) <= r) f = { lvl: 'stop', msg: 'That isn\'t higher than the current ' + money2(r) + '. Pick "Lowering the rent" instead.' };
+        else if (x.a.rentWhy !== 'decrease') f = { lvl: 'info', msg: 'Earliest start: ' + fmtDate(adEarliest(x)) + ' (60 days\' written notice' + (x.a.lastIncrease && x.a.lastIncrease !== 'none' ? ', and 12 months after the last increase' : '') + ').' };
+      }
+      if (!f && q.id === 'lastIncrease' && v && v !== 'none') { const tw = isoOf(addMonths(parseISO(v), 12)); if (tw > todayISO()) f = { lvl: 'warn', msg: 'Rent can go up only once in 12 months, so the new rent can\'t start before ' + fmtDate(tw) + '.' }; }
+      if (!f && q.id === 'petRent' && num(v) > PET_CAP(r) + 0.001) f = { lvl: 'stop', msg: 'Colorado caps pet rent at ' + money2(PET_CAP(r)) + ' a month for this unit ($35 or 1.5% of rent, whichever is more).' };
+      if (!f && q.id === 'petDeposit' && num(v) > 300) f = { lvl: 'stop', msg: 'Colorado caps a pet deposit at $300, and it must be refundable.' };
+      if (!f && q.id === 'addName' && v && v.trim().split(/\s+/).length < 2) f = { lvl: 'stop', msg: 'Enter their full legal name (first and last).' };
+      if (!f && q.id === 'addName' && v && x.base.tenants.some(n => n.toLowerCase() === v.trim().toLowerCase())) f = { lvl: 'stop', msg: v + ' is already on the lease.' };
+      if (!f && q.id === 'addContact' && v && !/@/.test(v) && v.replace(/\D/g, '').length < 10) f = { lvl: 'stop', msg: 'Enter a 10-digit phone number or an email address.' };
+      if (!f && q.id === 'effective' && v) {
+        if (adNeeds60(x) && x.a.rentWhy === 'increase' && v < adEarliest(x)) f = { lvl: 'stop', msg: 'A rent increase needs 60 days\' written notice' + (x.a.lastIncrease && x.a.lastIncrease !== 'none' ? ' and 12 months since the last one' : '') + '. The earliest it can start is ' + fmtDate(adEarliest(x)) + '.' };
+        else if (adNeeds60(x) && x.a.rentWhy === 'person' && v < adEarliest(x)) f = { lvl: 'warn', msg: 'Everyone is agreeing to the new rent by signing, but Colorado\'s 60-day rule for rent increases may still apply. Safest: start the new rent ' + fmtDate(adEarliest(x)) + ' or later.' };
+        else if (x.base.endDate && v > x.base.endDate) f = { lvl: 'warn', msg: 'That\'s after the lease ends (' + fmtDate(x.base.endDate) + '). It\'ll apply to the month-to-month tenancy after that.' };
+        else if (v < todayISO()) f = { lvl: 'stop', msg: 'The change can\'t take effect before today. Pick today or a later date.' };
+      }
+    } catch (e) {} finally { if (had) x.a[q.id] = old; else delete x.a[q.id]; }
+    return f;
+  }
+  function adList(x) { return ADQ.filter(q => !q.when || q.when(x)); }
+  function adDraw(i) {
+    const x = AD.ctx; const list = adList(x); if (i >= list.length) return adReview();
+    const q = list[i]; const spec = q.q(x); const cur = x.a[q.id]; const opts = spec.options || [];
+    const isOther = spec.type === 'choice' && cur && !opts.some(o => String(o.v) === String(cur));
+    let body = '';
+    if (spec.type === 'choice') body = `<div class="wz-list">${opts.map((o, k) => { const fl = adCheck(x, q, o.v); return `<button type="button" class="wz-opt ${String(cur) === String(o.v) ? 'on' : ''} ${optClass(fl)}" data-k="${k}"><strong>${esc(o.label)}</strong>${o.sub ? `<span>${esc(o.sub)}</span>` : ''}${optFlagHtml(fl)}</button>`; }).join('')}</div>
+      ${spec.other ? `<div class="ask-other"><label>${esc(spec.other)}</label><div style="display:flex;gap:0.5rem;"><input class="wz-input" id="ad-other" type="${spec.otherType === 'date' ? 'date' : 'text'}" ${spec.otherType === 'money' ? 'inputmode="decimal"' : ''} value="${isOther ? esc(String(cur)) : ''}"><button class="btn btn-primary" id="ad-other-go">Use this</button></div><div id="ad-live"></div></div>` : ''}`;
+    if (spec.type === 'multi') { const sel = new Set(Array.isArray(cur) ? cur : []);
+      body = `<div class="wz-list">${opts.map((o, k) => { const nx = sel.has(o.v) ? Array.from(sel) : Array.from(sel).concat([o.v]); const fl = !sel.has(o.v) ? adCheck(x, q, nx) : null;
+        return `<button type="button" class="wz-opt ${sel.has(o.v) ? 'on' : ''} ${optClass(fl)}" data-m="${o.v}"><strong>${sel.has(o.v) ? '&#10003; ' : ''}${esc(o.label)}</strong>${optFlagHtml(fl)}</button>`; }).join('')}</div>
+        <div id="ad-live"></div><button class="btn btn-primary wz-next" id="ad-next">Next</button>`; }
+    if (spec.type === 'date') body = `<div class="wz-list">${(spec.quick || []).map(([l, dv]) => { const fl = adCheck(x, q, dv); return `<button type="button" class="wz-opt ${cur === dv ? 'on' : ''} ${optClass(fl)}" data-d="${dv}"><strong>${esc(l)}</strong><span>${esc(fmtDate(dv))}</span>${optFlagHtml(fl)}</button>`; }).join('')}</div>
+      <div class="ask-other"><label>Or pick the date</label><input type="date" class="wz-input" id="ad-date" value="${esc(cur || '')}"><div id="ad-live"></div></div><button class="btn btn-primary wz-next" id="ad-next">Next</button>`;
+    if (spec.type === 'text') body = `<div class="ask-other"><input class="wz-input" id="ad-text" value="${esc(cur || '')}" placeholder="${esc(spec.ph || '')}"><div id="ad-live"></div></div><button class="btn btn-primary wz-next" id="ad-next">Next</button>`;
+    const sel = opts.find(o => String(o.v) === String(cur));
+    const curFlag = cur != null && cur !== '' ? adCheck(x, q, cur) : null;
+    app.innerHTML = header() + `
+      <button class="step-back" id="ad-back">&larr; ${i === 0 ? 'Back' : 'Back'}</button>
+      <div class="wz">
+        <div class="wz-bar"><div style="width:${Math.round(i / list.length * 100)}%;"></div></div>
+        <p class="wz-step">Change this lease &middot; ${esc(x.base.tenants.join(' and '))} &middot; ${esc(x.base.property)}</p>
+        <h1 class="wz-q">${esc(spec.title)}</h1>
+        ${spec.help ? `<p class="wz-help">${esc(spec.help)}</p>` : ''}
+        ${body}
+        ${curFlag && curFlag.lvl === 'stop' && spec.type === 'choice' ? `<div class="ask-stop"><strong>Not allowed.</strong> ${esc(curFlag.msg)}</div>` : ''}
+        ${cur && spec.type === 'choice' && !(curFlag && curFlag.lvl === 'stop') ? '<button class="btn btn-ghost wz-next" id="ad-keep">Keep this answer &rarr;</button>' : ''}
+      </div>`;
+    window.scrollTo(0, 0);
+    const go = (v) => { x.a[q.id] = v; const f = adCheck(x, q, v); if (f && f.lvl === 'stop') { adDraw(i); return; } adDraw(adList(x).indexOf(q) + 1); };
+    document.getElementById('ad-back').addEventListener('click', () => { if (i === 0) history.back(); else adDraw(i - 1); });
+    const keep = document.getElementById('ad-keep'); if (keep) keep.addEventListener('click', () => adDraw(i + 1));
+    document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => go(opts[+b.dataset.k].v)));
+    document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => go(b.dataset.d)));
+    document.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { const s2 = new Set(Array.isArray(x.a.what) ? x.a.what : []); s2.has(b.dataset.m) ? s2.delete(b.dataset.m) : s2.add(b.dataset.m); x.a.what = ['add', 'remove', 'rent', 'pet'].filter(k => s2.has(k)); adDraw(i); }));
+    const live = liveCheck('ad-live', (v) => adCheck(x, q, spec.otherType === 'money' ? String(num(v)) : v));
+    ['ad-other', 'ad-date', 'ad-text'].forEach(id => { const el = document.getElementById(id); if (el) { ['input', 'change'].forEach(ev => el.addEventListener(ev, () => live(el.value.trim()))); if (el.value) live(el.value.trim()); } });
+    const og = document.getElementById('ad-other-go'); if (og) og.addEventListener('click', () => { const v = document.getElementById('ad-other').value.trim(); if (v) go(spec.otherType === 'money' ? String(num(v)) : v); });
+    const nx = document.getElementById('ad-next'); if (nx) nx.addEventListener('click', () => {
+      if (spec.type === 'multi') { if (!(x.a.what || []).length) { trToast('Pick at least one change', true); return; } const f = adCheck(x, q, x.a.what); if (f && f.lvl === 'stop') { liveCheck('ad-live', () => f)('x'); return; } adDraw(i + 1); return; }
+      const el = document.getElementById(spec.type === 'date' ? 'ad-date' : 'ad-text'); const v = el.value.trim(); if (!v) { trToast('Fill this in', true); return; } go(v); });
+  }
+  // ---- the addendum's wording and who signs
+  function adCompose(x) {
+    const a = x.a, B = x.base; const eff = a.effective; const leaving = adHas(x, 'remove') ? a.removeWho : ''; const adding = adHas(x, 'add') ? a.addName.trim() : '';
+    const staying = B.tenants.filter(n => n !== leaving); const after = staying.concat(adding ? [adding] : []);
+    const P = [];
+    P.push('This Addendum changes the Residential Lease for ' + B.property + (B.cityZip ? ', ' + B.cityZip : '') + ' between ' + (B.entity || 'the Landlord') + ' ("Landlord") and ' + B.tenants.join(' and ') + (B.startDate ? ', which began ' + fmtDate(B.startDate) : '') + ' (the "Lease"). It takes effect on ' + fmtDate(eff) + ' (the "Effective Date"). Except as changed here, the Lease stays in full force. If this Addendum and the Lease conflict, this Addendum controls.');
+    if (adding) P.push('Added Tenant. Starting on the Effective Date, ' + adding + ' is added as a Tenant under the Lease and agrees to be bound by all of its terms. All Tenants are jointly and severally responsible, which means each Tenant is responsible for the full rent and all obligations under the Lease. ' + adding + ' confirms receiving a copy of the Lease.');
+    if (leaving) P.push('Departing Tenant. ' + leaving + ' will move out by the Effective Date and is released from obligations under the Lease that arise after the Effective Date. ' + leaving + ' remains responsible for rent and other amounts that came due before then. ' + staying.concat(adding ? [adding] : []).join(' and ') + ' keep' + (staying.length + (adding ? 1 : 0) === 1 ? 's' : '') + ' all obligations under the Lease.');
+    if (leaving) P.push('Security Deposit. The security deposit stays with the Lease. The Landlord will account for it to the Tenants remaining at the end of the tenancy, as required by C.R.S. 38-12-103. Any split of the deposit between ' + leaving + ' and the remaining Tenants is between them, and ' + leaving + ' gives up any claim to the deposit against the Landlord.');
+    if (adHas(x, 'rent')) P.push('Rent. Starting ' + fmtDate(eff) + ', the monthly Rent is ' + money2(a.newRent) + ' (previously ' + money2(B.rent) + '), due on the same day and in the same way as before' + (a.rentWhy === 'person' ? ', reflecting the added Tenant' : '') + '.' + (a.rentWhy === 'increase' ? ' This change is given to the Tenants in writing on ' + fmtDate(todayISO()) + ', at least 60 days before it takes effect.' : ''));
+    if (adHas(x, 'pet')) {
+      if (a.assist === 'yes') P.push('Assistance Animal. The Tenant may keep an assistance animal at the Premises: ' + a.petWhat + '. As required by law, no pet rent, pet deposit, or pet fee applies. The Tenant is responsible for any damage the animal causes beyond normal wear and tear.');
+      else P.push('Pet. The Tenant may keep this pet at the Premises: ' + a.petWhat + '. ' + (num(a.petRent) ? 'Pet rent is ' + money2(a.petRent) + ' per month starting ' + fmtDate(eff) + ', paid with Rent. ' : 'No pet rent is charged. ') + (num(a.petDeposit) ? 'The Tenant will pay a refundable pet security deposit of ' + money2(a.petDeposit) + ' on or before the Effective Date; it is held and returned like the security deposit (C.R.S. 38-12-103 and 38-12-106). ' : '') + 'No non-refundable pet fee is charged. The Tenant is responsible for the pet\'s care, waste, noise, and any damage it causes. Other pets still need the Landlord\'s written permission.');
+    }
+    P.push('Signatures. Each person below signs this Addendum. Electronic signatures have the same effect as handwritten signatures.');
+    const n = B.count + 1;
+    const bits = [adding && 'add ' + adding, leaving && 'remove ' + leaving, adHas(x, 'rent') && 'rent ' + money2(a.newRent), adHas(x, 'pet') && (a.assist === 'yes' ? 'assistance animal' : 'pet')].filter(Boolean);
+    const title = 'Lease Addendum No. ' + n + ': ' + bits.join(', ');
+    const contact = (name) => B.contacts[name] || {};
+    const isPhone = (v) => !/@/.test(v || '');
+    const signers = staying.map(nm => ({ role: 'tenant', name: nm, phone: contact(nm).phone || '', email: contact(nm).email || '' }))
+      .concat(adding ? [{ role: 'new', name: adding, phone: isPhone(a.addContact) ? a.addContact : '', email: isPhone(a.addContact) ? '' : a.addContact }] : [])
+      .concat(leaving ? [{ role: 'leaving', name: leaving, phone: contact(leaving).phone || '', email: contact(leaving).email || '' }] : [])
+      .concat([{ role: 'landlord', name: B.landlordSigner || B.entity, phone: '', email: '' }]);
+    return { title, paragraphs: P, signers, after };
+  }
+  const ROLE_LABEL = { tenant: 'Tenant (staying)', new: 'New tenant', leaving: 'Tenant leaving', landlord: 'Landlord' };
+  function adReview() {
+    const x = AD.ctx; const list = adList(x);
+    const stops = list.map(q => (x.a[q.id] == null || x.a[q.id] === '' ? { lvl: 'stop', msg: 'Not answered: ' + q.q(x).title } : adCheck(x, q, x.a[q.id]))).filter(f => f && f.lvl === 'stop');
+    const warns = list.map(q => x.a[q.id] != null && x.a[q.id] !== '' ? adCheck(x, q, x.a[q.id]) : null).filter(f => f && f.lvl === 'warn');
+    const c = stops.length ? null : adCompose(x);
+    app.innerHTML = header() + `
+      <button class="step-back" id="ad-back">&larr; Back</button>
+      <div class="wz" style="max-width:660px;">
+        <p class="wz-step">${esc(x.base.tenants.join(' and '))} &middot; ${esc(x.base.property)}</p>
+        <h1 class="wz-q">${stops.length ? 'Fix these first' : esc(c.title)}</h1>
+        ${stops.map(s2 => `<div class="ask-stop">${esc(s2.msg)}</div>`).join('')}
+        ${warns.map(s2 => `<div class="ask-warn">${esc(s2.msg)}</div>`).join('')}
+        ${c ? `<div class="paper" style="padding:1.25rem 1.4rem;margin-top:0.8rem;"><h2 style="text-align:center;font-size:1.15rem;margin:0 0 0.8rem;">${esc(c.title.split(':')[0])}</h2>${c.paragraphs.map(p => `<p style="font-size:0.95rem;">${esc(p)}</p>`).join('')}</div>
+          <div class="card"><div class="section-label" style="margin-top:0;">Who signs</div>
+            ${c.signers.map(s2 => `<div class="ask-row"><span>${esc(ROLE_LABEL[s2.role])}</span><strong>${esc(s2.name)}</strong><em style="font-size:0.85rem;color:var(--ink-soft);font-style:normal;">${s2.role === 'landlord' ? 'You sign in Lease Desk' : esc(s2.phone || s2.email || 'You\'ll copy the link')}</em></div>`).join('')}
+            ${adHas(x, 'add') ? `<p class="hint">${esc(x.a.addName)} fills out the tenant form and uploads a photo ID before signing. The ID is kept 30 days.</p>` : ''}
+            <p class="hint">After everyone signs, the lease shows ${esc(c.after.join(' and '))}${adHas(x, 'rent') ? ' at ' + money2(x.a.newRent) + '/mo' : ''}. The original signed lease isn't changed.</p>
+          </div>
+          <button class="btn btn-primary wz-next" id="ad-send">Send it out to sign</button>` : ''}
+        <div class="card"><div class="section-label" style="margin-top:0;">Your answers</div>
+          ${list.map(q => { const v = x.a[q.id]; const sp = q.q(x); const o = (sp.options || []).find(y => String(y.v) === String(v));
+            const shown = Array.isArray(v) ? v.map(k => (sp.options.find(y => y.v === k) || {}).label).join(', ') : o ? o.label : /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? fmtDate(v) : sp.otherType === 'money' ? money2(v) : (v || 'Not answered');
+            return `<div class="ask-row"><span>${esc(sp.title)}</span><strong>${esc(shown)}</strong><a href="#" data-fix="${q.id}">Change</a></div>`; }).join('')}
+        </div>
+      </div>`;
+    window.scrollTo(0, 0);
+    document.getElementById('ad-back').addEventListener('click', () => adDraw(list.length - 1));
+    document.querySelectorAll('[data-fix]').forEach(el => el.addEventListener('click', (e) => { e.preventDefault(); adDraw(adList(x).findIndex(q => q.id === el.dataset.fix)); }));
+    const send = document.getElementById('ad-send');
+    if (send) send.addEventListener('click', async function () {
+      this.disabled = true; this.textContent = 'Saving…';
+      try {
+        const body = { key: staffKey(), action: 'save', addendum: { leaseKey: x.base.leaseKey, base: { tenants: x.base.tenants, rent: x.base.rent, entity: x.base.entity, property: x.base.property, cityZip: x.base.cityZip, startDate: x.base.startDate, endDate: x.base.endDate },
+          changes: { add: adHas(x, 'add') ? [{ name: x.a.addName.trim() }] : [], remove: adHas(x, 'remove') ? [x.a.removeWho] : [], rent: adHas(x, 'rent') ? { newRent: num(x.a.newRent), why: x.a.rentWhy } : null,
+            pet: adHas(x, 'pet') ? { what: x.a.petWhat, assistance: x.a.assist === 'yes', petRent: num(x.a.petRent), petDeposit: num(x.a.petDeposit) } : null },
+          effective: x.a.effective, title: c.title, paragraphs: c.paragraphs, signers: c.signers } };
+        const r = await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+        const r2 = await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'send', id: j.id }) }); if (!r2.ok) throw new Error('send');
+        goHash('#/addendum/' + j.id);
+      } catch (e) { this.disabled = false; this.textContent = 'Send it out to sign'; trToast('Couldn\'t save. Try again.', true); }
+    });
+  }
+  // ---- status: links for each person, landlord signs, PDF when done
+  function adLink(t) { return location.origin + '/#/ad/' + t; }
+  async function renderAddendumStatus(id) {
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading&hellip;</p>`;
+    let ad; try { const r = await fetch('/api/addenda?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey())); if (!r.ok) throw new Error(); ad = await r.json(); }
+    catch (e) { app.innerHTML = header() + badBox('Couldn\'t load that addendum.'); return; }
+    const done = ad.status === 'complete'; const me = ad.signers.find(s2 => s2.role === 'landlord');
+    const tenantsLeft = ad.signers.filter(s2 => s2.role !== 'landlord' && !s2.signedAt);
+    const msg = (s2) => 'Hi ' + s2.name.split(' ')[0] + ', please ' + (s2.role === 'new' ? 'fill out the tenant form and sign' : 'review and sign') + ' this change to the lease at ' + ad.base.property + ': ' + adLink(s2.token);
+    app.innerHTML = header() + `
+      <button class="step-back" onclick="goHash('#/archive')">&larr; Completed leases</button>
+      <div style="max-width:660px;margin:0 auto;">
+        <h1 style="margin-bottom:0.2rem;">${esc(ad.title)}</h1>
+        <p class="subhead">${esc(ad.base.property)} &middot; takes effect ${esc(fmtDate(ad.effective))}</p>
+        ${done ? `<div class="banner banner-success">Signed by everyone ${esc(fmtDateTime(ad.completedAt))}. The lease now shows the change.</div>` : ad.status === 'canceled' ? '<div class="banner banner-brass">Canceled. The links no longer work.</div>' : ''}
+        <div class="card"><div class="section-label" style="margin-top:0;">Signatures</div>
+          ${ad.signers.map(s2 => `<div class="rn-row"><div style="flex:1;min-width:0;"><strong>${esc(s2.name)}</strong> <span class="hint" style="display:inline;margin:0;">${esc(ROLE_LABEL[s2.role])}</span><br>
+            ${s2.signedAt ? badge('Signed ' + esc(fmtDateTime(s2.signedAt)), 'ok') : s2.role === 'new' && !s2.intakeAt ? badge('Waiting: tenant form and ID', 'warn') : badge('Waiting to sign', 'warn')}
+            ${!s2.signedAt && s2.role !== 'landlord' && ad.status === 'sent' ? `<div class="btn-row" style="margin-top:0.4rem;flex-wrap:wrap;">
+              <button class="btn btn-ghost tr-mini" data-copy="${esc(adLink(s2.token))}">Copy link</button>
+              ${s2.phone ? `<a class="btn btn-ghost tr-mini" href="sms:${esc(s2.phone.replace(/[^\d+]/g, ''))}?body=${encodeURIComponent(msg(s2))}">Text</a>` : ''}
+              ${s2.email ? `<a class="btn btn-ghost tr-mini" href="mailto:${esc(s2.email)}?subject=${encodeURIComponent('Please sign: lease change for ' + ad.base.property)}&body=${encodeURIComponent(msg(s2))}">Email</a>` : ''}</div>` : ''}
+            ${s2.role === 'new' && ad.ids && ad.ids[s2.token] ? `<div style="margin-top:0.4rem;"><img class="id-thumb" src="${ad.ids[s2.token].image}" alt="Photo ID" style="max-height:160px;"><br><span class="hint" style="margin:0;">ID kept until ${esc(fmtDateTime(ad.ids[s2.token].keepUntil))}${s2.phone ? ' &middot; ' + esc(s2.phone) : ''}${s2.email ? ' &middot; ' + esc(s2.email) : ''}</span></div>` : ''}
+          </div></div>`).join('')}
+        </div>
+        ${ad.status === 'sent' && me && !me.signedAt ? (tenantsLeft.length ? `<p class="hint" style="text-align:center;">You'll sign last, after ${tenantsLeft.map(s2 => esc(s2.name.split(' ')[0])).join(', ')}.</p>` : signPanelHtml('adl', 'Your signature (Landlord)', me.name).replace('on this lease', 'on this addendum') + '<button class="btn btn-primary wz-next" id="adl-go">Sign the addendum</button>') : ''}
+        <div class="paper" style="padding:1.25rem 1.4rem;margin-top:1rem;">${adPaperHtml(ad)}</div>
+        <div class="btn-row" style="justify-content:center;flex-wrap:wrap;margin-top:1rem;">
+          <button class="btn btn-primary" id="ad-pdf">Download PDF</button>
+          ${ad.status === 'sent' ? '<button class="btn btn-ghost" id="ad-cancel" style="color:#A8372D;">Cancel this addendum</button>' : ''}
+        </div>
+      </div>`;
+    window.scrollTo(0, 0);
+    document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; } catch (e) { prompt('Copy this link:', b.dataset.copy); } }));
+    // check for new signatures when you come back to this screen, and every 30 seconds while it's open
+    if (ad.status === 'sent') {
+      const again = () => { if (location.hash === '#/addendum/' + ad.id && !document.getElementById('adl-name')) renderAddendumStatus(ad.id); };
+      clearInterval(window.__adPoll); window.__adPoll = setInterval(() => { if (location.hash !== '#/addendum/' + ad.id) clearInterval(window.__adPoll); else if (!document.hidden) again(); }, 30000);
+      if (!window.__adVis) { window.__adVis = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && /^#\/addendum\//.test(location.hash) && !document.getElementById('adl-name')) renderAddendumStatus(location.hash.slice(11)); }); }
+    }
+    if (document.getElementById('adl-name')) setupSignPanel('adl');
+    const go = document.getElementById('adl-go'); if (go) go.addEventListener('click', async () => {
+      const r = readSignPanel('adl'); if (!r) return;
+      const resp = await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'landlord-sign', id: ad.id, sig: { name: r.name, image: r.image || '' } }) });
+      if (!resp.ok) { trToast('Couldn\'t sign. Try again.', true); return; } renderAddendumStatus(ad.id); });
+    document.getElementById('ad-pdf').addEventListener('click', function () { adPdf(ad, this); });
+    const cn = document.getElementById('ad-cancel'); if (cn) cn.addEventListener('click', async function () {
+      if (this.dataset.c !== '1') { this.dataset.c = '1'; this.textContent = 'Tap again to cancel it'; return; }
+      await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'cancel', id: ad.id }) }); renderAddendumStatus(ad.id); });
+  }
+  function adPaperHtml(ad) {
+    return `<h2 style="text-align:center;font-size:1.15rem;margin:0 0 0.8rem;">${esc(ad.title.split(':')[0])}</h2>${ad.paragraphs.map(p => `<p style="font-size:0.95rem;">${esc(p)}</p>`).join('')}
+      <div class="sig-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;margin-top:1rem;">${ad.signers.map(s2 => `<div class="sig-col">${s2.sigImage || (s2.sig && s2.sig.image) ? `<img class="sig-img" src="${s2.sigImage || s2.sig.image}" alt="" style="max-height:50px;display:block;">` : s2.signedAt ? `<div class="sig-script">${esc(s2.sigName || (s2.sig && s2.sig.name) || '')}</div>` : '<div style="height:40px;"></div>'}
+        <div class="sig-line"><strong>${esc(s2.name)}</strong>, ${esc(ROLE_LABEL[s2.role])}<br><span style="font-size:0.85rem;">${s2.signedAt ? 'Signed electronically ' + esc(fmtDateTime(s2.signedAt)) : 'Not signed yet'}</span></div></div>`).join('')}</div>`;
+  }
+  function adPdf(ad, btn) {
+    const html = `<h1>${esc(ad.title.split(':')[0])}</h1>${ad.paragraphs.map(p => { const m = /^([A-Z][A-Za-z ]+)\.\s/.exec(p); return m && m[1].length < 30 ? `<h3>${esc(m[1])}</h3><p>${esc(p.slice(m[0].length))}</p>` : `<p>${esc(p)}</p>`; }).join('')}
+      <h3>Signed</h3>${ad.signers.map(s2 => `<p>${esc(s2.name)}, ${esc(ROLE_LABEL[s2.role])}: ${s2.signedAt ? '/s/ ' + esc(s2.sigName || (s2.sig && s2.sig.name) || s2.name) + ', signed electronically ' + esc(fmtDateTime(s2.signedAt)) : '______________________ (not signed yet)'}</p>`).join('')}`;
+    downloadDocPdf(html, ad.title.split(':')[0] + ' - ' + ad.base.property + '.pdf', ad.base.property + ' · ' + ad.title.split(':')[0], ad.title.split(':')[0], btn);
+  }
+  // ---- what a tenant sees from their link
+  async function renderAddendumSign(t) {
+    app.innerHTML = header(true) + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading&hellip;</p>`;
+    let ad; try { const r = await fetch('/api/addenda?t=' + encodeURIComponent(t)); if (r.status === 410) { app.innerHTML = header(true) + '<div class="banner banner-brass">This change was canceled by the landlord. Nothing to sign.</div>'; return; } if (!r.ok) throw new Error(); ad = await r.json(); }
+    catch (e) { app.innerHTML = header(true) + '<div class="banner banner-brass">We couldn\'t open this link. Please ask your landlord to resend it.</div>'; return; }
+    const me = ad.me;
+    if (me.role === 'new' && !me.intakeDone && ad.status === 'sent') {
+      app.innerHTML = header(true) + `
+        <div style="max-width:560px;margin:0 auto;">
+          <h1>Welcome, ${esc(me.name.split(' ')[0])}</h1>
+          <p class="subhead">You're being added to the lease at ${esc(ad.base.property)}. First, a few details and a photo of your ID. Then you'll read and sign the change.</p>
+          <div class="card big-form">
+            <div class="field"><label>Full legal name</label><input value="${esc(me.name)}" disabled></div>
+            <div class="field"><label>Cell phone</label><input id="ai-phone" inputmode="tel" value="${esc(me.phone)}" placeholder="(719) 555-0100"></div>
+            <div class="field"><label>Email</label><input id="ai-email" inputmode="email" value="${esc(me.email)}" placeholder="you@email.com"></div>
+            <div class="field"><label>Date of birth</label><input id="ai-dob" type="date"></div>
+          </div>
+          ${uploadBoxHtml('aid', 'Photo of your ID', 'Driver\'s license, state ID, or passport. The front, clear and readable. The landlord keeps it for 30 days.', true)}
+          <p class="error-text" id="ai-err" style="display:none;"></p>
+          <button class="btn btn-primary wz-next" id="ai-go">Continue to the lease change</button>
+        </div>`;
+      wireUploadBox('aid');
+      document.getElementById('ai-go').addEventListener('click', async function () {
+        const v = (id) => document.getElementById(id).value.trim(); const err = document.getElementById('ai-err');
+        const id = (window.__pendingUploads || {}).aid;
+        const miss = [v('ai-phone').replace(/\D/g, '').length < 10 && 'a 10-digit cell phone', !/^\S+@\S+\.\S+$/.test(v('ai-email')) && 'an email', !v('ai-dob') && 'your date of birth', !id && 'a photo of your ID'].filter(Boolean);
+        if (miss.length) { err.textContent = 'Please add ' + miss.join(', ') + '.'; err.style.display = ''; return; }
+        this.disabled = true; this.textContent = 'Saving…';
+        const r = await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, action: 'intake', data: { phone: v('ai-phone'), email: v('ai-email'), dob: v('ai-dob'), idImage: id } }) }).catch(() => null);
+        if (!r || !r.ok) { this.disabled = false; this.textContent = 'Continue to the lease change'; err.textContent = 'Couldn\'t save. Check your connection and try again.'; err.style.display = ''; return; }
+        renderAddendumSign(t);
+      });
+      return;
+    }
+    const signed = !!me.signedAt;
+    app.innerHTML = header(true) + `
+      <div style="max-width:660px;margin:0 auto;">
+        <h1 style="margin-bottom:0.2rem;">Change to your lease</h1>
+        <p class="subhead">${esc(ad.base.property)} &middot; takes effect ${esc(fmtDate(ad.effective))}</p>
+        ${ad.status === 'complete' ? '<div class="banner banner-success">Everyone has signed. This change is final.</div>' : signed ? '<div class="banner banner-success">Thank you, you\'ve signed. You can download a copy below; it\'s final once everyone signs.</div>' : `<div class="banner" style="background:#E8ECF5;border:1px solid #C9D2E8;color:#2A3756;"><span>${me.role === 'leaving' ? 'This change releases you from the lease as of ' + esc(fmtDate(ad.effective)) + '. Please read it and sign.' : 'Please read the change below and sign at the bottom.'}</span></div>`}
+        <div class="paper" style="padding:1.25rem 1.4rem;">${adPaperHtml(ad)}</div>
+        ${!signed && ad.status === 'sent' ? signPanelHtml('ads', 'Your signature', me.name).replace('on this lease', 'on this lease addendum') + `
+          ${me.role === 'new' ? '<label class="checkbox-row"><input type="checkbox" id="ads-id"> I certify under penalty of perjury that I am the person named above and the ID I uploaded is mine, genuine, and unaltered.</label>' : ''}
+          <button class="btn btn-primary wz-next" id="ads-go">Sign</button>` : ''}
+        <div class="btn-row" style="justify-content:center;margin-top:1rem;"><button class="btn btn-ghost" id="ads-pdf">Download a copy (PDF)</button></div>
+      </div>`;
+    window.scrollTo(0, 0);
+    if (document.getElementById('ads-name')) setupSignPanel('ads');
+    document.getElementById('ads-pdf').addEventListener('click', function () { adPdf({ ...ad, signers: ad.signers.map(s2 => ({ ...s2 })) }, this); });
+    const go = document.getElementById('ads-go'); if (go) go.addEventListener('click', async function () {
+      const r = readSignPanel('ads'); if (!r) return;
+      const idc = document.getElementById('ads-id'); if (idc && !idc.checked) { const e = document.getElementById('ads-error'); e.textContent = 'Check the box confirming your identity.'; e.style.display = ''; return; }
+      this.disabled = true; this.textContent = 'Signing…';
+      const resp = await fetch('/api/addenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, action: 'sign', sig: { name: r.name, image: r.image || '', agree: true, attest: !!idc } }) }).catch(() => null);
+      if (!resp || !resp.ok) { this.disabled = false; this.textContent = 'Sign'; trToast('Couldn\'t sign. Check your connection and try again.', true); return; }
+      renderAddendumSign(t);
+    });
+  }
+  // ---- on a completed lease: start a change, and see past changes
+  async function adLeaseCardHtml(leaseKey) {
+    let items = []; try { const r = await fetch('/api/addenda?lease=' + encodeURIComponent(leaseKey) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) items = (await r.json()).items || []; } catch (e) {}
+    items = items.filter(i => i.status !== 'canceled');
+    return `<div class="card no-print" style="border-top-color:var(--brass);"><div class="section-label" style="margin-top:0;">Change this lease</div>
+      <p style="margin-top:0;">Add or remove a person, change the rent, or add a pet. Lease Desk writes an addendum and sends it to everyone to sign. The signed lease itself isn't changed.</p>
+      <button class="btn btn-primary" onclick="adStart('${esc(leaseKey)}')">Start a change</button>
+      ${items.length ? `<div style="margin-top:0.8rem;">${items.map(i => `<div class="rn-row"><div style="flex:1;"><strong>${esc(i.title)}</strong><br>${i.status === 'complete' ? badge('Signed by everyone ' + esc(fmtDate(isoOf(new Date(i.completedAt)))), 'ok') : badge(i.signed + ' of ' + i.total + ' signed', 'warn')} <span class="hint" style="display:inline;margin:0;">Takes effect ${esc(fmtDate(i.effective))}</span></div><button class="btn btn-ghost" onclick="goHash('#/addendum/${esc(i.id)}')">Open</button></div>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  window.renderAddendumStatus = renderAddendumStatus; window.renderAddendumSign = renderAddendumSign; window.adLeaseCardHtml = adLeaseCardHtml;
 
   // ---- one tenant file
   function caseWarnings(c) {
