@@ -3189,7 +3189,8 @@
     const d = ctx.j.source === 'leasedesk' ? JSON.parse(JSON.stringify(ctx.j.lease)) : {};
     const L = ctx.L; const mtm = ctx.a.decision === 'mtm';
     const keep = ['entity', 'landlordEmail', 'landlordPhone', 'agent', 'landlordAddr', 'propertyAddress', 'unitLabel', 'cityZip', 'tenantName', 'tenantPhone', 'tenantEmail', 'tenantName2', 'tenantPhone2', 'tenantEmail2',
-      'dueDay', 'hasPetRent', 'petRentAmount', 'petCount', 'lateFee', 'pets', 'hasSharedUtilities', 'utilMode', 'pre1978', 'radonKnown', 'radonInfo', 'additional', 'occupants', 'deposits'];
+      'dueDay', 'hasPetRent', 'petRentAmount', 'petCount', 'lateFee', 'pets', 'hasSharedUtilities', 'utilMode', 'pre1978', 'radonKnown', 'radonInfo', 'additional', 'occupants', 'deposits',
+      'isVoucher', 'phaName', 'tenantPortion', 'hapPortion'];
     const draft = {}; keep.forEach(k => { if (d[k] != null) draft[k] = d[k]; });
     Object.assign(draft, { entity: draft.entity || L.entity, propertyAddress: draft.propertyAddress || L.propertyAddress, unitLabel: draft.unitLabel || L.unitLabel, cityZip: draft.cityZip || L.cityZip,
       tenantName: draft.tenantName || L.tenants[0] || '', tenantName2: draft.tenantName2 || L.tenants[1] || '',
@@ -4673,6 +4674,18 @@ ${steps(0, LL_STEPS)}
             <input type="checkbox" id="f-sharedutils" style="width:auto;"> This unit shares a utility meter with another unit (adds a RUBS disclosure clause)
           </label>
           <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.875rem;margin-top:0.5rem;">
+            <input type="checkbox" id="f-voucher" style="width:auto;"> This is a housing voucher tenancy (Section 8 / Housing Choice Voucher)
+          </label>
+          <div id="voucher-wrap" style="display:none;margin-top:0.75rem;padding:0.85rem;border:1px solid var(--line);border-radius:8px;">
+            <p class="hint" style="margin-top:0;">The rent above is the <strong>total contract rent</strong> &mdash; what the housing authority approved. Split it below.</p>
+            <div class="grid">
+              <div class="field full"><label>Housing authority</label><input type="text" id="f-pha" placeholder="e.g. Colorado Department of Local Affairs - Division of Housing"><p class="hint">The agency on the HAP contract.</p></div>
+              <div class="field"><label>Tenant's share per month</label><input type="number" id="f-tenantportion" step="0.01" placeholder="60.00"></div>
+              <div class="field"><label>Housing authority's share</label><input type="number" id="f-happortion" step="0.01" placeholder="1430.00"></div>
+            </div>
+            <p class="hint" id="voucher-math" style="margin-bottom:0;"></p>
+          </div>
+          <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.875rem;margin-top:0.5rem;">
             <input type="checkbox" id="f-pre1978" checked style="width:auto;"> Building constructed before 1978 (adds the federally required lead-based paint disclosure)
           </label>
           <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.875rem;margin-top:0.5rem;">
@@ -4830,6 +4843,29 @@ ${steps(0, LL_STEPS)}
     if (radonBox) radonBox.addEventListener('change', () => {
       document.getElementById('radon-info-wrap').style.display = radonBox.checked ? '' : 'none';
     });
+    // Voucher block: show the split fields and keep the running total honest.
+    const vBox = document.getElementById('f-voucher');
+    function refreshVoucher() {
+      const wrap = document.getElementById('voucher-wrap');
+      if (!wrap || !vBox) return;
+      wrap.style.display = vBox.checked ? '' : 'none';
+      const note = document.getElementById('voucher-math');
+      if (!note) return;
+      const rent = parseFloat((document.getElementById('f-rent') || {}).value) || 0;
+      const t = parseFloat((document.getElementById('f-tenantportion') || {}).value) || 0;
+      const h = parseFloat((document.getElementById('f-happortion') || {}).value) || 0;
+      if (!t && !h) { note.textContent = ''; return; }
+      const sum = t + h;
+      note.textContent = sum.toFixed(2) === rent.toFixed(2)
+        ? 'Tenant ' + fmtMoney(t) + ' + housing authority ' + fmtMoney(h) + ' = ' + fmtMoney(rent) + ' ✓'
+        : 'These add up to ' + fmtMoney(sum) + ', but the rent above is ' + fmtMoney(rent) + '. They should match the HAP contract.';
+      note.style.color = sum.toFixed(2) === rent.toFixed(2) ? '' : 'var(--danger)';
+    }
+    if (vBox) vBox.addEventListener('change', refreshVoucher);
+    ['f-tenantportion','f-happortion','f-rent'].forEach(id => {
+      const el = document.getElementById(id); if (el) el.addEventListener('input', refreshVoucher);
+    });
+    refreshVoucher();
     ['f-prorate','f-start'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', refreshProrate);
@@ -4981,6 +5017,10 @@ ${steps(0, LL_STEPS)}
         pets: document.getElementById('f-pets').value.trim(),
         hasSharedUtilities: document.getElementById('f-sharedutils').checked,
         utilMode: document.getElementById('f-utilmode') ? document.getElementById('f-utilmode').value : 'tenant',
+        isVoucher: !!(document.getElementById('f-voucher') && document.getElementById('f-voucher').checked),
+        phaName: (document.getElementById('f-pha') || {}).value ? document.getElementById('f-pha').value.trim() : '',
+        tenantPortion: (document.getElementById('f-tenantportion') || {}).value || '',
+        hapPortion: (document.getElementById('f-happortion') || {}).value || '',
         additional: document.getElementById('f-additional').value.trim(),
         occupants: document.getElementById('f-occupants') ? document.getElementById('f-occupants').value.trim() : '',
         templateVersion: LEASE_TEMPLATE,
@@ -5092,6 +5132,9 @@ ${steps(0, LL_STEPS)}
     setVal('f-latefee', d.lateFee); setVal('f-pets', d.pets);
     setChk('f-sharedutils', d.hasSharedUtilities);
     if (byId('f-utilmode') && d.utilMode) byId('f-utilmode').value = d.utilMode;
+    setChk('f-voucher', d.isVoucher);
+    setVal('f-pha', d.phaName); setVal('f-tenantportion', d.tenantPortion); setVal('f-happortion', d.hapPortion);
+    if (byId('f-voucher')) byId('f-voucher').dispatchEvent(new Event('change'));
     setChk('f-pre1978', d.pre1978);
     setChk('f-radonknown', d.radonKnown); setVal('f-radoninfo', d.radonInfo);
     setVal('f-additional', d.additional);
@@ -5163,6 +5206,14 @@ ${steps(0, LL_STEPS)}
     }
     if (isTroy && d.utilMode !== 'included') warns.push('The Thunderwolf Dr studios include utilities, but Utilities is set to "' + (d.utilMode === 'landlord' ? 'Landlord pays' : 'Tenant pays') + '".');
     if (d.lateFee && !/(seven|\b7\b)/i.test(d.lateFee)) warns.push('The late fee text doesn\'t mention the 7-day grace period Colorado requires.');
+    if (d.isVoucher) {
+      const tp = parseFloat(d.tenantPortion) || 0, hp = parseFloat(d.hapPortion) || 0;
+      if (!d.phaName) warns.push('Voucher tenancy: no housing authority named. The lease should say who pays the subsidy.');
+      if (!tp && !hp) warns.push('Voucher tenancy: the rent split is blank. Enter the tenant share and the housing authority share from the HAP contract.');
+      else if (rent > 0 && Math.abs((tp + hp) - rent) > 0.01) errors.push('Voucher split doesn\'t add up: ' + fmtMoney(tp) + ' + ' + fmtMoney(hp) + ' = ' + fmtMoney(tp + hp) + ', but rent is ' + fmtMoney(rent) + '. These must match the HAP contract exactly.');
+      if (d.termType === 'mtm') warns.push('Voucher tenancies normally need a fixed term of at least one year. The HAP contract sets the initial lease term.');
+      notes.push('Attach the housing authority\'s HUD Tenancy Addendum (form HUD-52641 Part C) to the signed lease. The lease incorporates it, and the HAP contract requires it.');
+    }
 
     const refundableTotal = (d.deposits || []).filter(dep => dep.status !== 'nonrefundable').reduce((s, dep) => s + (parseFloat(dep.amount) || 0), 0);
     if (rent > 0 && refundableTotal > rent * 2) errors.push('Deposits total ' + fmtMoney(refundableTotal) + ', which is more than two months\' rent (' + fmtMoney(rent * 2) + '). Colorado caps security deposits at two months\' rent (C.R.S. § 38-12-102.5).');
@@ -5226,6 +5277,7 @@ ${steps(1, LL_STEPS)}
         ${row('Deposits', deposits)}
         ${row('Deposit due at signing', fmtMoney(depAtSigning))}
         ${row('Utilities', d.utilMode === 'included' ? 'Included (flat fee in rent)' : d.utilMode === 'landlord' ? 'Landlord pays' : 'Tenant pays')}
+        ${d.isVoucher ? row('Housing voucher', 'Tenant pays ' + fmtMoney(parseFloat(d.tenantPortion) || 0) + ' &middot; ' + esc(d.phaName || 'housing authority') + ' pays ' + fmtMoney(parseFloat(d.hapPortion) || 0)) : ''}
       </div>
       <div class="btn-row">
         <button class="btn btn-ghost" onclick="editDraft()">&larr; Go back and fix</button>
@@ -5255,7 +5307,8 @@ ${steps(1, LL_STEPS)}
     const hasPetRent = !!(d.hasPetRent && parseFloat(d.petRentAmount) > 0);
     const addenda = [];
     if (hasProration) addenda.push({ key: 'A', title: 'Prorated First Month' });
-    if (planDeps.length) addenda.push({ key: hasProration ? 'B' : 'A', title: 'Security Deposit Installment Agreement' });
+    if (planDeps.length) addenda.push({ key: String.fromCharCode(65 + addenda.length), title: 'Security Deposit Installment Agreement' });
+    if (d.isVoucher) addenda.push({ key: String.fromCharCode(65 + addenda.length), title: 'Housing Choice Voucher Tenancy' });
     const addendumKey = (title) => (addenda.find(a => a.title === title) || {}).key;
     const H = (t) => '<h3>' + t + '</h3>';
     const P = (t) => '<p>' + t + '</p>';
@@ -5269,6 +5322,11 @@ ${steps(1, LL_STEPS)}
     const rentText = fmtMoney(d.rent);
     let rentClause = `"Rent" means only the fixed monthly payment for the right to use, possess, and occupy the Leased Property, as provided in C.R.S. &sect; 38-12-801. The Tenant shall pay Rent of ${rentText} per month, in advance, on or before the ${due} day of each month, without demand.`;
     if (d.utilMode === 'included') rentClause += ` Rent includes the utilities and services that the Landlord furnishes to the Leased Property, as described in the Utilities section.`;
+    if (d.isVoucher) {
+      const tp = fmtMoney(parseFloat(d.tenantPortion) || 0), hp = fmtMoney(parseFloat(d.hapPortion) || 0);
+      const pha = d.phaName ? esc(d.phaName) : 'the housing authority';
+      rentClause += ` This is an assisted tenancy. Of the Rent stated above, the Tenant's share is ${tp} per month and ${pha} pays ${hp} per month to the Landlord as a housing assistance payment under the Housing Assistance Payments Contract between the Landlord and ${pha}. The Tenant is responsible only for the Tenant's share. The Tenant is not responsible for the portion of Rent covered by the housing assistance payment, a failure by ${pha} to make that payment is not a breach of this Lease by the Tenant, and the Landlord shall not terminate this tenancy for nonpayment of the housing assistance payment. The Landlord shall not charge or accept from the Tenant or from any other source any payment for rent of the Leased Property in addition to the Rent stated above.`;
+    }
     rentClause += ` Rent shall be paid by any of the methods the Landlord makes available in writing, at least one of which will be available at no extra cost to the Tenant. Payment is made when the Landlord actually receives it. No other charge under this Lease is Rent, even if it is billed or paid together with Rent.`;
     if (hasProration) rentClause += ` Rent for the first partial month is set out in Addendum ${addendumKey('Prorated First Month')} (Prorated First Month).`;
 
@@ -5400,6 +5458,22 @@ ${steps(1, LL_STEPS)}
       }).join('')}
       ${P(`Each installment becomes part of the security deposit when the Landlord receives it, and the deposit provisions of the Lease and Colorado law apply to the amount actually received. The full deposit remains owed regardless of this schedule. Installments are not Rent, will not be applied to Rent, and no late fee will be charged on them.`)}
       ${P(`If an installment is not paid in full within seven (7) days after its due date, that is a violation of this Addendum and the Lease, and the Landlord may serve a notice to pay the installment or deliver possession under C.R.S. &sect; 13-40-104(1)(e), may recover the unpaid amount in court, or both, as Colorado law allows. If any part of this Addendum is found unenforceable, the Lease remains in effect and the unpaid deposit balance remains a debt the Tenant owes.`)}`;
+    }
+    if (d.isVoucher) {
+      const k = addendumKey('Housing Choice Voucher Tenancy');
+      const pha = d.phaName ? esc(d.phaName) : 'the housing authority';
+      const tp = fmtMoney(parseFloat(d.tenantPortion) || 0), hp = fmtMoney(parseFloat(d.hapPortion) || 0);
+      addendaHtml += `
+      <h2>Addendum ${k}: Housing Choice Voucher Tenancy</h2>
+      ${P(`This Addendum is part of the Lease between ${esc(landlordName)} and ${esc(tenants || 'Tenant')} for ${esc(propLine)}. The Leased Property is rented with tenant-based assistance under the Section 8 Housing Choice Voucher program administered by ${pha} (the "PHA").`)}
+      ${H('HUD Tenancy Addendum Controls')}${P(`The HUD Tenancy Addendum (Part C of form HUD-52641, the Housing Assistance Payments Contract) is attached to and made part of this Lease, and all of its provisions apply word for word. If anything in this Lease, in any other addendum, or in any other agreement between the Landlord and the Tenant conflicts with the HUD Tenancy Addendum, the HUD Tenancy Addendum controls. The Tenant may enforce the HUD Tenancy Addendum against the Landlord.`)}
+      ${H('Rent and the Housing Assistance Payment')}${P(`The total Rent to the Landlord is ${rentText} per month. The Tenant's share is ${tp} per month, and the PHA pays ${hp} per month to the Landlord as the housing assistance payment. The Tenant is responsible only for the Tenant's share. The PHA's failure to pay is not a breach of this Lease by the Tenant and is not grounds to terminate the tenancy. The Landlord shall not charge or accept any payment for rent of the Leased Property from the Tenant or from any other source beyond the total Rent stated above, and shall immediately return any excess rent payment to the Tenant. The Tenant's share may change when the PHA redetermines it, and the Landlord will apply the amount the PHA sets.`)}
+      ${H('Rent Increases')}${P(`The Landlord shall not raise the Rent during the initial term of this Lease. Any later change in Rent requires at least sixty (60) days' written notice to the PHA before it takes effect, must be approved by the PHA, and may not exceed the reasonable rent the PHA most recently determined or the rent the Landlord charges for comparable unassisted units.`)}
+      ${H('Household and Changes')}${P(`Only the PHA-approved household members named in the Lease and in the HAP contract may reside in the Leased Property. No person may be added to the household without the prior written approval of both the Landlord and the PHA. The Tenant may not sublease the Leased Property, let it to another, or assign this Lease. Any change to the lease term, to the Rent, or to who pays for utilities or appliances requires PHA approval and a new HAP contract.`)}
+      ${H('Termination and Eviction')}${P(`The Landlord may terminate this tenancy only in accordance with the Lease, the HUD Tenancy Addendum, and HUD requirements, and may evict the Tenant only by court action. At or before beginning a court action to evict, the Landlord shall give the Tenant written notice specifying the grounds for termination, and shall give the PHA a copy of that notice at the same time. Any notice to vacate will give at least the time required for assisted tenancies by federal and Colorado law. If the HAP contract terminates for any reason, this Lease terminates automatically.`)}
+      ${H('Maintenance and Inspections')}${P(`The Landlord shall maintain the Leased Property and the premises in accordance with HUD Housing Quality Standards and shall provide all utilities and appliances the Landlord is responsible for under the HAP contract. The PHA may inspect the Leased Property as it determines necessary. The Landlord shall correct any life-threatening defect within twenty-four (24) hours and any other defect within the period the PHA specifies. The Landlord is not responsible for a breach of the Housing Quality Standards caused by the Tenant's failure to pay for utilities the Tenant is responsible for, by the Tenant's failure to provide and maintain appliances the Tenant is to provide, or by damage beyond normal wear and tear caused by a member of the household or a guest.`)}
+      ${H('Security Deposit')}${P(`Any security deposit under this Lease does not exceed the amount the Landlord charges unassisted tenants or private market practice. When the Tenant moves out, the Landlord may apply the deposit to unpaid rent payable by the Tenant, damages, and other amounts the Tenant owes under the Lease, subject to Colorado law, and shall give the Tenant a written itemized list of every amount charged against the deposit and promptly refund the balance.`)}
+      ${H('Moving Out')}${P(`The Tenant shall notify both the PHA and the Landlord before moving out of the Leased Property.`)}`;
     }
     return body + addendaHtml;
   }
