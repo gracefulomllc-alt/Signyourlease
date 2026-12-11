@@ -720,6 +720,12 @@
   }
   window.archivePdf = async function (id, btn) {
     const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Loading…';
+    if (/^i:/.test(id)) { // an uploaded lease: open the PDF as uploaded
+      try { const r = await fetch('/api/renewals?pdf=' + encodeURIComponent(id.slice(2)) + '&key=' + encodeURIComponent(staffKey())); if (!r.ok) throw 0;
+        const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'lease.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+      catch (e) { alert('Could not load that lease. Try again.'); }
+      btn.textContent = orig; btn.disabled = false; return;
+    }
     try { const d = await fetchArchived(id); btn.textContent = orig; btn.disabled = false; await downloadLeasePdf(d, btn); }
     catch (e) { btn.textContent = orig; btn.disabled = false; alert('Could not load that lease. Try again.'); }
   };
@@ -993,6 +999,8 @@
     let arch = [], cases = [];
     try { const r = await fetch('/api/archive?key=' + encodeURIComponent(staffKey())); if (r.ok) arch = (await r.json()).items || []; } catch (e) {}
     try { cases = await fetchCases(); } catch (e) {}
+    // uploaded (old) leases show up too
+    try { const r = await fetch('/api/renewals?key=' + encodeURIComponent(staffKey())); if (r.ok) ((await r.json()).items || []).filter(x => x.source === 'upload' && x.current).forEach(x => arch.push({ id: x.key, tenant: x.tenant, property: x.property, upload: true })); } catch (e) {}
     WZ().arch = arch; WZ().cases = cases; window.__cases = cases;
     wzDraw();
   }
@@ -1041,12 +1049,16 @@
         if (b.dataset.src === 'case') { w.tenant = { ...w.cases[+b.dataset.i] }; wzGo('reason'); return; }
         const it = w.arch[+b.dataset.i]; b.disabled = true;
         let d = {};
-        try { const r = await fetch('/api/archive?id=' + encodeURIComponent(it.id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) d = await r.json(); } catch (e) {}
+        try {
+          if (it.upload) { const r = await fetch('/api/renewals?id=' + encodeURIComponent(it.id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) d = (await r.json()).lease || {}; }
+          else { const r = await fetch('/api/archive?id=' + encodeURIComponent(it.id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) d = await r.json(); }
+        } catch (e) {}
         const city = (d.cityZip || '').split(',')[0].trim();
         const zip = ((d.cityZip || '').match(/\d{5}/) || [''])[0];
         w.tenant = { notices: [], archiveId: it.id, tenantName: d.tenantName || it.tenant || '', tenantName2: d.tenantName2 || '',
           propertyLine: (d.propertyAddress || '') + (d.unitLabel ? ', ' + d.unitLabel : ''), city, zip, county: wzCounty(city), rent: d.rent || '',
-          entity: d.entity || '', signerName: d.agent || '', tenancyStart: d.startDate || '', leaseStart: d.startDate || '', leaseEnd: d.termType === 'mtm' ? '' : (d.endDate || ''), language: 'English' };
+          entity: d.entity || '', signerName: d.agent || '', tenancyStart: d.tenancyStart || d.startDate || '', leaseKey: it.upload ? it.id : 'a:' + it.id,
+          tenantPhone: d.tenantPhone || '', tenantEmail: d.tenantEmail || '', tenantPhone2: d.tenantPhone2 || '', tenantEmail2: d.tenantEmail2 || '', landlordAddr: d.landlordAddr || '', lateFee: d.lateFee || '', dueDay: d.dueDay || '', leaseStart: d.startDate || '', leaseEnd: d.termType === 'mtm' ? '' : (d.endDate || ''), language: 'English' };
         wzGo('reason');
       }));
       document.getElementById('wz-custom').addEventListener('click', () => wzGo('custom'));
