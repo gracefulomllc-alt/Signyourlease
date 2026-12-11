@@ -628,6 +628,7 @@
       </a>`;
     app.innerHTML = header(true) + `
       <div style="max-width:520px;margin:1.5rem auto;">
+        ${landlordAuthed() ? '<div id="home-alerts"></div>' : ''}
         <h1 style="text-align:center;margin-bottom:0.25rem;">Welcome</h1>
         <p class="subhead" style="text-align:center;margin-bottom:1.5rem;">What are you here to do?</p>
 
@@ -665,6 +666,7 @@
         </div>` : `<p style="text-align:center;margin-top:1.5rem;"><a href="#" style="font-size:0.85rem;color:var(--ink-soft);" onclick="goHash('#/staff');return false;">Landlord sign-in</a></p>`}
       </div>`;
     window.scrollTo(0, 0);
+    if (landlordAuthed()) fillStepAlerts('home-alerts');
   }
 
   async function renderArchive() {
@@ -736,6 +738,7 @@
     app.innerHTML = header() + `
       <button class="step-back" onclick="goHash('#/archive')">&larr; All completed leases</button>
       <div class="banner banner-success">Fully signed. Tenant on ${fmtDateTime(d.tenantSignedAt)}, landlord on ${fmtDateTime(d.landlordSignedAt)}.</div>
+      <div id="lease-alerts"></div>
       <div id="ad-card"></div>
       <div class="card no-print"><div class="btn-row" style="margin-top:0;flex-wrap:wrap;">
         <button class="btn btn-primary" id="arch-pdf">Download PDF</button>
@@ -754,6 +757,7 @@
         <button class="btn" id="arch-del" style="color:#A8372D;border-color:#E9B8B2;">Delete this lease</button>
       </div>`;
     adLeaseCardHtml('a:' + id).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
+    fillStepAlerts('lease-alerts', 'a:' + id);
     document.getElementById('arch-pdf').addEventListener('click', function () { downloadLeasePdf(d, this); });
     document.getElementById('arch-del').addEventListener('click', async function () {
       if (!confirm('Permanently delete the lease for ' + (d.tenantName || 'this tenant') + '? Make sure you have the PDF saved.')) return;
@@ -1704,6 +1708,43 @@
   }
   function trDeadline(c) { const s = trServed(c); return s ? legalDeadline(s, c.track.noticeDays || 10) : ''; }
   function trFileOn(c) { const d = trDeadline(c); return d ? legalDeadline(d, 1) : ''; }
+  // ---- next-step reminders: shown in the app the day a step is due (and after, until it's checked off)
+  function stepAlert(c) {
+    const t = c && c.track; if (!t || t.closed) return null;
+    const cur = trCurrent(c); if (!cur) return null;
+    let due = cur.due(c, t);
+    if (!due && cur.id === 'notice' && t.f && t.f.servedISO) due = { iso: t.f.servedISO, label: 'Planned delivery day' };
+    if (!due || !due.iso) return null;
+    const today = todayISO(); const tmrw = addDaysISO(today, 1);
+    if (due.iso > tmrw) return null;
+    const who = c.tenantName.split(' ')[0] + (c.tenantName2 ? ' and ' + c.tenantName2.split(' ')[0] : '');
+    let when = due.iso < today ? 'late' : due.iso === today ? 'today' : 'tomorrow';
+    let msg = cur.title + ' (' + due.label.toLowerCase() + ': ' + fmtDate(due.iso) + ')';
+    if (cur.id === 'wait') {
+      if (due.iso < today) { when = 'today'; msg = 'The deadline passed ' + fmtDate(due.iso) + '. If ' + who + ' didn\'t ' + (t.rent ? 'pay all of it' : 'comply') + ', check off this step and get ready to file.'; }
+      else msg = 'Deadline is ' + (due.iso === today ? 'tonight' : 'tomorrow') + ' at 11:59 p.m. Don\'t file before then.';
+    } else if (when === 'late') msg = cur.title + ': this was due ' + fmtDate(due.iso) + '. Do it, or check it off if it\'s done.';
+    else if (when === 'today') msg = cur.title + ' today (' + due.label.toLowerCase() + ').';
+    else msg = 'Tomorrow: ' + cur.title.charAt(0).toLowerCase() + cur.title.slice(1) + ' (' + due.label.toLowerCase() + ').';
+    return { c, cur, due, when, msg, who };
+  }
+  function stepAlertHtml(a, showName) {
+    if (!a) return '';
+    const st = a.when === 'late' ? 'background:#FBE9E7;border:2px solid #C8553D;color:#6B1F12;' : a.when === 'today' ? 'background:#FFF8EA;border:2px solid var(--brass);color:#4A3508;' : 'background:#F2F4F5;border:1px solid #D5DADF;color:#2A3440;';
+    const tag = a.when === 'late' ? 'Overdue' : a.when === 'today' ? 'Due today' : 'Coming up';
+    return `<a class="step-alert" href="#/evict/steps/${esc(a.c.id)}" onclick="goHash('#/evict/steps/${esc(a.c.id)}');return false;" style="display:block;text-decoration:none;border-radius:12px;padding:0.8rem 1rem;margin:0 0 0.8rem;${st}">
+      <span style="display:block;font-size:0.75rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">&#9200; ${tag}${showName ? ' &middot; ' + esc(a.who) + ', ' + esc(a.c.propertyLine || '') : ''}</span>
+      <strong style="display:block;font-size:1.05rem;margin-top:0.2rem;">${esc(a.msg)}</strong>
+      <span style="display:block;font-size:0.85rem;margin-top:0.2rem;text-decoration:underline;">Open the eviction steps &rarr;</span></a>`;
+  }
+  const leaseCaseMatch = (c, key) => !!key && (c.leaseKey === key || c.archiveId === key || 'a:' + c.archiveId === key);
+  async function fillStepAlerts(elId, key) {
+    const el = document.getElementById(elId); if (!el || !landlordAuthed()) return;
+    let cs = []; try { cs = await fetchCases(); } catch (e) { return; }
+    const order = { late: 0, today: 1, tomorrow: 2 };
+    const list = cs.filter(c => !key || leaseCaseMatch(c, key)).map(stepAlert).filter(Boolean).sort((a, b) => order[a.when] - order[b.when]);
+    const box = document.getElementById(elId); if (box) box.innerHTML = list.map(a => stepAlertHtml(a, !key)).join('');
+  }
   function trWritWait(c) { return c.mediationEligible ? 30 : 10; }
   function trAction(c) { const t = c.track; return t.noticeKind === 'terminate' ? 'move out' : (t.rent ? 'pay or move out' : 'fix the problem or move out'); }
   const trWho = (c) => c.tenantName + (c.tenantName2 ? ' and ' + c.tenantName2 : '');
@@ -2117,6 +2158,7 @@
         <h1 style="margin-bottom:0.2rem;">Eviction steps</h1>
         <p class="subhead" style="margin-bottom:0.8rem;">${esc(trWho(c))} &middot; ${esc(c.propertyLine || '')}${trF(t, 'caseNumber') ? ' &middot; Case ' + esc(trF(t, 'caseNumber')) : ''}</p>
         <div class="wz-bar" style="margin-bottom:1rem;"><div style="width:${Math.round(doneN / all.length * 100)}%;"></div></div>
+        ${(() => { const a = stepAlert(c); return a ? stepAlertHtml(a, false).replace(/<span style="display:block;font-size:0.85rem;[^<]*<\/span>/, '') : ''; })()}
         ${t.closed ? `<div class="tr-next" style="border-color:#256B45;background:#E7F4EC;"><strong style="font-size:1.15rem;">Case closed</strong><p style="margin:0.3rem 0 0;">${esc(t.closed.why)} &middot; ${esc(trDate(t.closed.date))}. No more reminders will be sent.</p><button class="btn btn-ghost" id="tr-reopen" style="margin-top:0.6rem;">Reopen</button></div>`
           : cur ? `<div class="tr-next"><span class="tr-tag">Up next &middot; step ${all.indexOf(cur) + 1} of ${all.length}</span><strong style="display:block;font-size:1.25rem;margin-top:0.35rem;">${esc(cur.title)}</strong>${due ? `<p style="margin:0.25rem 0 0;">${esc(due.label)}: <strong>${esc(trDate(due.iso))}</strong></p>` : ''}
               ${TR_PHASE[cur.id] ? `<button class="btn btn-primary" style="margin-top:0.7rem;" onclick="askStart('${TR_PHASE[cur.id]}')">Answer the questions for this step</button>` : ''}</div>`
@@ -3110,6 +3152,7 @@
     app.innerHTML = header() + `
       <button class="step-back" id="rn-back">&larr; ${i === 0 ? 'All leases' : 'Back'}</button>
       <div class="wz">
+        ${i === 0 ? '<div id="lease-alerts"></div>' : ''}
         <div class="wz-bar"><div style="width:${Math.round(i / list.length * 100)}%;"></div></div>
         <p class="wz-step">${esc(ctx.L.tenants.join(' and '))} &middot; ${esc(ctx.L.propertyAddress + (ctx.L.unitLabel ? ', ' + ctx.L.unitLabel : ''))}</p>
         <h1 class="wz-q">${esc(spec.title)}</h1>
@@ -3118,6 +3161,7 @@
         ${sel && sel.stop ? `<div class="ask-stop"><strong>Stop here.</strong> ${esc(sel.stop)}</div>` : ''}
         ${cur && spec.type === 'choice' && !(sel && sel.stop) ? '<button class="btn btn-ghost wz-next" id="rn-keep">Keep this answer &rarr;</button>' : ''}
       </div>`;
+    if (i === 0) fillStepAlerts('lease-alerts', ctx.key);
     window.scrollTo(0, 0);
     const go = (v) => { ctx.a[q.id] = v; rnSaveState(ctx); const o = opts.find(x => String(x.v) === String(v)); if (o && o.stop) { rnDraw(ctx, i); return; } rnDraw(ctx, rnList(ctx).indexOf(q) + 1); };
     document.getElementById('rn-back').addEventListener('click', () => { if (i === 0) goHash('#/renewals'); else rnDraw(ctx, i - 1); });
@@ -3159,6 +3203,7 @@
     app.innerHTML = header() + `
       <button class="step-back" onclick="goHash('#/renewals')">&larr; All leases</button>
       <div class="wz" style="max-width:640px;">
+        <div id="lease-alerts"></div>
         <p class="wz-step">${esc(L.tenants.join(' and '))} &middot; ${esc(L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : ''))}</p>
         <h1 class="wz-q">${stops.length ? 'Fix these first' : esc(head)}</h1>
         ${stops.map(s => `<div class="ask-stop">${esc(s)}</div>`).join('')}
@@ -3178,6 +3223,7 @@
       </div>`;
     window.scrollTo(0, 0);
     adLeaseCardHtml(ctx.key).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
+    fillStepAlerts('lease-alerts', ctx.key);
     document.querySelectorAll('[data-fix]').forEach(x => x.addEventListener('click', (e) => { e.preventDefault(); ctx.st.status = 'deciding'; rnDraw(ctx, rnList(ctx).findIndex(q => q.id === x.dataset.fix)); }));
     const dl = document.getElementById('rn-dl');
     if (dl) dl.addEventListener('click', async function () {
@@ -3571,6 +3617,7 @@
       <div style="max-width:720px;margin:0 auto;">
         <h1 style="margin-bottom:0.2rem;">${esc(c.tenantName)}${c.tenantName2 ? ' and ' + esc(c.tenantName2) : ''}</h1>
         <p class="subhead" style="margin-bottom:1rem;">${esc(c.propertyLine || '')}${c.city ? ', ' + esc(c.city) : ''}${c.rent ? ' &middot; ' + fmtMoney(c.rent) + '/month' : ''}</p>
+        ${stepAlertHtml(stepAlert(c), false)}
         ${c.leaseEnd && c.leaseEnd < todayISO() ? `<div class="banner" style="background:#E8ECF5;border:1px solid #C9D2E8;color:#2A3756;"><span>Lease ended ${esc(fmtDate(c.leaseEnd))}. ${esc(c.tenantName.split(' ')[0])} has been <strong>month-to-month since ${esc(fmtDate(addDaysISO(c.leaseEnd, 1)))}</strong> on the same terms, unless a new lease was signed.</span></div>` : ''}
         ${caseWarnings(c)}
         <div class="card" style="border-top-color:var(--brass);">
