@@ -1012,12 +1012,13 @@
   function wzGo(step) { WZ().hist.push(WZ().step); WZ().step = step; wzDraw(); }
   window.wzBack = function () { const w = WZ(); if (!w.hist.length) { goHash('#/'); return; } w.step = w.hist.pop(); wzDraw(); };
 
-  function wzShell(n, total, title, help, body) {
+  function wzShell(n, total, title, help, body, top) {
     const pct = Math.round((n / total) * 100);
     return header() + `
       <div class="wz">
         <div class="wz-top"><button class="step-back" style="margin:0;" onclick="wzBack()">&larr; Back</button>
           <a href="#/evict/files" onclick="goHash('#/evict/files');return false;" class="wz-adv">Advanced view</a></div>
+        ${top || ''}
         <div class="wz-bar"><div style="width:${pct}%;"></div></div>
         <p class="wz-step">Step ${n} of ${total}</p>
         <h1 class="wz-q">${title}</h1>
@@ -1043,10 +1044,17 @@
       const fromArch = w.arch.map((a, i) => ({ src: 'arch', i, name: a.tenant || 'Tenant', sub: a.property || '' }))
         .filter(x => !w.cases.some(c => c.archiveId === w.arch[x.i].id || c.tenantName.toLowerCase() === String(x.name).toLowerCase()));
       const all = fromCases.concat(fromArch).sort((a, b) => a.name.localeCompare(b.name));
+      const cur = w.cases.filter(caseOngoing);
+      const curCard = `<div class="card" id="cur-evictions" style="margin-bottom:1.4rem;">
+          <div class="section-label" style="margin-top:0;">Current evictions <span style="background:#A8372D;color:#fff;border-radius:99px;padding:0.05rem 0.5rem;font-size:0.78rem;margin-left:0.3rem;">${cur.length}</span></div>
+          ${cur.length ? cur.map(currentRowHtml).join('') : '<p class="hint" style="margin:0;">Nobody is in an eviction right now.</p>'}
+          <p style="margin:0.7rem 0 0;font-size:0.88rem;"><a href="#/evict/files" onclick="window.__evTab='past';goHash('#/evict/files');return false;">See past evictions</a></p>
+        </div>
+        <div class="section-label" style="margin-bottom:0.3rem;">Start a new eviction notice</div>`;
       app.innerHTML = wzShell(1, T, 'Who is the tenant?', 'Tap their name. If they aren\'t listed, add them at the bottom.', `
         ${all.length > 6 ? '<div class="field"><input type="search" id="wz-q" placeholder="Search by name" class="wz-input"></div>' : ''}
         <div class="wz-list">${all.map(x => wzBig('', esc(x.name), esc(x.sub), `data-src="${x.src}" data-i="${x.i}" data-name="${esc(x.name.toLowerCase())}"`)).join('') || '<p class="hint">No tenants saved yet.</p>'}</div>
-        <div style="margin-top:1rem;">${wzBig('wz-custom', '+ Someone not on this list', 'Upload a screenshot of their info, or type it in.', 'style="border-style:dashed;"')}</div>`);
+        <div style="margin-top:1rem;">${wzBig('wz-custom', '+ Someone not on this list', 'Upload a screenshot of their info, or type it in.', 'style="border-style:dashed;"')}</div>`, curCard);
       const q = document.getElementById('wz-q');
       if (q) q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); document.querySelectorAll('.wz-list .wz-opt').forEach(b => { b.style.display = !v || b.dataset.name.includes(v) ? '' : 'none'; }); });
       document.querySelectorAll('.wz-list .wz-opt').forEach(b => b.addEventListener('click', async () => {
@@ -1394,6 +1402,73 @@
     return !!((c.track && !c.track.closed) || (c.notices || []).some(n => !n.outcome || n.outcome.status === 'open'));
   }
   const OUTCOME_LABEL = { paid: 'Paid in full', complied: 'Did what the notice asked', moved: 'Moved out', withdrawn: 'Notice withdrawn' };
+  function currentRowHtml(c) {
+    const who = esc(c.tenantName) + (c.tenantName2 ? ' and ' + esc(c.tenantName2) : '');
+    const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open');
+    const n = open[open.length - 1]; const st = n ? serviceStatus(c, n) : null;
+    const a = stepAlert(c);
+    return `<div style="padding:0.85rem 0;border-bottom:1px solid #F1E4D8;"><strong>${who}</strong><br><span style="font-size:0.88rem;color:var(--ink-soft);">${esc(c.propertyLine || '')}</span><br>
+      ${a ? badge((a.when === 'late' ? 'Overdue: ' : a.when === 'today' ? 'Due today: ' : 'Tomorrow: ') + esc(a.cur.title), a.when === 'tomorrow' ? 'warn' : 'bad') : ''}
+      ${c.track && !c.track.closed ? trSummary(c) : n ? (st.complete ? badge('Notice delivered ' + esc(fmtDate(st.date)) + ' · deadline ' + esc(fmtDate(legalDeadline(st.date, n.days || 10))), 'warn') : badge('Notice not delivered yet', 'bad')) : ''}
+      ${trF(c.track || {}, 'caseNumber') ? badge('Case ' + esc(trF(c.track, 'caseNumber')), 'info') : ''}
+      <div class="btn-row" style="margin-top:0.5rem;flex-wrap:wrap;">${c.track && !c.track.closed ? `<button class="btn btn-primary" onclick="openTrack('${esc(c.id)}')">Open eviction steps</button>` : ''}<button class="btn btn-ghost" onclick="openCase('${esc(c.id)}')">Open file</button></div></div>`;
+  }
+  const END_REASONS = [
+    { v: 'paid', label: 'They paid in full', why: 'Paid in full', nst: 'paid' },
+    { v: 'moved', label: 'They moved out', why: 'Moved out', nst: 'moved' },
+    { v: 'sheriff', label: 'Sheriff move-out done', why: 'Sheriff move-out done', nst: 'moved' },
+    { v: 'settled', label: 'We worked it out', why: 'We worked it out', nst: 'withdrawn' },
+    { v: 'dropped', label: 'I\'m dropping it', why: 'Eviction canceled', nst: 'withdrawn' },
+    { v: 'mistake', label: 'Started by mistake', why: 'Started by mistake', nst: 'withdrawn' },
+  ];
+  const endBtnHtml = (c) => caseOngoing(c) ? `<div class="card" style="margin-top:1.2rem;border:1px solid #E9B8B2;">
+      <div class="section-label" style="margin-top:0;color:#A8372D;">No longer evicting?</div>
+      <p class="hint" style="margin-top:0;">If they paid, moved out, you worked it out, or this was started by mistake, cancel it here. It comes off Current evictions and the reminders stop.</p>
+      <button class="btn" style="color:#A8372D;border-color:#E9B8B2;width:100%;" onclick="endEviction('${esc(c.id)}')">Cancel this eviction</button></div>` : '';
+  window.endEviction = async function (id) {
+    let c = window.__case && window.__case.id === id ? window.__case : null;
+    if (!c) { try { c = (await fetchCases()).find(x => x.id === id); } catch (e) {} }
+    if (!c) { goHash('#/evict'); return; }
+    const who = c.tenantName + (c.tenantName2 ? ' and ' + c.tenantName2 : '');
+    let pick = '';
+    app.innerHTML = header() + `
+      <button class="step-back" id="end-back">&larr; Keep it current</button>
+      <div class="wz">
+        <h1 class="wz-q" style="color:#A8372D;">Are you sure?</h1>
+        <p class="wz-help">This will end the current eviction for <strong>${esc(who)}</strong>${c.propertyLine ? ' at ' + esc(c.propertyLine) : ''}. The steps and reminders stop, and it comes off Current evictions.</p>
+        <div class="ask-warn">It moves to <strong>Past</strong> evictions with its dates, so you have a record if they fall behind again. You can delete it from Past anytime. If they fall behind again, you'll need a new notice.</div>
+        <p style="font-weight:600;margin:1rem 0 0.4rem;">Why is it ending?</p>
+        <div class="wz-list">${END_REASONS.map(r => `<button type="button" class="wz-opt" data-end="${r.v}"><strong>${esc(r.label)}</strong></button>`).join('')}</div>
+        <button class="btn wz-next" id="end-yes" disabled style="background:#A8372D;color:#fff;border-color:#A8372D;margin-top:1rem;">Yes, cancel this eviction</button>
+        <button class="btn btn-ghost wz-next" id="end-no" style="margin-top:0.5rem;">No, keep it current</button>
+        <p class="error-text" id="end-err" style="display:none;"></p>
+      </div>`;
+    window.scrollTo(0, 0);
+    const back = () => renderCase(c);
+    document.getElementById('end-back').addEventListener('click', back);
+    document.getElementById('end-no').addEventListener('click', back);
+    document.querySelectorAll('[data-end]').forEach(b => b.addEventListener('click', () => {
+      pick = b.dataset.end; document.querySelectorAll('[data-end]').forEach(x => x.classList.toggle('on', x === b));
+      const y = document.getElementById('end-yes'); y.disabled = false;
+    }));
+    document.getElementById('end-yes').addEventListener('click', async function () {
+      const r = END_REASONS.find(x => x.v === pick); if (!r) return;
+      this.disabled = true; this.textContent = 'Saving…';
+      const next = JSON.parse(JSON.stringify(c)); const today = todayISO();
+      const hadTrack = !!(next.track && !next.track.closed);
+      if (hadTrack) { next.track.closed = { why: r.why, date: today, snap: { servedISO: trServed(next), deadlineISO: trDeadline(next) } }; if (next.track.reminders) next.track.reminders.queue = []; }
+      next.history = next.history || [];
+      (next.notices || []).forEach(n => {
+        if (n.outcome && n.outcome.status !== 'open') return;
+        n.outcome = { status: r.nst, date: today };
+        if (!hadTrack) { const sv = serviceStatus(next, n); next.history = next.history.filter(h => h.id !== 'n-' + n.id);
+          next.history.push({ id: 'n-' + n.id, noticeKind: n.kind, why: r.why, date: today, servedISO: sv.complete ? sv.date : '', deadlineISO: sv.complete ? legalDeadline(sv.date, n.days || 10) : '' }); }
+      });
+      try { const sc = await saveCase(next); window.__case = sc; window.__evTab = 'past';
+        trToast('Eviction canceled. ' + who + ' moved to Past evictions.'); goHash('#/evict/files'); }
+      catch (e) { const er = document.getElementById('end-err'); er.textContent = 'Could not save. Check your connection and try again.'; er.style.display = ''; this.disabled = false; this.textContent = 'Yes, cancel this eviction'; }
+    });
+  };
   function garnishStatus(t) {
     const ck = t.checks || {};
     if (t.garnish) {
@@ -1429,14 +1504,7 @@
     const row = (inner) => `<div style="padding:0.85rem 0;border-bottom:1px solid #F1E4D8;">${inner}</div>`;
     let body = '';
     if (tab === 'ongoing') {
-      body = ongoing.length ? ongoing.map(c => {
-        const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open');
-        const n = open[open.length - 1]; const st = n ? serviceStatus(c, n) : null;
-        return row(`<strong>${who(c)}</strong><br><span style="font-size:0.88rem;color:var(--ink-soft);">${esc(c.propertyLine || '')}</span><br>
-          ${c.track && !c.track.closed ? trSummary(c) : n ? (st.complete ? badge('Notice delivered ' + esc(fmtDate(st.date)) + ' · deadline ' + esc(fmtDate(legalDeadline(st.date, n.days || 10))), 'warn') : badge('Notice not delivered yet', 'bad')) : ''}
-          ${trF(c.track || {}, 'caseNumber') ? badge('Case ' + esc(trF(c.track, 'caseNumber')), 'info') : ''}
-          <div class="btn-row" style="margin-top:0.5rem;flex-wrap:wrap;">${c.track && !c.track.closed ? `<button class="btn btn-primary" onclick="openTrack('${esc(c.id)}')">Open checklist</button>` : ''}<button class="btn btn-ghost" onclick="openCase('${esc(c.id)}')">Open file</button></div>`);
-      }).join('') : '<p class="hint" style="margin:0;">No ongoing evictions. Start one with the step-by-step guide.</p>';
+      body = ongoing.length ? ongoing.map(currentRowHtml).join('') : '<p class="hint" style="margin:0;">No current evictions. Start one with the step-by-step guide.</p>';
     } else if (tab === 'past') {
       body = past.length ? past.map(({ c, r }) => row(`<strong>${who(c)}</strong><br><span style="font-size:0.88rem;color:var(--ink-soft);">${esc(c.propertyLine || '')}</span><br>
           ${badge(esc(r.why) + (r.date ? ' · ' + esc(fmtDate(r.date)) : ''), 'ok')}${r.note ? badge(esc(r.note), 'info') : ''}${r.money ? badge(esc(r.money.text), r.money.kind) : ''}
@@ -1449,12 +1517,12 @@
       body = items.length ? items.map(c => { const t = tenure(c);
         return row(`<strong>${who(c)}</strong><br><span style="font-size:0.88rem;color:var(--ink-soft);">${esc(c.propertyLine || '')}</span><br>
           ${t.known ? (t.isCovered ? badge('For-cause law applies', 'warn') : badge('Under 12 months until ' + esc(fmtDate(t.covered)), 'ok')) : badge('Tenant-since date missing', 'bad')}
-          ${caseOngoing(c) ? badge('Ongoing', 'bad') : ''}${c.subsidized || c.cares ? badge('30-day notices', 'info') : ''}
+          ${caseOngoing(c) ? badge('Current eviction', 'bad') : ''}${c.subsidized || c.cares ? badge('30-day notices', 'info') : ''}
           <div class="btn-row" style="margin-top:0.5rem;"><button class="btn btn-ghost" onclick="openCase('${esc(c.id)}')">Open file</button></div>`); }).join('')
         : '<p class="hint" style="margin:0;">No tenant files yet. Start one from a completed lease so the details carry over.</p>';
     }
     const tb = (k, label, n) => `<button class="ev-tab ${tab === k ? 'on' : ''}" data-evtab="${k}">${label}${n !== null ? ` <span>${n}</span>` : ''}</button>`;
-    box.innerHTML = `<div class="ev-tabs">${tb('ongoing', 'Ongoing', ongoing.length)}${tb('past', 'Past', past.length)}${tb('all', 'All files', null)}</div><div class="card" style="border-top-left-radius:0;">${body}</div>`;
+    box.innerHTML = `<div class="ev-tabs">${tb('ongoing', 'Current evictions', ongoing.length)}${tb('past', 'Past', past.length)}${tb('all', 'All files', null)}</div><div class="card" style="border-top-left-radius:0;">${body}</div>`;
     box.querySelectorAll('[data-evtab]').forEach(b => b.addEventListener('click', () => { window.__evTab = b.dataset.evtab; drawEvTabs(items); }));
     box.querySelectorAll('[data-evdel]').forEach(b => b.addEventListener('click', async function () {
       if (this.dataset.confirm !== '1') { this.dataset.confirm = '1'; this.textContent = 'Tap again to delete'; return; }
@@ -2173,10 +2241,10 @@
         </div>
         ${all.map((s, i) => trStepHtml(c, s, i, cur)).join('')}
         <div class="card" style="margin-top:1rem;">
-          <div class="section-label" style="margin-top:0;">Close the case</div>
-          <p class="hint" style="margin-top:0;">When it's over, close it here. It moves to <strong>Past</strong> evictions with its dates and case number, and reminders stop.</p>
-          <div class="btn-row" style="flex-wrap:wrap;">${t.closed ? '' : ['Sheriff move-out done', 'They paid', 'They moved out', 'We settled', 'I dropped the case'].map(w => `<button class="btn btn-ghost" data-tr-close="${w}">${w}</button>`).join('')}
-            <button class="btn btn-ghost" style="color:#A8372D;" id="tr-remove">Remove this checklist</button></div>
+          <div class="section-label" style="margin-top:0;${t.closed ? '' : 'color:#A8372D;'}">${t.closed ? 'Case closed' : 'No longer evicting?'}</div>
+          <p class="hint" style="margin-top:0;">${t.closed ? 'This case is in <strong>Past</strong> evictions with its dates and case number.' : 'When it\'s over (paid, moved out, sheriff move-out, worked it out, or started by mistake), cancel it here. It moves to <strong>Past</strong> evictions with its dates and case number, and reminders stop.'}</p>
+          ${t.closed ? '' : `<button class="btn" style="color:#A8372D;border-color:#E9B8B2;width:100%;" onclick="endEviction('${esc(c.id)}')">Cancel this eviction</button>`}
+          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-ghost" style="color:#A8372D;font-size:0.85rem;" id="tr-remove">Remove this checklist</button></div>
         </div>
         <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control. Talk to a Colorado eviction attorney if anything is unclear.</p>
       </div>`;
@@ -3649,6 +3717,7 @@
         </div>
         ${courtFormsCard(c)}
         ${c.archiveId ? `<div class="card"><div class="section-label">Lease for the complaint</div><p style="margin-top:0;">Attach the signed lease to the complaint (Attachment 1), and the served notice (Attachment 2).</p><div class="btn-row"><button class="btn" onclick="archivePdf('${esc(c.archiveId)}', this)">Download signed lease</button></div></div>` : ''}
+        ${endBtnHtml(c)}
         <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-ghost" onclick="renderCaseForm(window.__case)">Edit file details</button><button class="btn btn-ghost" style="color:#A8372D;" id="case-del">Delete file</button></div>
         <p class="error-text" id="case-del-err" style="display:none;"></p>
       </div>`;
