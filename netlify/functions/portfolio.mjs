@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { isStaff } from '../lib/staff.mjs';
 
 // Per-property facts Lease Desk can't read off a lease: the mortgage, the
 // escrow split, what the place is worth, and any note you want to keep on it.
@@ -10,7 +11,6 @@ import { getStore } from '@netlify/blobs';
 //
 // Nothing here is public. Unlike /api/listings there is no unauthenticated
 // read path: balances and values are not for the website.
-const STAFF_CODES = ['1208', '6040'];
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 const okSlug = (v) => /^[a-z0-9][a-z0-9-]{1,60}$/.test(String(v || ''));
@@ -52,7 +52,7 @@ export default async (req) => {
   const url = new URL(req.url);
 
   if (req.method === 'GET') {
-    if (!STAFF_CODES.includes(String(url.searchParams.get('key') || ''))) return json({ error: 'unauthorized' }, 401);
+    if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
     const index = (await store.get('index', { type: 'json' }).catch(() => null)) || {};
     const slugs = Object.keys(index);
     const items = {};
@@ -66,7 +66,7 @@ export default async (req) => {
 
   if (req.method === 'POST') {
     let body; try { body = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
-    if (!STAFF_CODES.includes(String(body.key || ''))) return json({ error: 'unauthorized' }, 401);
+    if (!isStaff(body.key)) return json({ error: 'unauthorized' }, 401);
     const slug = String(body.slug || '');
     if (!okSlug(slug)) return json({ error: 'bad slug' }, 400);
 
