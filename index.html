@@ -4553,7 +4553,7 @@
   function renderOwnerGate(msg) {
     app.innerHTML = header() + OW_CSS + `
       <div class="ow-gate">
-        <div class="ow-crest" style="justify-content:center;">${OW_CREST}<span>Owner</span></div>
+        <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="justify-content:center;text-decoration:none;">${OW_CREST}<span>Owner</span></a>
         <h1>Welcome back</h1>
         <p>Enter your owner code.</p>
         <input id="ow-code" class="ow-code" type="password" inputmode="none" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="20" aria-label="Owner code">
@@ -4622,7 +4622,7 @@
       <div class="ow-wrap">
         <button class="btn ow-home" onclick="goHash('#/')">&larr; Back to Home</button>
         <div class="ow-hero">
-          <div class="ow-crest">${OW_CREST}<span>Owner dashboard</span></div>
+          <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="text-decoration:none;">${OW_CREST}<span>Owner dashboard</span></a>
           <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
           <div class="ow-date">${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div>
           <div class="ow-snap">
@@ -5177,7 +5177,7 @@
 
   function header(hideNav) {
     return `
-      <div class="letterhead no-print">
+      <a class="letterhead no-print" href="#/" onclick="goHash('');return false;" title="Lease Desk home" style="display:block;text-decoration:none;color:inherit;cursor:pointer;">
         <svg class="letterhead-logo" width="46" height="46" viewBox="0 0 48 48" fill="none">
           <circle cx="24" cy="24" r="21" stroke="var(--brass)" stroke-width="1.5"/>
           <path d="M12 25L24 13L36 25" stroke="var(--ink)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
@@ -5187,7 +5187,7 @@
         <div class="letterhead-mark">Lease <span>Desk</span></div>
         <div class="letterhead-rule"></div>
         <div class="letterhead-tagline">Colorado residential lease preparation and execution</div>
-      </div>
+      </a>
       ${hideNav ? '' : `<div class="letterhead-nav no-print">
         <a class="step-back" style="margin:0 0 0 1rem;display:inline-flex;" href="#" onclick="goHash('');return false;">Home</a>
         ${landlordAuthed() ? `<a class="step-back" style="margin:0 0 0 1rem;display:inline-flex;" href="#" onclick="goHash('#/receipt');return false;">New receipt</a>
