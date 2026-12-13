@@ -89,6 +89,33 @@ export default async (req) => {
     return json({ ok: true, entry: e });
   }
 
+  if (b.action === 'log-edit') { // only entries staff added; the rest come from leases, receipts, eviction files
+    const log = await getJ(store, 'log', []); const e = log.find(x => x.id === b.id);
+    if (!e) return json({ error: 'not found' }, 404);
+    if (b.title != null) e.title = str(b.title, 140) || e.title;
+    if (b.detail != null) e.detail = str(b.detail, 4000);
+    if (KINDS.includes(b.kind)) e.kind = b.kind;
+    if (iso(b.date)) { const d = new Date(e.at); const same = !isNaN(d) && d.toISOString().slice(0, 10) === b.date; if (!same) e.at = tsOf(b.date); }
+    e.editedAt = Date.now(); await store.setJSON('log', log); return json({ ok: true, entry: e });
+  }
+  if (b.action === 'edit') { // names, address, current or past
+    if (!okPid(b.pid)) return json({ error: 'bad tenant' }, 400);
+    const ov = await getJ(store, 'overrides', {});
+    const o = { tenant: (Array.isArray(b.names) ? b.names : []).map(x => str(x, 80)).filter(Boolean).slice(0, 4).join(' and '), property: str(b.property, 160), cityZip: str(b.cityZip, 80), status: ['current', 'past'].includes(b.status) ? b.status : '', updatedAt: Date.now() };
+    if (!o.tenant || !o.property) return json({ error: 'A tenant needs a name and an address.' }, 400);
+    ov[b.pid] = o; await store.setJSON('overrides', ov);
+    const contacts = await getJ(store, 'contacts', {}); if (contacts[b.pid]) { contacts[b.pid].names = o.tenant.split(' and '); await store.setJSON('contacts', contacts); }
+    return json({ ok: true });
+  }
+  if (b.action === 'delete') { // the profile only: leases, receipts and eviction files stay
+    if (!okPid(b.pid)) return json({ error: 'bad tenant' }, 400);
+    const [log, contacts, extra, ov, hidden] = await Promise.all([getJ(store, 'log', []), getJ(store, 'contacts', {}), getJ(store, 'extra', {}), getJ(store, 'overrides', {}), getJ(store, 'hidden', {})]);
+    const keep = [];
+    for (const e of log) { if (e.pid === b.pid) { if (e.file) await store.delete('file:' + e.file.id).catch(() => {}); } else keep.push(e); }
+    delete contacts[b.pid]; delete extra[b.pid]; delete ov[b.pid]; hidden[b.pid] = Date.now();
+    await Promise.all([store.setJSON('log', keep), store.setJSON('contacts', contacts), store.setJSON('extra', extra), store.setJSON('overrides', ov), store.setJSON('hidden', hidden)]);
+    return json({ ok: true });
+  }
   if (b.action === 'log-del') {
     const log = await getJ(store, 'log', []); const i = log.findIndex(x => x.id === b.id);
     if (i < 0) return json({ error: 'not found' }, 404);
@@ -102,6 +129,7 @@ export default async (req) => {
     const pid = tenancyKey({ property, tenant });
     const extra = await getJ(store, 'extra', {}); extra[pid] = { tenant, property, cityZip: str(b.cityZip, 80), addedAt: Date.now() };
     await store.setJSON('extra', extra);
+    const hidden = await getJ(store, 'hidden', {}); if (hidden[pid]) { delete hidden[pid]; await store.setJSON('hidden', hidden); }
     if (b.phone || b.email) { const contacts = await getJ(store, 'contacts', {}); contacts[pid] = { phones: [str(b.phone, 30)], emails: [str(b.email, 120)], names: [], updatedAt: Date.now() }; await store.setJSON('contacts', contacts); }
     return json({ ok: true, pid });
   }
@@ -109,7 +137,7 @@ export default async (req) => {
 };
 
 async function buildProfiles(store) {
-  const [book, contacts, log, extra] = await Promise.all([buildBook().catch(() => []), getJ(store, 'contacts', {}), getJ(store, 'log', []), getJ(store, 'extra', {})]);
+  const [book, contacts, log, extra, ov, hidden] = await Promise.all([buildBook().catch(() => []), getJ(store, 'contacts', {}), getJ(store, 'log', []), getJ(store, 'extra', {}), getJ(store, 'overrides', {}), getJ(store, 'hidden', {})]);
   const P = new Map();
   const get = (pid, base) => { let p = P.get(pid); if (!p) { p = { pid, tenant: '', property: '', cityZip: '', entity: '', current: false, leases: [], cases: [], seedPhones: [], seedEmails: [], history: [], ...base }; P.set(pid, p); } return p; };
 
@@ -194,6 +222,10 @@ async function buildProfiles(store) {
 
   const out = [];
   for (const p of P.values()) {
+    // deleted profiles stay off the list unless a newer lease comes in for them
+    if (hidden[p.pid] && !p.leases.some(l => { const it = book.find(x => x.key === l.key); return it && (it.completedAt || 0) > hidden[p.pid]; })) continue;
+    const o = ov[p.pid];
+    if (o) { p.tenant = o.tenant || p.tenant; p.property = o.property || p.property; p.cityZip = o.cityZip || p.cityZip; if (o.status) { p.current = o.status === 'current'; p.statusSet = o.status; } }
     const c = contacts[p.pid];
     p.phones = c ? c.phones : p.seedPhones; p.emails = c ? c.emails : p.seedEmails; p.note = c ? c.note || '' : '';
     if (c && c.names && c.names.filter(Boolean).length) p.names = c.names;

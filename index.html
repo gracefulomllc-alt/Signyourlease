@@ -5074,13 +5074,15 @@
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
     if (path === 'more') return owMore();
-    if (path === 'tenants' || path === 'tenant-new' || /^tenant(-log|-notice)?\//.test(path)) {
+    if (path === 'tenants' || path === 'tenant-new' || /^tenant(-log|-notice|-edit|-entry)?\//.test(path)) {
       window.__ownerRecs = od.recs || window.__ownerRecs;
       if (path === 'tenant-new') return owTenantNew();
       let list; try { list = await tpLoad(); } catch (e) { app.innerHTML = owShell('Tenants', '<p class="error-text">' + esc(e.message) + '</p>'); return; }
       if (path === 'tenants') return owTenants(list);
-      const m = path.match(/^tenant(-log|-notice)?\/(.+)$/); const pid = decodeURIComponent(m[2]);
+      if (path.startsWith('tenant-entry/')) { const [a, b] = path.slice(13).split('/'); return owTenantLog(list, decodeURIComponent(a), decodeURIComponent(b || '')); }
+      const m = path.match(/^tenant(-log|-notice|-edit)?\/(.+)$/); const pid = decodeURIComponent(m[2]);
       if (m[1] === '-log') return owTenantLog(list, pid);
+      if (m[1] === '-edit') return owTenantEdit(list, pid);
       if (m[1] === '-notice') return owTenantNotice(list, pid);
       return owTenant(list, pid);
     }
@@ -5582,6 +5584,7 @@
         ${h.detail ? `<div class="det">${esc(h.detail)}</div>` : ''}
         ${h.file ? `<a class="lk" target="_blank" rel="noopener" href="/api/tenants?key=${encodeURIComponent(staffKey())}&file=${encodeURIComponent(h.file.id)}">&#128206; ${h.file.mime === 'application/pdf' ? 'Open the PDF' : 'See the photo'}</a>` : ''}
         ${h.link ? `<a class="lk" href="${esc(h.link)}" onclick="goHash('${esc(h.link)}');return false;">Open &rarr;</a>` : ''}
+        ${!h.auto && h.id && h.kind !== 'contact' ? `<a class="lk" href="#/owner/tenant-entry/${encodeURIComponent(p.pid)}/${encodeURIComponent(h.id)}" onclick="goHash(this.getAttribute('href'));return false;" style="color:#6E1F2F;">Change</a>` : ''}
         ${!h.auto && h.id ? `<button class="lk tp-del" data-id="${esc(h.id)}" style="background:none;border:none;cursor:pointer;padding:0;color:#6B6257;font-weight:600;">Remove</button>` : ''}
       </div></div>`;
     const body = `
@@ -5589,6 +5592,7 @@
         <div style="font-size:1.55rem;font-weight:800;color:#5E1626;line-height:1.25;">&#127968; ${esc(p.property || 'No address')}</div>
         <div style="font-size:1.05rem;color:var(--ink-soft);">${esc(p.cityZip || '')}</div>
         <div style="font-size:1.3rem;font-weight:700;margin-top:0.45rem;">${esc(names.join(' and ') || 'No name')}</div>
+        <button class="btn tp-noprint" style="float:right;margin:-0.2rem 0 0 0.6rem;font-size:1rem;border:1.5px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;" onclick="goHash('#/owner/tenant-edit/${encodeURIComponent(p.pid)}')">&#9998; Edit tenant</button>
         <div style="margin-top:0.45rem;">${p.current ? '<span class="tp-pill green">Current tenant</span>' : '<span class="tp-pill">Past tenant</span>'}${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${curLease ? `<span class="tp-pill">${curLease.termType === 'mtm' || !curLease.end ? 'Month to month' : 'Lease ends ' + esc(fmtDate(curLease.end))}</span>` : '<span class="tp-pill">No lease on file</span>'}${curLease && curLease.rent ? `<span class="tp-pill">Rent ${esc(money2(curLease.rent))}</span>` : ''}</div>
       </div>
       <div class="tp-acts tp-noprint">
@@ -5675,28 +5679,82 @@
     }));
   }
 
-  // ---- add something to the history by hand (a call, an Innago message, a notice they wrote themselves)
-  function owTenantLog(list, pid) {
+  // ---- edit a tenant: names, address, current or past; delete the profile
+  function owTenantEdit(list, pid) {
     tpCss();
     const p = list.find(x => x.pid === pid); if (!p) return goHash('#/owner/tenants');
+    const names = tpNames(p); while (names.length < 3) names.push('');
+    const pn = (x) => tpNorm(x);
+    const ix = PROPERTIES.findIndex(x => pn(x.street + ' ' + (x.unit || '')) === pn(p.property));
+    const body = `<p style="font-size:1.1rem;margin-top:0;">Fix a name or address, or mark them as moved out. Their lease, receipts and eviction file aren&rsquo;t changed.</p>
+      <div class="ow-card">
+        ${names.map((n, i) => `<div class="field"><label for="te-n${i}">${i === 0 ? 'Tenant' : i === 1 ? 'Second tenant (if any)' : 'Third tenant (if any)'}</label><input id="te-n${i}" value="${esc(n)}" placeholder="First and last name"></div>`).join('')}
+        <div class="field"><label for="te-prop">Property</label><select id="te-prop">${PROPERTIES.map((x, i) => `<option value="${i}"${i === ix ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}<option value="__other__"${ix < 0 ? ' selected' : ''}>Other address &mdash; type it below</option></select></div>
+        <div id="te-other" style="${ix < 0 ? '' : 'display:none;'}">
+          <div class="field"><label for="te-addr">Street address and unit</label><input id="te-addr" value="${esc(ix < 0 ? p.property : '')}" placeholder="1234 Main St, Unit 2"></div>
+          <div class="field"><label for="te-city">City, state and ZIP</label><input id="te-city" value="${esc(ix < 0 ? p.cityZip || '' : '')}" placeholder="Colorado Springs, CO 80909"></div></div>
+        <div class="field"><label>Status</label>
+          <label style="display:flex;gap:0.6rem;align-items:center;font-size:1.1rem;font-weight:600;margin:0.4rem 0;"><input type="radio" name="te-st" value="current"${p.current ? ' checked' : ''} style="width:1.3rem;height:1.3rem;"> Current tenant</label>
+          <label style="display:flex;gap:0.6rem;align-items:center;font-size:1.1rem;font-weight:600;margin:0.4rem 0;"><input type="radio" name="te-st" value="past"${!p.current ? ' checked' : ''} style="width:1.3rem;height:1.3rem;"> Past tenant (moved out)</label></div>
+        <p class="error-text" id="te-err" style="display:none;"></p>
+        <button class="btn ow-big ow-gold-btn" id="te-save">Save changes</button>
+      </div>
+      <div class="ow-sec" style="color:#8F2B3D;">Delete this tenant</div>
+      <div class="ow-card" style="border-color:#D9A3AC;">
+        <p style="font-size:1.05rem;margin-top:0;">Takes ${esc(names[0] || 'this tenant')} off the Tenants list and deletes their contact info, notes, messages, and attached photos. Their lease, receipts, and eviction file stay where they are.</p>
+        <button class="btn ow-big" id="te-del" style="background:#8F2B3D;color:#fff;border:none;font-weight:700;">Delete this tenant</button>
+      </div>`;
+    app.innerHTML = owShell('Edit tenant', body, '#/owner/tenant/' + encodeURIComponent(pid)); window.scrollTo(0, 0);
+    const sel = document.getElementById('te-prop'); sel.addEventListener('change', () => { document.getElementById('te-other').style.display = sel.value === '__other__' ? '' : 'none'; });
+    const v = (id) => document.getElementById(id).value.trim();
+    document.getElementById('te-save').addEventListener('click', async function () {
+      const er = document.getElementById('te-err'); er.style.display = 'none';
+      const nm = [0, 1, 2].map(i => v('te-n' + i)).filter(Boolean);
+      const bad = (id, msg) => { const el = document.getElementById(id); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, msg); };
+      if (!nm.length) return bad('te-n0', 'Type the tenant\u2019s name.');
+      let property, cityZip;
+      if (sel.value === '__other__') { if (!v('te-addr')) return bad('te-addr', 'Type the street address.'); property = v('te-addr'); cityZip = v('te-city'); }
+      else { const x = PROPERTIES[+sel.value]; property = x.street + (x.unit ? ', ' + x.unit : ''); cityZip = x.cityZip || ''; }
+      this.disabled = true; this.textContent = 'Saving…';
+      try { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'edit', pid, names: nm, property, cityZip, status: (document.querySelector('[name=te-st]:checked') || {}).value || '' }) });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not save.'); trToast('Tenant updated.'); goHash('#/owner/tenant/' + encodeURIComponent(pid)); }
+      catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save changes'; }
+    });
+    document.getElementById('te-del').addEventListener('click', () => ownerConfirm({
+      body: 'This deletes <strong>' + esc(tpNames(p).join(' and ') || 'this tenant') + '</strong> at ' + esc(p.property) + ' from the Tenants list, with their contact info, notes, messages, and attached photos. It can&rsquo;t be undone. Their lease, receipts, and eviction file are not deleted.',
+      yes: 'Yes, delete this tenant', onNo: () => route(),
+      onYes: async () => { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete', pid }) }); if (!r.ok) throw new Error('Could not delete. Try again.'); trToast('Tenant deleted.'); goHash('#/owner/tenants'); } }));
+  }
+
+  // ---- add something to the history by hand (a call, an Innago message, a notice they wrote themselves)
+  function owTenantLog(list, pid, entryId) {
+    tpCss();
+    const p = list.find(x => x.pid === pid); if (!p) return goHash('#/owner/tenants');
+    const ed = entryId ? (p.history || []).find(h => h.id === entryId && !h.auto) : null;
+    if (entryId && !ed) return goHash('#/owner/tenant/' + encodeURIComponent(pid));
     const opts = [['notice', 'A notice I wrote myself or sent in Innago'], ['innago', 'Innago message'], ['text', 'Text'], ['email', 'Email'], ['call', 'Phone call'], ['letter', 'Letter or mail'], ['visit', 'Visit or door hanger'], ['note', 'Just a note']];
     const body = `<p style="font-size:1.15rem;margin-top:0;"><strong>&#127968; ${esc(p.property)}</strong><br>${esc(tpNames(p).join(' and '))}</p>
       <div class="field"><label for="tl-kind">What was it?</label><select id="tl-kind">${opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
       <div class="field"><label for="tl-title">Short title</label><input id="tl-title" placeholder="Example: Reminder to clean up the back yard" required></div>
       <div class="field"><label for="tl-date">Date</label><input id="tl-date" type="date" value="${todayISO()}" required></div>
       <div class="field"><label for="tl-detail">What it said, or what happened (optional)</label><textarea id="tl-detail" rows="5" placeholder="Paste the message, or a few words about the call"></textarea></div>
-      <div class="field"><label for="tl-file">Attach a photo or PDF (optional)</label><input id="tl-file" type="file" accept="image/*,application/pdf"></div>
-      <p class="hint" style="margin-top:0;">A photo of the notice on the door, a screenshot of the Innago message, or a copy of the letter.</p>
+      ${ed ? (ed.file ? `<p class="hint">Attached: ${esc(ed.file.name)} (stays with this entry).</p>` : '') : `<div class="field"><label for="tl-file">Attach a photo or PDF (optional)</label><input id="tl-file" type="file" accept="image/*,application/pdf"></div>
+      <p class="hint" style="margin-top:0;">A photo of the notice on the door, a screenshot of the Innago message, or a copy of the letter.</p>`}
       <p class="error-text" id="tl-err" style="display:none;"></p>
-      <button class="btn ow-big ow-gold-btn" id="tl-save">Save to history</button>`;
-    app.innerHTML = owShell('Add to history', body, '#/owner/tenant/' + encodeURIComponent(pid)); window.scrollTo(0, 0);
+      <button class="btn ow-big ow-gold-btn" id="tl-save">${ed ? 'Save changes' : 'Save to history'}</button>`;
+    app.innerHTML = owShell(ed ? 'Change history entry' : 'Add to history', body, '#/owner/tenant/' + encodeURIComponent(pid)); window.scrollTo(0, 0);
     const kind = document.getElementById('tl-kind'), title = document.getElementById('tl-title');
+    if (ed) { if (!Array.from(kind.options).some(o => o.value === ed.kind)) kind.insertAdjacentHTML('beforeend', `<option value="${esc(ed.kind)}">${esc(TP_KIND_LABEL[ed.kind] || ed.kind)}</option>`);
+      kind.value = ed.kind; title.value = ed.title || ''; document.getElementById('tl-detail').value = ed.detail || ''; if (ed.at) document.getElementById('tl-date').value = isoOf(new Date(ed.at)); }
     const ph = { notice: 'Example: Notice to clean up the back yard', innago: 'Example: Sent rent reminder in Innago', text: 'Example: Texted about the plumber visit', email: 'Example: Emailed the move-out checklist', call: 'Example: Called about late rent', letter: 'Example: Mailed the rent increase letter', visit: 'Example: Left a door hanger about the inspection', note: 'Example: Said they’re moving out in March' };
     kind.addEventListener('change', () => { title.placeholder = ph[kind.value] || ''; });
     document.getElementById('tl-save').addEventListener('click', async function () {
       const er = document.getElementById('tl-err'); er.style.display = 'none';
       if (!title.value.trim()) { title.scrollIntoView({ behavior: 'smooth', block: 'center' }); title.focus(); title.classList.add('rn-miss'); showReqMsg(title, 'Give it a short title.'); return; }
       this.disabled = true; this.textContent = 'Saving…';
+      if (ed) { try { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'log-edit', id: ed.id, kind: kind.value, title: title.value.trim(), date: document.getElementById('tl-date').value, detail: document.getElementById('tl-detail').value.trim() }) });
+          if (!r.ok) throw new Error('Could not save. Try again.'); trToast('Changes saved.'); goHash('#/owner/tenant/' + encodeURIComponent(pid)); }
+        catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save changes'; } return; }
       try {
         const f = document.getElementById('tl-file').files[0]; let file = null;
         if (f) { const pl = await docPayload(f); file = { name: f.name.replace(/\.(heic|png|webp)$/i, '.jpg'), mime: pl.mime, data: pl.data }; }
