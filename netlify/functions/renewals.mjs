@@ -58,6 +58,12 @@ export default async (req) => {
     await imported.setJSON(id, { ...prev, hasPdf: true, fileName: String(b.fileName || prev.fileName || '').slice(0, 200), pdfAt: Date.now(), ...(PLATFORMS.includes(b.platform) && b.platform ? { platform: b.platform } : {}) });
     return json({ ok: true, id });
   }
+  if (b.action === 'set-contact') { // tenant phone/email typed in at renewal, saved to the uploaded lease
+    const id = String(b.id || ''); if (!/^[a-z0-9-]{4,60}$/.test(id)) return json({ error: 'bad' }, 400);
+    const prev = await imported.get(id, { type: 'json' }).catch(() => null); if (!prev) return json({ error: 'not found' }, 404);
+    const c = {}; ['tenantPhone', 'tenantEmail', 'tenantPhone2', 'tenantEmail2'].forEach(k => { if (b[k] != null) c[k] = String(b[k]).trim().slice(0, 120); });
+    await imported.setJSON(id, { ...prev, ...c }); return json({ ok: true });
+  }
   if (b.action === 'set-platform') { // where an uploaded lease was made: Rocket Lawyer, Innago, paper, other
     const id = String(b.id || ''); if (!/^[a-z0-9-]{4,60}$/.test(id) || !PLATFORMS.includes(b.platform)) return json({ error: 'bad' }, 400);
     const prev = await imported.get(id, { type: 'json' }).catch(() => null); if (!prev) return json({ error: 'not found' }, 404);
