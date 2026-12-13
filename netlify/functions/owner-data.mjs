@@ -4,6 +4,7 @@
 // GET  ?key=<staff>        -> { props, recs, llcs, todos, marks }
 // GET  ?props=1            -> { added, removed }  (no key: just the property list, which the
 //                              tenant forms already show; no owner details)
+// GET  ?key&doc=<id>       -> the saved file itself (a property's or LLC's papers)
 // POST {key, action, ...}  -> see below
 import { getStore } from '@netlify/blobs';
 import { isStaff } from '../lib/staff.mjs';
@@ -67,11 +68,22 @@ export default async (req) => {
   if (req.method === 'GET') {
     if (url.searchParams.get('props')) return json(await getJ(store, 'props', { added: [], removed: [] }));
     if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
-    const [props, recs, llcs, todos, marks] = await Promise.all([getJ(store, 'props', { added: [], removed: [] }), getJ(store, 'recs', {}), getJ(store, 'llcs', {}), getJ(store, 'todos', []), getJ(store, 'marks', {})]);
-    return json({ props, recs, llcs, todos, marks });
+    const docId = url.searchParams.get('doc');
+    if (docId) {
+      if (!okId(docId)) return json({ error: 'bad id' }, 400);
+      const docs = await getJ(store, 'docs', {}); let meta = null;
+      for (const sc of Object.keys(docs)) { const m = (docs[sc] || []).find(x => x.id === docId); if (m) { meta = m; break; } }
+      const bytes = await store.get('file:' + docId, { type: 'arrayBuffer' }).catch(() => null);
+      if (!meta || !bytes) return json({ error: 'not found' }, 404);
+      return new Response(bytes, { headers: { 'Content-Type': meta.mime || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + String(meta.name || 'document').replace(/[^\w. -]/g, '_') + '"', 'Cache-Control': 'private, no-store' } });
+    }
+    const [props, recs, llcs, todos, marks, docs] = await Promise.all([getJ(store, 'props', { added: [], removed: [] }), getJ(store, 'recs', {}), getJ(store, 'llcs', {}), getJ(store, 'todos', []), getJ(store, 'marks', {}), getJ(store, 'docs', {})]);
+    return json({ props, recs, llcs, todos, marks, docs });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
-  let b; try { b = JSON.parse((await req.text()) || '{}'); } catch (e) { return json({ error: 'bad json' }, 400); }
+  const raw = await req.text();
+  if (raw.length > 6200000) return json({ error: 'That file is too big. Use a PDF or photo under 4 MB.' }, 413);
+  let b; try { b = JSON.parse(raw || '{}'); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (!isStaff(b.key)) return json({ error: 'unauthorized' }, 401);
 
   if (b.action === 'prop-add') {
@@ -116,6 +128,24 @@ export default async (req) => {
     const marks = await getJ(store, 'marks', {});
     if (b.done) marks[id] = new Date().toISOString().slice(0, 10); else delete marks[id];
     await store.setJSON('marks', marks); return json({ ok: true });
+  }
+  if (b.action === 'doc-add') { // a property's or LLC's papers: deed, insurance, mortgage statement, tax bill, Secretary of State record
+    const scope = str(b.scope, 90); if (!/^[pl]:[a-z0-9-]{2,80}$/.test(scope)) return json({ error: 'bad scope' }, 400);
+    const mime = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(b.mime) ? b.mime : '';
+    if (!mime) return json({ error: 'Use a PDF or a photo.' }, 400);
+    let bytes; try { bytes = Buffer.from(String(b.data || ''), 'base64'); } catch (e) { return json({ error: 'bad file' }, 400); }
+    if (!bytes.length || bytes.length > 4.6e6) return json({ error: 'That file is too big. Use a PDF or photo under 4 MB.' }, 413);
+    const id = Math.random().toString(36).slice(2, 12);
+    await store.set('file:' + id, bytes);
+    const docs = await getJ(store, 'docs', {});
+    docs[scope] = (docs[scope] || []).concat({ id, name: str(b.name, 120) || 'document', mime, size: bytes.length, kind: str(b.kind, 60), at: Date.now() }).slice(-60);
+    await store.setJSON('docs', docs); return json({ ok: true, id, docs: docs[scope] });
+  }
+  if (b.action === 'doc-delete') {
+    const scope = str(b.scope, 90); const id = String(b.id || ''); if (!okId(id)) return json({ error: 'bad id' }, 400);
+    const docs = await getJ(store, 'docs', {}); docs[scope] = (docs[scope] || []).filter(x => x.id !== id);
+    await store.setJSON('docs', docs); await store.delete('file:' + id).catch(() => {});
+    return json({ ok: true, docs: docs[scope] });
   }
   return json({ error: 'unknown action' }, 400);
 };

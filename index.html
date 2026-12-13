@@ -2960,7 +2960,7 @@
     return __pdfLib;
   }
   // Text from a PDF; scanned PDFs (no text layer) are read page by page with OCR
-  async function pdfText(buf, onStatus) {
+  async function pdfText(buf, onStatus, minChars) {
     const lib = await loadPdfJs();
     const doc = await lib.getDocument({ data: buf.slice(0) }).promise;
     let text = '';
@@ -2969,7 +2969,7 @@
       let lastY = null; tc.items.forEach(it => { const y = it.transform ? Math.round(it.transform[5]) : 0; text += (lastY !== null && Math.abs(y - lastY) > 2 ? '\n' : ' ') + it.str; lastY = y; });
       text += '\n';
     }
-    if (text.replace(/\s/g, '').length > 300) return text;
+    if (text.replace(/\s/g, '').length > (minChars || 300)) return text;
     // scanned: OCR the first pages (dates, names and rent are almost always there)
     let ocr = '';
     for (let i = 1; i <= Math.min(doc.numPages, 4); i++) {
@@ -4572,6 +4572,8 @@
     .ow-brand-s{font-size:1rem;letter-spacing:0.45em;text-transform:uppercase;color:#E9D3B0;margin-top:0.2rem;}
     body.ow-site .ow-wrap > p, body.ow-site .ow-wrap > h1{color:#FBF3E4;}
     body.ow-site .ow-wrap > h1{color:#F1D58E !important;font-size:2.2rem !important;}
+    body.ow-site .ow-title{color:#F1D58E !important;font-size:2.2rem !important;}
+    @media print{body.ow-site .ow-title{color:#6E1F2F !important;}}
     body.ow-site .ow-sec{color:#F6DFA4;text-shadow:0 2px 10px rgba(0,0,0,0.35);}
     body.ow-site .ow-wrap .hint{color:#E9D3B0;} body.ow-site .ow-row .hint,body.ow-site .ow-card .hint{color:var(--ink-soft);}
     body.ow-site .ow-wrap > .field label, body.ow-site .ow-form > .field label, body.ow-site .ow-form .field label{color:#FBF3E4;}
@@ -4619,7 +4621,7 @@
       background:radial-gradient(circle at 35% 30%,#7E2536,#4A1220);color:#F1D58E;border:2px solid #C9962E;font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums;}
     .ow-n.money{border-radius:12px;min-width:4.6rem;padding:0 0.4rem;font-size:1.1rem;}
     .ow-l{grid-column:2;font-weight:700;font-size:1.2rem;} .ow-s{grid-column:2;font-size:1rem;color:var(--ink-soft);margin-top:0.1rem;}
-    .ow-card{background:#FFFDF9;border:1px solid #E6CFA5;border-radius:16px;padding:1.1rem;}
+    .ow-card{color:var(--ink);background:#FFFDF9;border:1px solid #E6CFA5;border-radius:16px;padding:1.1rem;}
     .ow-gold-btn{background:linear-gradient(180deg,#E8C478,#C9962E);color:#3E0F1A;border:1px solid #A97B1E;font-weight:700;}
     /* gate */
     .ow-gate{max-width:420px;margin:0 auto;border-radius:20px;padding:1.6rem 1.3rem 1.4rem;color:#FBF3E4;text-align:center;position:relative;
@@ -4643,6 +4645,11 @@
     .ow-form .field label{font-size:1.05rem;font-weight:600;color:var(--ink);}
     .ow-form input,.ow-form select,.ow-form textarea{font-size:1.1rem !important;padding:0.75rem !important;}
     .ow-form .hint{font-size:0.98rem;}
+    .pf-tog{display:block;width:100%;font-size:1.05rem;font-weight:700;padding:0.6rem;margin-bottom:0.6rem;border-radius:10px;cursor:pointer;border:2px solid #9AA3AE;background:#F1F2F4;color:#4A5565;}
+    .pf-tog.on{border-color:#256B45;background:#E7F4EC;color:#1E5A38;}
+    .pf-card.pf-off{opacity:0.55;}
+    @media print{body.ow-mode,html.ow-mode,body.ow-site,html.ow-site{background:#fff !important;color:#000 !important;} body.ow-site .ow-wrap > h1,body.ow-site .ow-sec{color:#6E1F2F !important;text-shadow:none !important;} body.ow-site .ow-wrap > p, body.ow-site .ow-form .field label{color:#000 !important;} .ow-home,.ow-quick,.ow-print-hide,#ow-docfile{display:none !important;} button.btn{display:none !important;}}
+    .ow-filled{border:2.5px solid #C9962E !important;background:#FFF6DC !important;box-shadow:0 0 0 3px rgba(201,150,46,0.25);}
     .ow-beds{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0.4rem;}
     .ow-beds button{font-size:1.1rem;font-weight:700;padding:0.8rem 0;border-radius:12px;border:1.5px solid #C9962E;background:#FFFDF9;color:#6E1F2F;cursor:pointer;}
     .ow-beds button.on{background:linear-gradient(180deg,#F1D58E,#C9962E);color:#3E0F1A;}
@@ -4886,7 +4893,7 @@
   function owShell(title, body, back) {
     return owHeader() + `<div class="ow-wrap ow-form">
       ${back && back !== '#/owner' ? `<button class="btn ow-home" onclick="goHash('${back}')">&larr; Back</button>` : ''}
-      <h1 style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1>${body}</div>`;
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;"><h1 class="ow-title" style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1><button class="btn ow-print-hide" style="flex:none;font-size:1rem;border:1px solid #C9962E;background:rgba(255,248,236,0.1);color:#F1D58E;" onclick="window.print()">&#128424; Print</button></div>${body}</div>`;
   }
   // a plain "Are you sure?" screen
   function ownerConfirm(o) {
@@ -4975,6 +4982,7 @@
     const body = `
       <p style="font-size:1.1rem;margin-top:0;">${h.group ? esc(h.detail) + '<br>One property, one mortgage, ' + h.units.length + ' units. Each unit keeps its own lease.' : esc(p.cityZip) + (lease ? '<br>Tenant: <strong>' + esc(lease.tenant) + '</strong>' + (lease.entity ? ' &middot; lease is in <strong>' + esc(lease.entity) + '</strong>\'s name' : '') : '<br>No lease on file')}</p>
       ${h.group ? `<details class="ow-card" style="margin-bottom:0.8rem;"><summary style="cursor:pointer;font-weight:700;font-size:1.05rem;color:#6E1F2F;">See the ${h.units.length} units</summary><ul style="margin:0.6rem 0 0;padding-left:1.2rem;line-height:1.7;color:var(--ink);">${unitList}</ul></details>` : ''}
+      ${owReaderHtml('a deed, tax bill, insurance declarations page, or mortgage statement')}
       ${iss.map(i => `<div class="ask-warn" style="font-size:1.02rem;">&#9888; ${esc(i.msg)}. Leases, notices and court papers should be in the owner's name, or say the company is the owner's managing agent. A court objected to this at Deerfield.</div>`).join('')}
       <div class="ow-sec" style="margin-top:0.8rem;">Who owns it and who signs</div>
       ${f('pr-owner', 'Owner on the deed', r.recordOwner || p.entity, 'Exact name from county records', 'text', 'Check it on the county assessor site if you&rsquo;re not sure.')}
@@ -4983,18 +4991,24 @@
       ${f('pr-county', 'County', r.county, 'El Paso')}${f('pr-parcel', 'Parcel / schedule number', r.parcel, 'From the tax bill')}
       <div class="ow-sec">Insurance</div>
       ${f('pr-carrier', 'Insurance company', r.insCarrier, 'Example: State Farm')}${f('pr-policy', 'Policy number', r.insPolicy)}
-      ${f('pr-renews', 'Renews on', r.insRenews, '', 'date', 'You&rsquo;ll get a reminder 30 days before.')}${f('pr-prem', 'Yearly cost ($)', r.insPremium, '1,450')}
+      ${f('pr-renews', 'Renews on', r.insRenews, '', 'date', 'You&rsquo;ll get a reminder 30 days before.')}${f('pr-prem', 'Yearly cost ($)', String(r.insPremium ?? ''), '1,450')}
+      <div class="ow-sec">Mortgage</div>
+      ${(() => { const pm = pfrOf(od, h) || {}; const g = (id, label, val, ph, type) => f(id, label, val == null ? '' : String(val), ph, type); return `
+        <label class="checkbox-row" style="margin:0 0 0.8rem;"><input type="checkbox" id="pm-none" ${pm.noMortgage ? 'checked' : ''}><span style="font-size:1.05rem;">No mortgage (paid off)</span></label>
+        ${g('pm-lender', 'Lender / loan servicer', pm.lender, 'Example: Mr. Cooper')}${g('pm-pay', 'Monthly payment ($)', pm.payment, 'Full payment, with escrow')}
+        ${g('pm-esc', 'Escrow part of it ($)', pm.escrow, 'Taxes and insurance')}${g('pm-bal', 'Loan balance ($)', pm.balance)}${g('pm-baldate', 'Balance as of', pm.balanceDate, '', 'date')}${g('pm-rate', 'Interest rate (%)', pm.rate, '6.25')}`; })()}
       <div class="ow-sec">Taxes and HOA</div>
       <div class="field"><label for="pr-tax">Property taxes are paid</label><select id="pr-tax"><option value="">Not sure</option><option value="escrow"${r.taxPaidVia === 'escrow' ? ' selected' : ''}>By the mortgage escrow</option><option value="self"${r.taxPaidVia === 'self' ? ' selected' : ''}>By us, directly</option></select></div>
-      ${f('pr-hoa', 'HOA name (if any)', r.hoa)}${f('pr-hoadue', 'HOA dues per month ($)', r.hoaDue)}
+      ${f('pr-hoa', 'HOA name (if any)', r.hoa)}${f('pr-hoadue', 'HOA dues per month ($)', String(r.hoaDue ?? ''))}
       <div class="field"><label for="pr-notes">Notes</label><textarea id="pr-notes" rows="3">${esc(r.notes || '')}</textarea></div>
       <div class="ow-sec">Bedrooms and utilities</div>
       ${h.group ? `<p class="hint" style="margin-top:0;">Pick the bedrooms for each unit.</p>${h.units.map(u => { const us = propSlug(u); const v = (r.unitBeds || {})[us] ?? ''; return `<div class="field"><label for="pr-ub-${us}">${esc(u.street + (u.unit ? ', ' + u.unit : ''))}</label><select id="pr-ub-${us}" data-ub="${us}"><option value="">Not set</option>${[0, 1, 2, 3, 4, 5].map(b => `<option value="${b}"${String(v) === String(b) ? ' selected' : ''}>${b === 0 ? 'Studio' : b + ' bedroom' + (b === 1 ? '' : 's')}</option>`).join('')}</select></div>`; }).join('')}`
         : `<div class="field"><label>Bedrooms</label><div class="ow-beds">${[0, 1, 2, 3, 4, 5].map(b => `<button type="button" data-beds="${b}" class="${String(r.beds) === String(b) ? 'on' : ''}">${b === 0 ? 'Studio' : b}</button>`).join('')}</div><input type="hidden" id="pr-beds" value="${esc(r.beds || '')}"></div>`}
       <div class="field"><label for="pr-util">Utilities</label><select id="pr-util"><option value="">Not sure</option><option value="tenant"${r.utilities === 'tenant' ? ' selected' : ''}>Tenant pays utilities</option><option value="owner"${r.utilities === 'owner' ? ' selected' : ''}>We pay (rent includes them)</option><option value="mixed"${r.utilities === 'mixed' ? ' selected' : ''}>Some of each</option></select></div>
-      ${owMoneyBox(h, r, (od.pf || {})[slug] || (h.group ? h.units.map(u => (od.pf || {})[propSlug(u)]).find(Boolean) : null), curB)}
+      ${owMoneyBox(h, r, pfrOf(od, h), curB)}
       <p class="error-text" id="pr-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="pr-save">Save</button>
+      <div id="ow-docs-wrap">${owDocsHtml('p:' + slug, od.docs)}</div>
       <div class="ow-sec">Remove</div>
       <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
       <button class="btn ow-big ow-danger" id="pr-del">Remove this property</button>`;
@@ -5002,15 +5016,152 @@
     document.getElementById('pr-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
       const unitBeds = {}; document.querySelectorAll('[data-ub]').forEach(x => { if (x.value !== '') unitBeds[x.dataset.ub] = x.value; });
+      const pmOld = pfrOf(od, h) || {}; const pmNew = { ...pmOld, lender: v('pm-lender'), payment: v('pm-pay'), escrow: v('pm-esc'), balance: v('pm-bal'), balanceDate: v('pm-baldate'), rate: v('pm-rate'), noMortgage: document.getElementById('pm-none').checked };
+      const pmChanged = ['lender', 'payment', 'escrow', 'balance', 'balanceDate', 'rate', 'noMortgage'].some(k2 => String(pmNew[k2] ?? '') !== String(pmOld[k2] ?? ''));
+      if (pmChanged) { try { const r2 = await fetch('/api/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), slug, record: pmNew }) }); if (!r2.ok) throw 0; } catch (e) { const er = document.getElementById('pr-err'); er.textContent = 'Could not save the mortgage. Try again.'; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; return; } }
       try { await ownerPost({ action: 'rec', slug, rec: { beds: h.group ? '' : v('pr-beds'), utilities: v('pr-util'), unitBeds, recordOwner: v('pr-owner'), agent: v('pr-agent'), signer: v('pr-signer'), county: v('pr-county'), parcel: v('pr-parcel'), insCarrier: v('pr-carrier'), insPolicy: v('pr-policy'), insRenews: v('pr-renews'), insPremium: v('pr-prem'), taxPaidVia: v('pr-tax'), hoa: v('pr-hoa'), hoaDue: v('pr-hoadue'), notes: v('pr-notes') } });
         trToast('Saved.'); route(); }
       catch (e) { const er = document.getElementById('pr-err'); er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; }
     });
+    wireOwnerReader('p:' + slug, (res) => { const out = []; const F = res.f || {};
+      fillField('pr-owner', F.recordOwner, 'Owner on the deed', out); fillField('pr-county', F.county, 'County', out); fillField('pr-parcel', F.parcel, 'Parcel number', out);
+      fillField('pr-carrier', F.insCarrier, 'Insurance company', out); fillField('pr-policy', F.insPolicy, 'Policy number', out); fillField('pr-renews', F.insRenews, 'Renews on', out); fillField('pr-prem', F.insPremium, 'Yearly cost', out);
+      fillField('pm-lender', F.lender, 'Lender', out); fillField('pm-pay', F.payment, 'Monthly payment', out); fillField('pm-esc', F.escrow, 'Escrow', out); fillField('pm-bal', F.balance, 'Loan balance', out); fillField('pm-baldate', F.balanceDate, 'Balance date', out); fillField('pm-rate', F.rate, 'Interest rate', out);
+      if (res.kind === 'mortgage') { const nm = document.getElementById('pm-none'); if (nm) nm.checked = false; if (F.escrow) { const t2 = document.getElementById('pr-tax'); if (t2 && !t2.value) { t2.value = 'escrow'; t2.classList.add('ow-filled'); out.push('Taxes paid by escrow'); } } }
+      return out; }, (docs) => { od.docs = od.docs || {}; od.docs['p:' + slug] = docs; document.getElementById('ow-docs-wrap').innerHTML = owDocsHtml('p:' + slug, od.docs); wireDocDeletes('p:' + slug, () => route()); });
+    wireDocDeletes('p:' + slug, () => route());
     document.querySelectorAll('[data-beds]').forEach(b => b.addEventListener('click', () => { document.getElementById('pr-beds').value = b.dataset.beds; document.querySelectorAll('[data-beds]').forEach(x => x.classList.toggle('on', x === b)); }));
     document.getElementById('pr-del').addEventListener('click', () => ownerConfirm({ body: `This removes <strong>${esc(h.name)}</strong>${h.group ? ' and all ' + h.units.length + ' of its units' : ''} from the property lists. Its leases, receipts and eviction files stay. You can put it back later from Properties and LLCs.`, yes: 'Yes, remove it',
       onNo: () => owProp(od, book, slug), onYes: async () => { let j; for (const u of h.units) j = await ownerPost({ action: 'prop-remove', slug: propSlug(u) }); applyOwnerProps(j.props); trToast('Property removed.'); goHash('#/owner/props'); } }));
   }
+
+  // ---------- read owner papers on this device (deed, insurance, mortgage, tax bill, Secretary of State record) ----------
+  const D_MONEY = '\\$?\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{2})|[0-9]+\\.[0-9]{2})';
+  const D_DATE = '(\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.]\\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})';
+  const INSURERS = ['State Farm', 'Allstate', 'Farmers', 'American Family', 'Liberty Mutual', 'Travelers', 'USAA', 'Nationwide', 'Progressive', 'Safeco', 'Foremost', 'Obie', 'Steadily', 'Hippo', 'Lemonade', 'Kin', 'Openly', 'National General', 'Mercury', 'Auto-Owners', 'Chubb', 'The Hartford', 'Erie', 'Encompass', 'Homesite', 'Stillwater', 'American Modern', 'Philadelphia', 'Cincinnati', 'Pure', 'Shelter', 'COUNTRY Financial', 'Kemper', 'Universal', 'Assurant', 'Westfield', 'Selective', 'Amica', 'Grange', 'Pemco', 'Bristol West', 'Clearcover', 'Germania', 'Branch'];
+  const LENDERS = ['Rocket Mortgage', 'Mr. Cooper', 'Nationstar', 'Wells Fargo', 'Chase', 'JPMorgan Chase', 'PennyMac', 'Freedom Mortgage', 'Lakeview', 'loanDepot', 'Newrez', 'Shellpoint', 'U.S. Bank', 'US Bank', 'Bank of America', 'Flagstar', 'Carrington', 'Guild Mortgage', 'Ent Credit Union', 'Navy Federal', 'USAA', 'Truist', 'PNC', 'Cenlar', 'Dovenmuehle', 'RoundPoint', 'Planet Home Lending', 'Specialized Loan Servicing', 'Fifth Third', 'Midland Mortgage', 'Selene', 'Caliber', 'Citizens', 'AmeriHome', 'Sun West', 'Union Home', 'Movement Mortgage', 'CrossCountry', 'Fairway', 'NewRez', 'Lima One', 'Kiavi', 'Visio', 'Sierra Pacific', 'Arvest', 'Academy Mortgage', 'Canvas Credit Union', 'Bellco', 'Elevations', 'FirstBank', 'Alpine Bank', 'Colorado Housing and Finance', 'CHFA', 'Servbank', 'Valon'];
+  function readOwnerDoc(raw) {
+    const t = String(raw || '').replace(/\r/g, '').replace(/[|]/g, ' ').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+    const flat = t.replace(/\s+/g, ' ');
+    const low = flat.toLowerCase();
+    const count = (words) => words.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0);
+    const scores = {
+      insurance: count(['declarations', 'policy period', 'dwelling', 'coverage a', 'premium', 'insured location', 'named insured', 'deductible', 'landlord policy', 'dwelling fire']),
+      mortgage: count(['principal balance', 'escrow', 'loan number', 'mortgage statement', 'interest rate', 'payment due date', 'amount due', 'principal', 'late fee', 'servicing']),
+      tax: count(['treasurer', 'assessed value', 'actual value', 'mill levy', 'schedule number', 'schedule no', 'tax notice', 'property tax', 'first half', 'second half', 'tax year']),
+      deed: count(['grantee', 'grantor', 'warranty deed', 'quitclaim', 'special warranty', 'reception', 'clerk and recorder', 'conveys', 'documentary fee', 'legal description']),
+      llc: count(['secretary of state', 'registered agent', 'periodic report', 'articles of organization', 'limited liability company', 'formation date', 'good standing', 'principal office', 'id number', 'entity status']),
+    };
+    const kind = Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
+    if (!scores[kind]) return { kind: '', label: 'a document I could not identify', f: {} };
+    const f = {};
+    const money = (re) => { const m = re.exec(flat); return m ? m[m.length - 1].replace(/[$,\s]/g, '') : ''; };
+    const date = (re) => { const m = re.exec(flat); return m ? ocrDate(m[m.length - 1].replace(/\s+/g, ' ').replace(/,?\s+(\d{4})$/, ', $1')) : ''; };
+    const known = (list) => { const hit = list.filter(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(flat)).sort((a, b) => b.length - a.length)[0]; return hit || ''; };
+    const parcel = () => { const m = /(?:schedule|parcel|account|tax\s*id)\s*(?:no\.?|number|num|#|id)?\s*[:#]?\s*([0-9][0-9\- ]{5,20}[0-9])/i.exec(flat); return m ? m[1].replace(/\s+/g, '') : ''; };
+    const county = () => { const m = /\b(El Paso|Pueblo|Teller|Fremont|Douglas|Arapahoe|Denver|Jefferson|Larimer|Weld|Adams|Boulder|Mesa|Broomfield|Elbert|Custer|Otero)\s+County\b/i.exec(flat); return m ? m[1].toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : ''; };
+    const STOP = '(?=\\s+(?:actual|assessed|mailing|address|property|legal|schedule|parcel|mill|tax|situs|location|owner|account|\\d)|,|$)';
+    if (kind === 'insurance') {
+      f.insCarrier = known(INSURERS);
+      if (!f.insCarrier) { const m = /(?:insurance company|insurer|underwritten by|issued by)\s*[:\-]?\s*([A-Z][A-Za-z&.,' ]{3,50}?)(?:\s{2,}|\.|,|\n| policy| insurance co)/.exec(t.replace(/[ \t]+/g, ' ')); if (m) f.insCarrier = m[1].trim(); }
+      const pm = /policy\s*(?:number|no\.?|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-]{4,24})/i.exec(flat); if (pm) f.insPolicy = pm[1];
+      const per = new RegExp(D_DATE + '\\s*(?:to|through|thru|-|–)\\s*' + D_DATE, 'i').exec(flat);
+      f.insRenews = per ? ocrDate(per[2]) : date(new RegExp('(?:expiration|expires|expiring|renewal)\\s*(?:date)?\\s*[:\\-]?\\s*' + D_DATE, 'i'));
+      f.insPremium = money(new RegExp('(?:total\\s+(?:annual\\s+|policy\\s+)?premium|annual premium|policy premium|premium total|total cost)[^$\\d]{0,30}' + D_MONEY, 'i'));
+      return { kind, label: 'an insurance declarations page', f };
+    }
+    if (kind === 'mortgage') {
+      f.lender = known(LENDERS);
+      f.balance = money(new RegExp('(?:unpaid |outstanding |current |interest bearing )?principal balance[^$\\d]{0,30}' + D_MONEY, 'i'));
+      const rm = /interest rate[^\d]{0,25}(\d{1,2}\.\d{1,4})\s*%/i.exec(flat); if (rm) f.rate = rm[1];
+      f.payment = money(new RegExp('(?:regular monthly payment|monthly payment amount|current payment|total monthly payment|regular payment)[^$\\d]{0,30}' + D_MONEY, 'i'))
+        || money(new RegExp('(?:total amount due|amount due|payment amount)[^$\\d]{0,30}' + D_MONEY, 'i'));
+      f.escrow = money(new RegExp('escrow\\s*(?:\\(taxes (?:and|&) insurance\\))?\\s*(?:payment|amount)?[^$\\d]{0,20}' + D_MONEY, 'i'));
+      f.balanceDate = date(new RegExp('(?:statement date|as of)\\s*[:\\-]?\\s*' + D_DATE, 'i'));
+      return { kind, label: 'a mortgage statement', f };
+    }
+    if (kind === 'tax') {
+      f.parcel = parcel(); f.county = county();
+      const om = new RegExp("owner(?:'s)?\\s*(?:name)?\\s*[:\\-]\\s*([A-Za-z0-9][A-Za-z0-9&.' -]{2,70}?)" + STOP, 'i').exec(flat); if (om) f.recordOwner = om[1].trim();
+      return { kind, label: 'a property tax bill', f };
+    }
+    if (kind === 'deed') {
+      f.parcel = parcel(); f.county = county();
+      const gm = /([A-Z][A-Za-z0-9&.' -]{2,70}?\b(?:LLC|L\.L\.C\.|Inc\.?|Trust|Corporation))\s*,[^,]{0,70}?,?\s*(?:as\s+)?["(]?Grantee/.exec(flat)
+        || /grantee\(?s?\)?\s*[:\-,]?\s*(?:is |are |to )?([A-Z0-9][A-Za-z0-9&.,' -]{3,70}?)(?=,|\s+whose|\s+of\s|\s+a\s+colorado|\s+\(|$)/.exec(flat)
+        || /(?:convey(?:s|ed)?|grant(?:s|ed)?)[^.]{0,80}?\bto\s+([A-Z0-9][A-Za-z0-9&.,' -]{3,70}?)(?=,|\s+whose|\s+of\s|\s+a\s+colorado|\s+\()/.exec(flat);
+      if (gm) f.recordOwner = gm[1].trim().replace(/\s+/g, ' ');
+      return { kind, label: 'a deed', f };
+    }
+    // LLC record
+    const nm = /^\s*(?:(?:entity\s+)?name\s*[:\-]?\s*)?([A-Z0-9][A-Za-z0-9&.,' -]{1,60}?\s(?:LLC|L\.L\.C\.))\s*$/im.exec(t) || /([A-Z0-9][A-Za-z0-9&.' -]{1,40}?\s(?:LLC|L\.L\.C\.))/.exec(flat); if (nm) f.llcName = nm[1].trim();
+    const idm = /\b((?:19|20)\d{9})\b/.exec(flat); if (idm) f.sosId = idm[1];
+    const fd = date(new RegExp('(?:formation date|date formed|formed on|effective date|date of formation)\\s*[:\\-]?\\s*' + D_DATE, 'i')); if (fd) f.reportMonth = String(+fd.slice(5, 7));
+    const ra = /registered agent[^\n]{0,10}\n\s*(?:name)\s*[:\-]?\s*([A-Z][^\n]{2,60})/i.exec(t) || /registered agent\s*(?:name)?\s*[:\-]?\s*([A-Z][A-Za-z.,' &-]{3,60}?)(?=\s+(?:registered|street|mailing|address|principal|\d)|,|$)/.exec(flat); if (ra) f.agent = ra[1].trim();
+    return { kind, label: 'a Secretary of State record for an LLC', f };
+  }
+  window.__readOwnerDoc = readOwnerDoc;
+  async function readOwnerFile(file, onStatus) {
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) { onStatus('Opening the PDF…'); return pdfText(await file.arrayBuffer(), onStatus, 60); }
+    onStatus('Reading the photo… this can take 20–40 seconds.');
+    return ocrImage(file, pct => onStatus('Reading the photo… ' + pct + '%'));
+  }
+  // smaller photos for storage; PDFs are kept as they are
+  async function docPayload(file) {
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+      if (file.size > 4.5e6) throw new Error('That PDF is over 4.5 MB. Try a smaller copy.');
+      const b = new Uint8Array(await file.arrayBuffer()); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return { mime: 'application/pdf', data: btoa(bin) };
+    }
+    const img = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = rej; im.src = u; });
+    const sc = Math.min(1, 1800 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    return { mime: 'image/jpeg', data: cv.toDataURL('image/jpeg', 0.82).split(',')[1] };
+  }
+  const DOC_KIND = { insurance: 'Insurance', mortgage: 'Mortgage statement', tax: 'Tax bill', deed: 'Deed', llc: 'Secretary of State record' };
+  function owDocsHtml(scope, docs) {
+    const list = (docs || {})[scope] || [];
+    return `<div class="ow-sec">Documents</div><div class="ow-card" id="ow-docs">
+      ${list.length ? list.slice().reverse().map(d => `<div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.65rem 0;border-bottom:1px solid #EFE2CC;">
+        <div style="min-width:0;"><strong style="display:block;font-size:1.05rem;word-break:break-word;">${esc(d.name)}</strong><span class="hint" style="margin:0;">${esc(d.kind || 'Document')} &middot; added ${esc(fmtDate(isoOf(new Date(d.at))))}</span></div>
+        <div style="display:flex;gap:0.4rem;flex:none;"><a class="btn" style="font-size:1rem;border:1px solid #C9962E;" target="_blank" rel="noopener" href="/api/ownerdata?key=${encodeURIComponent(staffKey())}&doc=${d.id}">Open</a><button class="btn" style="font-size:1rem;color:#8F2B3D;border-color:#D9A3AC;" data-docdel="${d.id}" data-docname="${esc(d.name)}">Delete</button></div></div>`).join('') : '<p class="hint" style="margin:0.3rem 0;">No documents yet. Anything you upload above is saved here.</p>'}
+    </div>`;
+  }
+  // The "Read a document" card: reads on this device, fills the fields, saves the file to the Documents list
+  function owReaderHtml(what) {
+    return `<div class="ow-card" style="margin-bottom:1rem;border:2px solid #C9962E;">
+      <div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;color:#6E1F2F;">Fill this in from a document</div>
+      <p class="hint" style="margin:0.3rem 0 0.8rem;">Upload ${what}. It's read right here on this device, the boxes it finds are filled in and outlined in gold, and the file is saved under Documents. Check them, then tap Save.</p>
+      <label class="btn ow-gold-btn" style="display:block;text-align:center;font-size:1.15rem;padding:0.95rem;cursor:pointer;">&#128196; Upload a PDF or photo<input type="file" id="ow-docfile" accept="application/pdf,image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+      <div id="ow-docstat" style="display:none;margin-top:0.8rem;font-size:1.05rem;"></div></div>`;
+  }
+  function wireOwnerReader(scope, apply, onDocs) {
+    const inp = document.getElementById('ow-docfile'); if (!inp) return;
+    inp.addEventListener('change', async () => {
+      const file = inp.files && inp.files[0]; if (!file) return; inp.value = '';
+      const st = document.getElementById('ow-docstat'); const say = (h, bad) => { st.style.display = ''; st.innerHTML = h; st.style.color = bad ? '#8F2B3D' : ''; };
+      let res = { kind: '', f: {} }, text = '';
+      try { text = await readOwnerFile(file, m => say('&#8987; ' + esc(m))); res = readOwnerDoc(text); }
+      catch (e) { say('Could not read that file on this device. It will still be saved under Documents.', true); }
+      const filled = apply(res);
+      say(res.kind ? `<strong>This looks like ${esc(res.label)}.</strong><br>${filled.length ? 'Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes, then tap <strong>Save</strong>.' : 'I couldn&rsquo;t find the details in it. Type them in, then tap Save.'}<br><span class="hint">Saving the file&hellip;</span>`
+        : 'I couldn&rsquo;t tell what kind of document this is, so nothing was filled in. <span class="hint">Saving the file&hellip;</span>', !res.kind);
+      try { const pl = await docPayload(file); const j = await ownerPost({ action: 'doc-add', scope, name: file.name || 'document', kind: DOC_KIND[res.kind] || '', mime: pl.mime, data: pl.data });
+        st.querySelectorAll('.hint').forEach(h => { if (/Saving the file/.test(h.textContent)) h.textContent = 'Saved under Documents.'; }); onDocs(j.docs); }
+      catch (e) { st.querySelectorAll('.hint').forEach(h => { if (/Saving the file/.test(h.textContent)) h.textContent = 'The file could not be saved: ' + (e.message || 'try again') + '.'; }); }
+      const first = document.querySelector('.ow-filled'); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+  function fillField(id, val, label, out) {
+    const el = document.getElementById(id); if (!el || val === '' || val == null) return;
+    el.value = val; el.classList.add('ow-filled'); out.push(label);
+  }
+  function wireDocDeletes(scope, back) {
+    document.querySelectorAll('[data-docdel]').forEach(b => b.addEventListener('click', () => ownerConfirm({ body: `This deletes the document <strong>${esc(b.dataset.docname)}</strong>. It can't be undone.`, yes: 'Yes, delete it', onNo: back,
+      onYes: async () => { await ownerPost({ action: 'doc-delete', scope, id: b.dataset.docdel }); trToast('Document deleted.'); back(); } })));
+  }
   // Rent from the lease, the mortgage payment, and HUD's Section 8 figure, side by side
+  const pfrOf = (od, h) => (od.pf || {})[h.slug] || (h.group ? h.units.map(u => (od.pf || {})[propSlug(u)]).find(Boolean) : null) || null;
   function owMoneyBox(h, r, pfr, cur) {
     const leases = h.units.map(u => cur.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || '')) || (!u.unit && h.units.length === 1 && pfNorm(i.property) === pfNorm(u.street)))).filter(Boolean);
     const rent = leases.reduce((t, l) => t + (parseFloat(l.rent) || 0), 0);
@@ -5031,9 +5182,11 @@
     return `<div class="ow-sec">Rent, mortgage and Section 8</div><div class="ow-card" style="padding:0.4rem 1rem 0.9rem;">${out}</div>`;
   }
   function owLlc(od, name) {
+    const llcScope = 'l:' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
     const l = (od.llcs || {})[name] || {}; const props = propHolders().filter(h => (((od.recs || {})[h.slug] || {}).recordOwner || h.p.entity) === name).map(h => h.p);
     const body = `
       <p style="font-size:1.1rem;margin-top:0;">Owns: ${props.map(p => esc(p.street + (p.unit ? ', ' + p.unit : ''))).join('; ') || 'no properties yet'}.</p>
+      ${owReaderHtml('its Secretary of State record (the business search page saved as a PDF, a screenshot, or a periodic report)')}
       <div class="field"><label for="ll-month">Month it was formed (its annual report is due by the end of this month)</label><select id="ll-month"><option value="">Not sure</option>${OW_MONTHS.map((m, i) => `<option value="${i + 1}"${l.reportMonth === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>
         <p class="hint" style="margin:0.3rem 0 0;">Find it by searching the LLC's name on the Colorado Secretary of State business search. Its "Formation date" month is the report month.</p></div>
       <div class="field"><label for="ll-id">Secretary of State ID number</label><input id="ll-id" value="${esc(l.sosId || '')}"></div>
@@ -5042,8 +5195,15 @@
       <div class="field"><label for="ll-bank">Bank account (bank name only)</label><input id="ll-bank" value="${esc(l.bank || '')}" placeholder="Example: Ent Credit Union"></div>
       <div class="field"><label for="ll-notes">Notes</label><textarea id="ll-notes" rows="3">${esc(l.notes || '')}</textarea></div>
       <p class="hint">An LLC that misses its annual report goes "delinquent." A delinquent LLC can have trouble in court until it's fixed.</p>
-      <button class="btn ow-big ow-gold-btn" id="ll-save">Save</button>`;
+      <button class="btn ow-big ow-gold-btn" id="ll-save">Save</button>
+      <div id="ow-docs-wrap">${owDocsHtml(llcScope, od.docs)}</div>`;
     app.innerHTML = owShell(esc(name), body, '#/owner/props'); window.scrollTo(0, 0);
+    wireOwnerReader(llcScope, (res) => { const out = []; const F = res.f || {};
+      if (F.llcName && pfNorm(F.llcName) !== pfNorm(name)) out.push('(note: the document names ' + F.llcName + ')');
+      fillField('ll-id', F.sosId, 'Secretary of State ID', out); fillField('ll-month', F.reportMonth, 'Month formed', out); fillField('ll-agent', F.agent, 'Registered agent', out);
+      return out.filter(x => !x.startsWith('(')).concat(out.filter(x => x.startsWith('('))); },
+      (docs) => { od.docs = od.docs || {}; od.docs[llcScope] = docs; document.getElementById('ow-docs-wrap').innerHTML = owDocsHtml(llcScope, od.docs); wireDocDeletes(llcScope, () => route()); });
+    wireDocDeletes(llcScope, () => route());
     document.getElementById('ll-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
       try { await ownerPost({ action: 'llc', name, llc: { reportMonth: v('ll-month'), sosId: v('ll-id'), agent: v('ll-agent'), members: v('ll-members'), bank: v('ll-bank'), notes: v('ll-notes') } }); trToast('Saved.'); }
@@ -5445,11 +5605,77 @@
       </div>
       <p class="hint" style="margin:0.75rem 0 0;">Totals only count what's filled in. Properties with no loan entered pull the net figure up.</p></div>
 
-      ${rows.map(row).join('')}
+      ${pfSelBar(rows)}
+      ${rows.map(r => { const off = pfOff().has(r.slug); const card = row(r);
+        return pfCache.sel ? card.replace('<div class="card" style="', `<div class="card pf-card${off ? ' pf-off' : ''}" data-slug="${r.slug}" style="`).replace('<div style="display:flex;gap:0.75rem;align-items:flex-start;">', `<button type="button" class="pf-tog${off ? '' : ' on'}" data-pftog="${r.slug}">${off ? '&#10005; Leave out' : '&#10003; Include'}</button><div style="display:flex;gap:0.75rem;align-items:flex-start;">`) : card; }).join('')}
     </div>`;
 
     app.querySelectorAll('[data-pf-edit]').forEach(b => b.addEventListener('click', () => pfEdit(b.getAttribute('data-pf-edit'))));
-    window.scrollTo(0, 0);
+    pfWireSel(rows);
+    if (!pfCache.keepScroll) window.scrollTo(0, 0); pfCache.keepScroll = false;
+  }
+  // ---- choose which properties to print or send, then print or save a PDF
+  const pfOff = () => { try { return new Set(JSON.parse(localStorage.getItem('ld_pf_off') || '[]')); } catch (e) { return new Set(); } };
+  const pfSetOff = (set) => { try { localStorage.setItem('ld_pf_off', JSON.stringify(Array.from(set))); } catch (e) {} };
+  const pfInc = () => { try { return { tenants: true, loan: true, value: true, s8: true, ...JSON.parse(localStorage.getItem('ld_pf_inc') || '{}') }; } catch (e) { return { tenants: true, loan: true, value: true, s8: true }; } };
+  function pfSelBar(rows) {
+    const off = pfOff(); const n = rows.filter(r => !off.has(r.slug)).length; const inc = pfInc();
+    if (!pfCache.sel) return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:0.8rem;flex-wrap:wrap;"><div><strong style="font-size:1.05rem;">Print or send</strong><div class="hint" style="margin:0;">Pick which properties to include, then print or save a PDF.</div></div><button class="btn btn-primary" id="pf-sel-on" style="font-size:1.05rem;padding:0.75rem 1.1rem;">&#128424; Choose and print</button></div>`;
+    const ck = (k, label) => `<label class="checkbox-row" style="margin:0.2rem 0;"><input type="checkbox" data-pfinc="${k}" ${inc[k] ? 'checked' : ''}><span style="font-size:1rem;">${label}</span></label>`;
+    return `<div class="card pf-selbar" style="border:2px solid var(--brass);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+        <strong style="font-size:1.1rem;"><span id="pf-count">${n}</span> of ${rows.length} included</strong>
+        <div style="display:flex;gap:0.4rem;flex-wrap:wrap;"><button class="btn btn-ghost" id="pf-all">All</button><button class="btn btn-ghost" id="pf-none">None</button><button class="btn btn-ghost" id="pf-sel-off">Done</button></div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:0.5rem;">${ck('tenants', 'Tenants and rent')}${ck('loan', 'Mortgage and loan')}${ck('value', 'Value and equity')}${ck('s8', 'Section 8 figure')}</div>
+      <div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;"><button class="btn btn-primary" id="pf-print" style="font-size:1.05rem;padding:0.75rem 1.1rem;">&#128424; Print</button><button class="btn btn-ghost" id="pf-pdf" style="font-size:1.05rem;padding:0.75rem 1.1rem;">&#8681; Download PDF</button></div>
+      <p class="hint" style="margin:0.4rem 0 0;">Tap <strong>Include</strong> on a property to leave it out. Your picks are remembered on this device.</p></div>`;
+  }
+  function pfReport(rows, forPdf) {
+    const off = pfOff(); const inc = pfInc(); const pick = rows.filter(r => !off.has(r.slug)); const m = (n) => pfMoney0(n);
+    const od = pfCache.od || {}; let tRent = 0, tPay = 0, tBal = 0, tVal = 0;
+    const items = pick.map(r => {
+      const rent = r.units.reduce((t, x) => t + (parseFloat(x.lease && x.lease.rent) || 0), 0); const l = pfLoan(r.rec);
+      const pay = parseFloat(r.rec && r.rec.payment) || 0; const val = parseFloat(r.rec && r.rec.value) || 0;
+      tRent += rent; tPay += pay; tBal += l ? l.balance : 0; tVal += val;
+      const hh = propHolders().find(x => x.slug === r.slug); const s8 = hh ? sec8Of(hh, (od.recs || {})[r.slug]) : { n: 0 };
+      const lines = [];
+      if (inc.tenants) lines.push(r.group ? r.units.filter(x => x.lease).length + ' of ' + r.units.length + ' units rented' + (rent ? ', rent ' + m(rent) + '/mo' : '') : (r.lease ? 'Tenant: ' + r.lease.tenant + (rent ? ', rent ' + m(rent) + '/mo' : '') + (r.lease.endDate ? ', lease ends ' + fmtDate(r.lease.endDate) : ', month to month') : 'Vacant'));
+      if (inc.loan) lines.push(r.rec && r.rec.noMortgage ? 'No mortgage (paid off)' : (pay || l) ? 'Mortgage: ' + (pay ? m(pay) + '/mo' : '') + (l ? (pay ? ', ' : '') + 'about ' + m(l.balance) + ' owed' : '') + (r.rec && r.rec.lender ? ' (' + r.rec.lender + ')' : '') : 'Mortgage: not entered');
+      if (inc.value && val) lines.push('Value: ' + m(val) + ', equity about ' + m(val - (l ? l.balance : 0)));
+      if (inc.s8 && s8.n) lines.push('Section 8 (HUD ' + SAFMR_YEAR + '): ' + m(s8.total) + '/mo' + (r.group && s8.n < r.units.length ? ' for ' + s8.n + ' units' : ''));
+      return { r, lines };
+    });
+    const totals = [inc.tenants ? 'Rent ' + m(tRent) + '/mo' : '', inc.loan ? 'Payments ' + m(tPay) + '/mo, about ' + m(tBal) + ' owed' : '', inc.value && tVal ? 'Value ' + m(tVal) : ''].filter(Boolean).join(' · ');
+    const title = 'Property summary';
+    if (forPdf) return `<h2>${title}</h2><p>${esc(fmtDate(todayISO()))} · ${pick.length} propert${pick.length === 1 ? 'y' : 'ies'}${totals ? ' · ' + esc(totals) : ''}</p>` + items.map(it => `<h3>${esc(it.r.p.street)}${it.r.p.unit ? ', ' + esc(it.r.p.unit) : ''}</h3><p>${esc(it.r.group ? it.r.detail : it.r.p.cityZip)} · ${esc(it.r.p.entity || '')}</p>${it.lines.map(x => `<p>${esc(x)}</p>`).join('')}`).join('');
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>
+      body{font-family:Georgia,'Times New Roman',serif;color:#1F2430;margin:0.6in;font-size:12pt;} h1{font-size:22pt;margin:0 0 4pt;color:#6E1F2F;} .sub{color:#555;margin:0 0 14pt;font-size:11pt;}
+      .p{border-top:1px solid #C9962E;padding:8pt 0;page-break-inside:avoid;} .p h2{font-size:13pt;margin:0 0 2pt;} .p .w{color:#555;font-size:10pt;margin:0 0 4pt;} .p div{margin:2pt 0;font-size:11pt;}
+      .tot{margin-top:10pt;border-top:2px solid #6E1F2F;padding-top:6pt;font-weight:bold;} @media print{body{margin:0.4in;}}</style></head><body>
+      <h1>${title}</h1><p class="sub">${esc(fmtDate(todayISO()))} · ${pick.length} propert${pick.length === 1 ? 'y' : 'ies'}</p>
+      ${items.map(it => `<div class="p"><h2>${esc(it.r.p.street)}${it.r.p.unit ? ', ' + esc(it.r.p.unit) : ''}</h2><p class="w">${esc(it.r.group ? it.r.detail : it.r.p.cityZip)} · ${esc(it.r.p.entity || '')}</p>${it.lines.map(x => `<div>${esc(x)}</div>`).join('')}</div>`).join('')}
+      ${totals ? `<div class="tot">Totals: ${esc(totals)}</div>` : ''}
+      <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>`;
+  }
+  function pfWireSel(rows) {
+    const on = document.getElementById('pf-sel-on'); if (on) on.addEventListener('click', () => { pfCache.sel = true; pfDraw(); });
+    if (!pfCache.sel) return;
+    const redraw = () => { pfCache.keepScroll = true; const y = window.scrollY; pfDraw(); window.scrollTo(0, y); };
+    document.getElementById('pf-sel-off').addEventListener('click', () => { pfCache.sel = false; pfDraw(); });
+    document.getElementById('pf-all').addEventListener('click', () => { pfSetOff(new Set()); redraw(); });
+    document.getElementById('pf-none').addEventListener('click', () => { pfSetOff(new Set(rows.map(r => r.slug))); redraw(); });
+    document.querySelectorAll('[data-pftog]').forEach(b => b.addEventListener('click', () => { const o = pfOff(); const sl = b.dataset.pftog; if (o.has(sl)) o.delete(sl); else o.add(sl); pfSetOff(o); redraw(); }));
+    document.querySelectorAll('[data-pfinc]').forEach(c => c.addEventListener('change', () => { const inc = pfInc(); inc[c.dataset.pfinc] = c.checked; try { localStorage.setItem('ld_pf_inc', JSON.stringify(inc)); } catch (e) {} }));
+    document.getElementById('pf-print').addEventListener('click', () => {
+      if (!rows.some(r => !pfOff().has(r.slug))) { alert('Pick at least one property.'); return; }
+      const w = window.open('', '_blank'); if (!w) { alert('Allow pop-ups to print, or use Download PDF.'); return; }
+      w.document.open(); w.document.write(pfReport(rows, false)); w.document.close();
+    });
+    document.getElementById('pf-pdf').addEventListener('click', function () {
+      if (!rows.some(r => !pfOff().has(r.slug))) { alert('Pick at least one property.'); return; }
+      downloadDocPdf(pfReport(rows, true), 'Property summary ' + todayISO() + '.pdf', 'Property summary · ' + fmtDate(todayISO()), 'Property summary', this);
+    });
   }
 
   function pfEdit(slug) {
