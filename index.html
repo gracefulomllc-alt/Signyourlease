@@ -4687,6 +4687,13 @@
     .ow-keys button.sm{font-size:1rem;background:rgba(255,248,236,0.12);color:#F1D58E;border-color:#C9962E;box-shadow:none;}
     .ow-gate .error-text{color:#FFD2CC;}
     .ow-link{color:#F1D58E;font-size:1rem;}
+    .ow-leasebig{display:block;text-decoration:none;margin:1.2rem 0 0.4rem;padding:1.1rem 1.2rem;border-radius:18px;background:linear-gradient(180deg,#FFFDF8,#FBF1DC);border:2px solid #C9962E;color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,0.25);}
+    .ow-lb-t{display:block;font-family:'Playfair Display',serif;font-size:1.9rem;font-weight:700;color:#6E1F2F;}
+    .ow-lb-s{display:block;font-size:1.02rem;color:var(--ink-soft);margin-top:0.15rem;}
+    .ow-lb-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:0.4rem;margin-top:0.8rem;}
+    .ow-lb-row span{display:block;text-align:center;background:#fff;border:1px solid #E6CFA5;border-radius:12px;padding:0.5rem 0.2rem;font-size:0.9rem;color:var(--ink-soft);}
+    .ow-lb-row b{display:block;font-size:1.5rem;color:#6E1F2F;font-variant-numeric:tabular-nums;}
+    .ow-lb-go{display:block;text-align:center;margin-top:0.8rem;padding:0.85rem;border-radius:12px;font-size:1.15rem;font-weight:700;color:#3E0F1A;background:linear-gradient(180deg,#F1D58E,#C9962E);}
     .ow-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.6rem;}
     @media(min-width:560px){.ow-quick{grid-template-columns:repeat(3,minmax(0,1fr));}}
     .ow-quick button{display:flex;align-items:center;gap:0.55rem;font-size:1.1rem;font-weight:700;color:#6E1F2F;background:#FFFAF2;border:1.5px solid #E1C37E;border-radius:14px;padding:0.85rem 0.9rem;cursor:pointer;text-align:left;}
@@ -4830,6 +4837,11 @@
             <a href="#/portfolio" onclick="goHash('#/portfolio');return false;"><b>${props}</b><span>Properties</span></a>
           </div>
         </div>
+        <a class="ow-leasebig" href="#/renewals" onclick="goHash('#/renewals');return false;">
+          <span class="ow-lb-t">&#128196; Leases</span>
+          <span class="ow-lb-s">Every tenant's lease: who's renting, rent, when it ends, and the signed PDF</span>
+          <span class="ow-lb-row"><span><b>${leases.length}</b>current</span><span><b>${expiring.length}</b>ending soon</span><span><b>${pastDue.length}</b>month to month</span>${noPdf ? `<span><b>${noPdf}</b>need PDF</span>` : ''}</span>
+          <span class="ow-lb-go">Open the leases page &rarr;</span></a>
         <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
         <div class="ow-sec">Add something</div>
