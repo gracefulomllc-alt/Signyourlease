@@ -593,6 +593,7 @@
     if (hash === '#/new') { if (!landlordAuthed()) { renderGate('#/new'); return; } renderNewLeaseChooser(); return; }
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
+    if (hash === '#/owner') { renderOwner(); return; }
     if (hash === '#/renewals' || hash.startsWith('#/renewals/')) { if (!landlordAuthed()) { renderGate(hash); return; } if (hash === '#/renewals') renderRenewals(); else openRenewal(decodeURIComponent(hash.slice(11))); return; }
     if (hash.startsWith('#/ad/')) { renderAddendumSign(hash.slice(5)); return; }
     if (hash.startsWith('#/addendum/')) { if (!landlordAuthed()) { renderGate(hash); return; } renderAddendumStatus(hash.slice(11)); return; }
@@ -648,6 +649,11 @@
             ${link('https://tldrleaseagreement.netlify.app/properties.html', 'See available properties', 'Map of our rentals in Pueblo, Colorado Springs, and Fountain.')}
             ${link('https://my.innago.com/a/M2P3Rl0S1bT', 'Apply for a unit', 'Opens the rental application.')}
           </div>
+        </div>
+
+        <div class="card">
+          <div class="section-label">Owner</div>
+          ${tile('#/owner', 'Owner dashboard', 'Everything that needs you today: evictions, money owed, leases, properties. Needs the owner code.', true)}
         </div>
 
         ${landlordAuthed() ? `<div class="card">
@@ -4481,6 +4487,145 @@
   window.lockDevice = lockDevice;
 
   // ---------- LANDING GATE ----------
+
+  // ===================== OWNER DASHBOARD =====================
+  // Its own code (starts as 4214; owner can change it). Checked by the server every time the dashboard opens.
+  const ownerCode = () => { try { return localStorage.getItem('ld_owner') || ''; } catch (e) { return window.__ownerCode || ''; } };
+  const setOwnerCode = (c) => { try { if (c) localStorage.setItem('ld_owner', c); else localStorage.removeItem('ld_owner'); } catch (e) {} window.__ownerCode = c; };
+  async function ownerApi(body) {
+    const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {} return { ok: r.ok && j.ok, ...j, status: r.status };
+  }
+  function renderOwnerGate(msg) {
+    app.innerHTML = header() + `
+      <div class="wz" style="max-width:420px;">
+        <h1 class="wz-q" style="text-align:center;">Owner dashboard</h1>
+        <p class="wz-help" style="text-align:center;">Enter the owner code. It can be numbers or letters.</p>
+        <div class="field"><input id="ow-code" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Owner code" style="font-size:1.6rem;padding:0.9rem;text-align:center;letter-spacing:0.2em;"></div>
+        <p class="error-text" id="ow-err" style="${msg ? '' : 'display:none;'}text-align:center;">${esc(msg || '')}</p>
+        <button class="btn btn-primary wz-next" id="ow-go" style="font-size:1.2rem;padding:1rem;">Open dashboard</button>
+        <p style="text-align:center;margin-top:1rem;"><a href="#/" onclick="goHash('#/');return false;">&larr; Back to home</a></p>
+      </div>`;
+    const inp = document.getElementById('ow-code'); inp.focus();
+    const go = async () => {
+      const code = inp.value.trim(); if (!code) return;
+      const btn = document.getElementById('ow-go'); btn.disabled = true; btn.textContent = 'Checking…';
+      let r; try { r = await ownerApi({ action: 'check', code }); } catch (e) { r = { ok: false, error: 'offline' }; }
+      if (r.ok) { setOwnerCode(code); if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey); renderOwner(true); return; }
+      const er = document.getElementById('ow-err'); er.style.display = ''; er.textContent = r.error === 'offline' ? 'Could not reach Lease Desk. Check your connection.' : 'That code didn\'t work. Try again.';
+      btn.disabled = false; btn.textContent = 'Open dashboard'; inp.select();
+    };
+    document.getElementById('ow-go').addEventListener('click', go);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  }
+  async function renderOwner(justChecked) {
+    if (!ownerCode()) { renderOwnerGate(); return; }
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading your dashboard&hellip;</p>`;
+    if (!justChecked) {
+      let r; try { r = await ownerApi({ action: 'check', code: ownerCode() }); } catch (e) { r = { ok: false, status: 0 }; }
+      if (!r.ok) { if (r.status === 401) { setOwnerCode(''); renderOwnerGate(); } else app.innerHTML = header() + badBox('Could not reach Lease Desk. Check your connection and try again.'); return; }
+      if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey);
+    }
+    const k = encodeURIComponent(staffKey());
+    const get = (u) => fetch(u).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }));
+    const [cases, ren, ads, inq, arch] = await Promise.all([fetchCases().catch(() => []), get('/api/renewals?key=' + k), get('/api/addenda?key=' + k), get('/api/inquiries?key=' + k), get('/api/archive?key=' + k)]);
+    if (location.hash !== '#/owner') return;
+    const cur = cases.filter(caseOngoing), past = cases.filter(c => !caseOngoing(c) && ((c.history || []).length || (c.track && c.track.closed)));
+    const owedOf = (c) => (c.notices || []).filter(n => (!n.outcome || n.outcome.status === 'open') && n.grounds && n.grounds.rent && n.grounds.rent.on)
+      .reduce((t, n) => t + (n.grounds.rent.rows || []).reduce((a, r) => a + (num(r.amount) || 0), 0), 0);
+    const owed = cur.reduce((t, c) => t + owedOf(c), 0);
+    const leases = (ren.items || []).filter(i => i.current); const handled = (i) => i.state && i.state.status === 'done';
+    const expiring = leases.filter(i => i.endDate && i.daysLeft >= 0 && i.daysLeft <= 90 && !handled(i)).sort((a, b) => a.daysLeft - b.daysLeft);
+    const pastDue = leases.filter(i => i.endDate && i.daysLeft < 0 && !handled(i));
+    const waiting = (ads.items || []).filter(a => a.status === 'sent');
+    const newInq = (inq.items || []).filter(i => !i.done);
+    // ---- to-dos, most urgent first
+    const todo = [];
+    const rank = { late: 0, today: 1, tomorrow: 2 };
+    cur.map(stepAlert).filter(Boolean).sort((a, b) => rank[a.when] - rank[b.when]).forEach(a => todo.push({ lvl: a.when === 'tomorrow' ? 'soon' : 'now', tag: a.when === 'late' ? 'Overdue' : a.when === 'today' ? 'Today' : 'Tomorrow', title: a.who + ': ' + a.cur.title, sub: a.msg, href: '#/evict/steps/' + a.c.id }));
+    cur.filter(c => !c.track || c.track.closed).forEach(c => { const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open'); const n = open[open.length - 1]; if (!n) return; const st = serviceStatus(c, n);
+      if (!st.complete) todo.push({ lvl: 'now', tag: 'To do', title: c.tenantName.split(' ')[0] + (c.tenantName2 ? ' and ' + c.tenantName2.split(' ')[0] : '') + ': deliver the notice', sub: 'Then log the delivery so the deadline is counted.', href: '#/evict/case/' + c.id, onclick: `openCase('${esc(c.id)}')` });
+      else { const dl = legalDeadline(st.date, n.days || 10); if (dl < todayISO()) todo.push({ lvl: 'now', tag: 'Ready', title: c.tenantName.split(' ')[0] + ': deadline passed ' + fmtDate(dl), sub: 'If they didn\'t pay or comply, start the eviction steps to file.', onclick: `openCase('${esc(c.id)}')` }); } });
+    pastDue.forEach(i => todo.push({ lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', href: '#/renewals/' + encodeURIComponent(i.key) }));
+    expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', href: '#/renewals/' + encodeURIComponent(i.key) }));
+    waiting.forEach(a => todo.push({ lvl: 'soon', tag: 'Signatures', title: (a.title || 'Lease change') + ' is waiting on signatures', sub: 'Open it to see who still needs to sign. You sign last.', href: '#/addendum/' + a.id }));
+    if (newInq.length) todo.push({ lvl: 'soon', tag: 'New', title: newInq.length + ' inquir' + (newInq.length === 1 ? 'y' : 'ies') + ' to answer', sub: 'People asking about renting or buying.', href: '#/inquiries' });
+    const todoHtml = todo.length ? todo.map(t => `<a class="ow-todo ${t.lvl}" href="${t.href || '#/owner'}" onclick="${t.onclick ? t.onclick + ';' : `goHash('${t.href}');`}return false;">
+        <span class="ow-tag">${esc(t.tag)}</span><strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
+      : `<div class="ow-clear">&#10003; Nothing needs you today. You're all caught up.</div>`;
+    const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
+    app.innerHTML = header() + `
+      <style>
+        .ow-wrap{max-width:720px;margin:0 auto;}
+        .ow-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin:0.4rem 0 1rem;}
+        .ow-head h1{margin:0;font-size:2rem;} .ow-date{color:var(--ink-soft);font-size:1rem;}
+        .ow-home{display:block;width:100%;font-size:1.1rem;padding:0.85rem;margin-bottom:0.6rem;}
+        .ow-sec{font-family:inherit;font-size:0.95rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-soft);margin:1.6rem 0 0.6rem;}
+        .ow-todo{display:block;text-decoration:none;color:var(--ink);background:#fff;border:1px solid #EADBCB;border-left:6px solid var(--brass);border-radius:12px;padding:0.8rem 1rem;margin-bottom:0.6rem;}
+        .ow-todo{padding:1rem 1.1rem !important;} .ow-todo.now{border-left-color:#A8372D;} .ow-todo strong{display:block;font-size:1.2rem;line-height:1.3;}
+        .ow-tag{display:inline-block;font-size:0.85rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#fff;background:var(--brass);border-radius:99px;padding:0.1rem 0.55rem;margin-bottom:0.3rem;}
+        .ow-todo.now .ow-tag{background:#A8372D;} .ow-sub{display:block;font-size:1rem;color:var(--ink-soft);margin-top:0.15rem;}
+        .ow-clear{background:#E7F4EC;border:1px solid #BFDCC9;color:#1E5A38;border-radius:12px;padding:1.1rem;font-weight:600;font-size:1.15rem;text-align:center;}
+        .ow-grid{display:grid;grid-template-columns:1fr;gap:0.7rem;}
+        @media(min-width:640px){.ow-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+        .ow-tile{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;column-gap:1rem;align-items:center;text-decoration:none;color:var(--ink);background:#fff;border:2px solid #EADBCB;border-radius:14px;padding:1rem 1.1rem;min-height:84px;}
+        .ow-tile::after{content:'›';grid-row:1 / span 2;grid-column:3;font-size:2rem;color:var(--brass);}
+        .ow-tile:active{transform:scale(0.98);} .ow-tile.warn{border-color:#E9B8B2;background:#FFF7F5;}
+        .ow-n{grid-row:1 / span 2;grid-column:1;min-width:3.2rem;text-align:center;font-size:2rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;} .ow-tile.warn .ow-n{color:#A8372D;}
+        .ow-n.money{font-size:1.35rem;}
+        .ow-l{grid-column:2;font-weight:700;font-size:1.2rem;} .ow-s{grid-column:2;font-size:1rem;color:var(--ink-soft);margin-top:0.1rem;}
+      </style>
+      <div class="ow-wrap">
+        <button class="btn btn-ghost ow-home" onclick="goHash('#/')">&larr; Back to Home</button>
+        <div class="ow-head"><h1>Owner dashboard</h1><span class="ow-date">${esc(fmtDate(todayISO()))}</span></div>
+        <div class="ow-sec" style="margin-top:0;">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
+        ${todoHtml}
+        <div class="ow-sec">Money and evictions</div>
+        <div class="ow-grid">
+          ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Tap to see where each one is' : 'Nobody right now', cur.length > 0)}
+          ${tileO('#/evict', '$' + Math.round(owed).toLocaleString('en-US'), 'Owed in evictions', 'Rent on open notices', owed > 0)}
+          ${tileO('#/evict/files', past.length, 'Past evictions', 'Ended, with dates and reasons', false, "window.__evTab='past';goHash('#/evict/files')")}
+        </div>
+        <div class="ow-sec">Leases</div>
+        <div class="ow-grid">
+          ${tileO('#/renewals', expiring.length, 'Expiring soon', 'Ending in the next 90 days', expiring.some(i => i.daysLeft <= 30))}
+          ${tileO('#/renewals', pastDue.length, 'Month to month', 'Lease ended, not re-signed', pastDue.length > 0)}
+          ${tileO('#/archive', (arch.items || []).length, 'Completed leases', 'Signed in Lease Desk')}
+          ${tileO('#/renewals', leases.length, 'All current leases', 'Including uploaded ones')}
+          ${tileO('#/archive', waiting.length, 'Changes to sign', 'Add or remove a person, rent, pets', waiting.length > 0)}
+          ${tileO('#/renewals', '&#8679;', 'Upload old leases', 'Add a PDF lease to the file')}
+        </div>
+        <div class="ow-sec">Properties</div>
+        <div class="ow-grid">
+          ${tileO('#/portfolio', '&#8962;', 'Portfolio', 'Every property, its mortgage, and what is owed')}
+          ${tileO('#/listings', '&#9873;', 'Listings', 'What shows as available on the website')}
+          ${tileO('#/inquiries', newInq.length, 'Inquiries', newInq.length ? 'Waiting for an answer' : 'All answered', newInq.length > 0)}
+        </div>
+        <div class="ow-sec">Owner code</div>
+        <div class="card" style="margin:0;">
+          <p class="hint" style="margin-top:0;">Change the code for this dashboard. Use 4 to 20 numbers or letters. Capital letters don't matter. Staff codes still work for staff pages.</p>
+          <div class="field"><label for="ow-new">New owner code</label><input id="ow-new" type="password" autocapitalize="off" spellcheck="false" maxlength="20"></div>
+          <div class="field"><label for="ow-new2">Type it again</label><input id="ow-new2" type="password" autocapitalize="off" spellcheck="false" maxlength="20"></div>
+          <p class="error-text" id="ow-cerr" style="display:none;"></p>
+          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-primary" id="ow-change">Change code</button><button class="btn btn-ghost" id="ow-lock">Lock dashboard on this device</button></div>
+        </div>
+      </div>`;
+    window.scrollTo(0, 0);
+    document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); goHash('#/'); });
+    document.getElementById('ow-change').addEventListener('click', async function () {
+      const a = document.getElementById('ow-new').value.trim(), b2 = document.getElementById('ow-new2').value.trim(), er = document.getElementById('ow-cerr');
+      const fail = (m) => { er.textContent = m; er.style.display = ''; };
+      if (!/^[A-Za-z0-9]{4,20}$/.test(a)) return fail('Use 4 to 20 numbers or letters, with no spaces or symbols.');
+      if (a.toLowerCase() !== b2.toLowerCase()) return fail('The two codes don\'t match.');
+      if (LANDLORD_CODES.includes(a)) return fail('That\'s a staff code. Pick something different.');
+      this.disabled = true; this.textContent = 'Saving…';
+      let r; try { r = await ownerApi({ action: 'change', code: ownerCode(), newCode: a }); } catch (e) { r = { ok: false, error: 'Could not reach Lease Desk.' }; }
+      if (r.ok) { setOwnerCode(a); er.style.display = 'none'; trToast('Owner code changed. Use the new code next time.'); document.getElementById('ow-new').value = ''; document.getElementById('ow-new2').value = ''; }
+      else fail(r.error === 'wrong code' ? 'Your current code is no longer valid. Lock and sign in again.' : (r.error || 'Could not change the code.'));
+      this.disabled = false; this.textContent = 'Change code';
+    });
+  }
+
   const LANDLORD_CODES = ['1208', '6040'];
   function landlordAuthed() {
     try { return LANDLORD_CODES.includes(localStorage.getItem('ld_landlord')); } catch (e) { return window.__ldAuth === true; }
