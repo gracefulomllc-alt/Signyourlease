@@ -4492,28 +4492,91 @@
   // Its own code (starts as 4214; owner can change it). Checked by the server every time the dashboard opens.
   const ownerCode = () => { try { return localStorage.getItem('ld_owner') || ''; } catch (e) { return window.__ownerCode || ''; } };
   const setOwnerCode = (c) => { try { if (c) localStorage.setItem('ld_owner', c); else localStorage.removeItem('ld_owner'); } catch (e) {} window.__ownerCode = c; };
+
+  const OW_CSS = `<style id="ow-css">
+    .ow-wrap{max-width:720px;margin:0 auto;}
+    .ow-hero{position:relative;overflow:hidden;border-radius:18px;padding:1.4rem 1.3rem 1.2rem;color:#FBF3E4;
+      background:radial-gradient(120% 140% at 100% 0%,#9E3246 0%,#6E1F2F 45%,#3E0F1A 100%);
+      border:1px solid #C9962E;box-shadow:0 10px 30px rgba(62,15,26,0.28), inset 0 0 0 4px rgba(201,150,46,0.18);}
+    .ow-hero::before{content:'';position:absolute;inset:8px;border:1px solid rgba(232,196,120,0.35);border-radius:12px;pointer-events:none;}
+    .ow-crest{display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#E8C478;}
+    .ow-crest svg{flex:none;}
+    .ow-hello{font-family:'Playfair Display',serif;font-size:2.1rem;line-height:1.15;margin:0.7rem 0 0.15rem;color:#FFF8EC;}
+    .ow-date{font-size:1.05rem;color:#E9D3B0;}
+    .ow-snap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.55rem;margin-top:1.1rem;}
+    @media(min-width:560px){.ow-snap{grid-template-columns:repeat(4,minmax(0,1fr));}}
+    .ow-snap a{display:block;text-decoration:none;background:rgba(255,248,236,0.08);border:1px solid rgba(232,196,120,0.45);border-radius:12px;padding:0.65rem 0.7rem;color:#FFF8EC;}
+    .ow-snap b{display:block;font-size:1.6rem;line-height:1.1;font-variant-numeric:tabular-nums;
+      background:linear-gradient(180deg,#F6DFA4,#C9962E);-webkit-background-clip:text;background-clip:text;color:transparent;}
+    .ow-snap span{display:block;font-size:0.92rem;color:#E9D3B0;margin-top:0.1rem;}
+    .ow-home{display:block;width:100%;font-size:1.1rem;padding:0.85rem;margin-bottom:0.8rem;border:1px solid #C9962E !important;color:#6E1F2F !important;background:#FFFAF2 !important;font-weight:600;}
+    .ow-sec{display:flex;align-items:center;gap:0.6rem;font-family:'Playfair Display',serif;font-size:1.3rem;font-weight:700;color:#6E1F2F;margin:1.8rem 0 0.7rem;}
+    .ow-sec::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#C9962E,rgba(201,150,46,0));}
+    .ow-todo{display:block;text-decoration:none;color:var(--ink);background:#FFFDF9;border:1px solid #E9D6B8;border-left:6px solid #C9962E;border-radius:14px;padding:1rem 1.1rem;margin-bottom:0.65rem;box-shadow:0 2px 8px rgba(110,31,47,0.06);}
+    .ow-todo.now{border-left-color:#8F2B3D;} .ow-todo strong{display:block;font-size:1.2rem;line-height:1.3;}
+    .ow-tag{display:inline-block;font-size:0.85rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#3E0F1A;background:linear-gradient(180deg,#F1D58E,#C9962E);border-radius:99px;padding:0.12rem 0.6rem;margin-bottom:0.35rem;}
+    .ow-todo.now .ow-tag{background:#8F2B3D;color:#FFF3E6;} .ow-sub{display:block;font-size:1rem;color:var(--ink-soft);margin-top:0.15rem;}
+    .ow-clear{background:linear-gradient(180deg,#FFFBF2,#FBF1DC);border:1px solid #E1C37E;color:#6E4E0E;border-radius:14px;padding:1.1rem;font-weight:600;font-size:1.15rem;text-align:center;}
+    .ow-grid{display:grid;grid-template-columns:1fr;gap:0.7rem;}
+    @media(min-width:640px){.ow-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+    .ow-tile{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;column-gap:1rem;align-items:center;text-decoration:none;color:var(--ink);
+      background:linear-gradient(180deg,#FFFFFF,#FFFAF2);border:1.5px solid #E6CFA5;border-radius:16px;padding:1rem 1.1rem;min-height:84px;box-shadow:0 2px 10px rgba(110,31,47,0.07);}
+    .ow-tile::after{content:'›';grid-row:1 / span 2;grid-column:3;font-size:2rem;color:#C9962E;}
+    .ow-tile:active{transform:scale(0.985);} .ow-tile.warn{border-color:#C98A95;background:linear-gradient(180deg,#FFFFFF,#FFF3F3);}
+    .ow-n{grid-row:1 / span 2;grid-column:1;min-width:3.3rem;height:3.3rem;display:flex;align-items:center;justify-content:center;border-radius:50%;
+      background:radial-gradient(circle at 35% 30%,#7E2536,#4A1220);color:#F1D58E;border:2px solid #C9962E;font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums;}
+    .ow-n.money{border-radius:12px;min-width:4.6rem;padding:0 0.4rem;font-size:1.1rem;}
+    .ow-l{grid-column:2;font-weight:700;font-size:1.2rem;} .ow-s{grid-column:2;font-size:1rem;color:var(--ink-soft);margin-top:0.1rem;}
+    .ow-card{background:#FFFDF9;border:1px solid #E6CFA5;border-radius:16px;padding:1.1rem;}
+    .ow-gold-btn{background:linear-gradient(180deg,#E8C478,#C9962E);color:#3E0F1A;border:1px solid #A97B1E;font-weight:700;}
+    /* gate */
+    .ow-gate{max-width:420px;margin:0 auto;border-radius:20px;padding:1.6rem 1.3rem 1.4rem;color:#FBF3E4;text-align:center;position:relative;
+      background:radial-gradient(130% 120% at 50% 0%,#9E3246 0%,#6E1F2F 50%,#3E0F1A 100%);border:1px solid #C9962E;box-shadow:0 12px 34px rgba(62,15,26,0.3), inset 0 0 0 4px rgba(201,150,46,0.18);}
+    .ow-gate::before{content:'';position:absolute;inset:8px;border:1px solid rgba(232,196,120,0.35);border-radius:14px;pointer-events:none;}
+    .ow-gate h1{color:#FFF8EC;font-size:2rem;margin:0.6rem 0 0.2rem;}
+    .ow-gate p{color:#E9D3B0;margin:0 0 1rem;font-size:1.05rem;}
+    .ow-code{width:100%;box-sizing:border-box;font-size:1.8rem;letter-spacing:0.35em;text-align:center;padding:0.75rem;border-radius:12px;border:2px solid #C9962E;background:rgba(255,248,236,0.1);color:#FFF8EC;outline:none;}
+    .ow-code:focus{border-color:#F1D58E;box-shadow:0 0 0 3px rgba(241,213,142,0.25);}
+    .ow-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:0.6rem;margin:1rem 0 0.4rem;}
+    .ow-keys button{font-size:1.7rem;font-weight:600;padding:0.75rem 0;border-radius:14px;cursor:pointer;color:#3E0F1A;border:1px solid #A97B1E;
+      background:linear-gradient(180deg,#F6DFA4,#C9962E);box-shadow:0 3px 0 #8A6416;}
+    .ow-keys button:active{transform:translateY(2px);box-shadow:0 1px 0 #8A6416;}
+    .ow-keys button.sm{font-size:1rem;background:rgba(255,248,236,0.12);color:#F1D58E;border-color:#C9962E;box-shadow:none;}
+    .ow-gate .error-text{color:#FFD2CC;}
+    .ow-link{color:#F1D58E;font-size:1rem;}
+  </style>`;
+  const OW_CREST = `<svg width="30" height="30" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21" stroke="#E8C478" stroke-width="2"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#E8C478" stroke-width="2" stroke-linejoin="round"/><circle cx="17" cy="16" r="1.8" fill="#E8C478"/><circle cx="24" cy="23" r="1.8" fill="#E8C478"/><circle cx="31" cy="16" r="1.8" fill="#E8C478"/></svg>`;
   async function ownerApi(body) {
     const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let j = {}; try { j = await r.json(); } catch (e) {} return { ok: r.ok && j.ok, ...j, status: r.status };
   }
   function renderOwnerGate(msg) {
-    app.innerHTML = header() + `
-      <div class="wz" style="max-width:420px;">
-        <h1 class="wz-q" style="text-align:center;">Owner dashboard</h1>
-        <p class="wz-help" style="text-align:center;">Enter the owner code. It can be numbers or letters.</p>
-        <div class="field"><input id="ow-code" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Owner code" style="font-size:1.6rem;padding:0.9rem;text-align:center;letter-spacing:0.2em;"></div>
-        <p class="error-text" id="ow-err" style="${msg ? '' : 'display:none;'}text-align:center;">${esc(msg || '')}</p>
-        <button class="btn btn-primary wz-next" id="ow-go" style="font-size:1.2rem;padding:1rem;">Open dashboard</button>
-        <p style="text-align:center;margin-top:1rem;"><a href="#/" onclick="goHash('#/');return false;">&larr; Back to home</a></p>
+    app.innerHTML = header() + OW_CSS + `
+      <div class="ow-gate">
+        <div class="ow-crest" style="justify-content:center;">${OW_CREST}<span>Owner</span></div>
+        <h1>Welcome back</h1>
+        <p>Enter your owner code.</p>
+        <input id="ow-code" class="ow-code" type="password" inputmode="none" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="20" aria-label="Owner code">
+        <p class="error-text" id="ow-err" style="${msg ? '' : 'display:none;'}margin:0.6rem 0 0;font-weight:600;">${esc(msg || '')}</p>
+        <div class="ow-keys">${['1','2','3','4','5','6','7','8','9'].map(d => `<button type="button" data-k="${d}">${d}</button>`).join('')}
+          <button type="button" class="sm" data-k="del" aria-label="Delete">&#9003; Delete</button><button type="button" data-k="0">0</button><button type="button" class="sm" data-k="clr">Clear</button></div>
+        <button class="btn ow-gold-btn wz-next" id="ow-go" style="font-size:1.25rem;padding:1rem;width:100%;margin-top:0.6rem;">Open dashboard</button>
+        <p style="margin:1rem 0 0;"><a href="#" class="ow-link" id="ow-abc">My code has letters &mdash; use the keyboard</a></p>
+        <p style="margin:0.6rem 0 0;"><a href="#/" class="ow-link" onclick="goHash('#/');return false;">&larr; Back to Home</a></p>
       </div>`;
-    const inp = document.getElementById('ow-code'); inp.focus();
+    document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
+      const i2 = document.getElementById('ow-code'); const k2 = b.dataset.k;
+      if (k2 === 'del') i2.value = i2.value.slice(0, -1); else if (k2 === 'clr') i2.value = ''; else if (i2.value.length < 20) i2.value += k2;
+    }));
+    document.getElementById('ow-abc').addEventListener('click', (e) => { e.preventDefault(); const i2 = document.getElementById('ow-code'); i2.setAttribute('inputmode', 'text'); i2.blur(); setTimeout(() => i2.focus(), 30); });
+    const inp = document.getElementById('ow-code');
     const go = async () => {
       const code = inp.value.trim(); if (!code) return;
       const btn = document.getElementById('ow-go'); btn.disabled = true; btn.textContent = 'Checking…';
       let r; try { r = await ownerApi({ action: 'check', code }); } catch (e) { r = { ok: false, error: 'offline' }; }
       if (r.ok) { setOwnerCode(code); if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey); renderOwner(true); return; }
       const er = document.getElementById('ow-err'); er.style.display = ''; er.textContent = r.error === 'offline' ? 'Could not reach Lease Desk. Check your connection.' : 'That code didn\'t work. Try again.';
-      btn.disabled = false; btn.textContent = 'Open dashboard'; inp.select();
+      btn.disabled = false; btn.textContent = 'Open dashboard'; inp.value = '';
     };
     document.getElementById('ow-go').addEventListener('click', go);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
@@ -4539,6 +4602,7 @@
     const pastDue = leases.filter(i => i.endDate && i.daysLeft < 0 && !handled(i));
     const waiting = (ads.items || []).filter(a => a.status === 'sent');
     const newInq = (inq.items || []).filter(i => !i.done);
+    const props = (typeof PROPERTIES !== 'undefined' && PROPERTIES.length) || 0;
     // ---- to-dos, most urgent first
     const todo = [];
     const rank = { late: 0, today: 1, tomorrow: 2 };
@@ -4554,31 +4618,21 @@
         <span class="ow-tag">${esc(t.tag)}</span><strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
       : `<div class="ow-clear">&#10003; Nothing needs you today. You're all caught up.</div>`;
     const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
-    app.innerHTML = header() + `
-      <style>
-        .ow-wrap{max-width:720px;margin:0 auto;}
-        .ow-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin:0.4rem 0 1rem;}
-        .ow-head h1{margin:0;font-size:2rem;} .ow-date{color:var(--ink-soft);font-size:1rem;}
-        .ow-home{display:block;width:100%;font-size:1.1rem;padding:0.85rem;margin-bottom:0.6rem;}
-        .ow-sec{font-family:inherit;font-size:0.95rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-soft);margin:1.6rem 0 0.6rem;}
-        .ow-todo{display:block;text-decoration:none;color:var(--ink);background:#fff;border:1px solid #EADBCB;border-left:6px solid var(--brass);border-radius:12px;padding:0.8rem 1rem;margin-bottom:0.6rem;}
-        .ow-todo{padding:1rem 1.1rem !important;} .ow-todo.now{border-left-color:#A8372D;} .ow-todo strong{display:block;font-size:1.2rem;line-height:1.3;}
-        .ow-tag{display:inline-block;font-size:0.85rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#fff;background:var(--brass);border-radius:99px;padding:0.1rem 0.55rem;margin-bottom:0.3rem;}
-        .ow-todo.now .ow-tag{background:#A8372D;} .ow-sub{display:block;font-size:1rem;color:var(--ink-soft);margin-top:0.15rem;}
-        .ow-clear{background:#E7F4EC;border:1px solid #BFDCC9;color:#1E5A38;border-radius:12px;padding:1.1rem;font-weight:600;font-size:1.15rem;text-align:center;}
-        .ow-grid{display:grid;grid-template-columns:1fr;gap:0.7rem;}
-        @media(min-width:640px){.ow-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
-        .ow-tile{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;column-gap:1rem;align-items:center;text-decoration:none;color:var(--ink);background:#fff;border:2px solid #EADBCB;border-radius:14px;padding:1rem 1.1rem;min-height:84px;}
-        .ow-tile::after{content:'›';grid-row:1 / span 2;grid-column:3;font-size:2rem;color:var(--brass);}
-        .ow-tile:active{transform:scale(0.98);} .ow-tile.warn{border-color:#E9B8B2;background:#FFF7F5;}
-        .ow-n{grid-row:1 / span 2;grid-column:1;min-width:3.2rem;text-align:center;font-size:2rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;} .ow-tile.warn .ow-n{color:#A8372D;}
-        .ow-n.money{font-size:1.35rem;}
-        .ow-l{grid-column:2;font-weight:700;font-size:1.2rem;} .ow-s{grid-column:2;font-size:1rem;color:var(--ink-soft);margin-top:0.1rem;}
-      </style>
+    app.innerHTML = header() + OW_CSS + `
       <div class="ow-wrap">
-        <button class="btn btn-ghost ow-home" onclick="goHash('#/')">&larr; Back to Home</button>
-        <div class="ow-head"><h1>Owner dashboard</h1><span class="ow-date">${esc(fmtDate(todayISO()))}</span></div>
-        <div class="ow-sec" style="margin-top:0;">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
+        <button class="btn ow-home" onclick="goHash('#/')">&larr; Back to Home</button>
+        <div class="ow-hero">
+          <div class="ow-crest">${OW_CREST}<span>Owner dashboard</span></div>
+          <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
+          <div class="ow-date">${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div>
+          <div class="ow-snap">
+            <a href="#/evict" onclick="goHash('#/evict');return false;"><b>$${Math.round(owed).toLocaleString('en-US')}</b><span>Owed</span></a>
+            <a href="#/evict" onclick="goHash('#/evict');return false;"><b>${cur.length}</b><span>Evictions</span></a>
+            <a href="#/renewals" onclick="goHash('#/renewals');return false;"><b>${leases.length}</b><span>Leases</span></a>
+            <a href="#/portfolio" onclick="goHash('#/portfolio');return false;"><b>${props}</b><span>Properties</span></a>
+          </div>
+        </div>
+        <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
         <div class="ow-sec">Money and evictions</div>
         <div class="ow-grid">
@@ -4602,12 +4656,12 @@
           ${tileO('#/inquiries', newInq.length, 'Inquiries', newInq.length ? 'Waiting for an answer' : 'All answered', newInq.length > 0)}
         </div>
         <div class="ow-sec">Owner code</div>
-        <div class="card" style="margin:0;">
+        <div class="ow-card">
           <p class="hint" style="margin-top:0;">Change the code for this dashboard. Use 4 to 20 numbers or letters. Capital letters don't matter. Staff codes still work for staff pages.</p>
           <div class="field"><label for="ow-new">New owner code</label><input id="ow-new" type="password" autocapitalize="off" spellcheck="false" maxlength="20"></div>
           <div class="field"><label for="ow-new2">Type it again</label><input id="ow-new2" type="password" autocapitalize="off" spellcheck="false" maxlength="20"></div>
           <p class="error-text" id="ow-cerr" style="display:none;"></p>
-          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-primary" id="ow-change">Change code</button><button class="btn btn-ghost" id="ow-lock">Lock dashboard on this device</button></div>
+          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn ow-gold-btn" id="ow-change">Change code</button><button class="btn btn-ghost" id="ow-lock">Lock dashboard on this device</button></div>
         </div>
       </div>`;
     window.scrollTo(0, 0);
