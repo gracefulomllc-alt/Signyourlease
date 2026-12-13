@@ -2,8 +2,7 @@
 // Stored hashed. A correct code also returns a staff key so the dashboard can load the same data staff can.
 import { getStore } from '@netlify/blobs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-
-const STAFF_CODES = ['1208', '6040'];
+import { staffCodes } from '../lib/staff.mjs';
 const DEFAULT_CODE = '4214';
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const norm = (c) => String(c || '').trim().toLowerCase();
@@ -23,12 +22,12 @@ export default async (req) => {
   const store = getStore({ name: 'owner', consistency: 'strong' });
   if (!(await matches(store, b.code))) { await sleep(600); return json({ ok: false, error: 'wrong code' }, 401); }
 
-  if (b.action === 'check') return json({ ok: true, staffKey: STAFF_CODES[0] });
+  if (b.action === 'check') return json({ ok: true, staffKey: staffCodes()[0] });
 
   if (b.action === 'change') {
     const next = String(b.newCode || '').trim();
     if (!/^[A-Za-z0-9]{4,20}$/.test(next)) return json({ ok: false, error: 'Use 4 to 20 numbers or letters, no spaces or symbols.' }, 400);
-    if (STAFF_CODES.includes(norm(next))) return json({ ok: false, error: 'That is a staff code. Pick a different owner code.' }, 400);
+    if (staffCodes().includes(norm(next))) return json({ ok: false, error: 'That is a staff code. Pick a different owner code.' }, 400);
     const salt = randomBytes(12).toString('hex');
     await store.setJSON('code', { salt, hash: hash(salt, next), changedAt: Date.now() });
     return json({ ok: true });

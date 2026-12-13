@@ -346,6 +346,20 @@
     return out.sort();
   })();
 
+  const BASE_PROPERTIES = PROPERTIES.slice();
+  const propSlug = (p) => (p.street + ' ' + (p.unit || '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  window.__ownerProps = { added: [], removed: [] };
+  function applyOwnerProps(d) {
+    d = d || { added: [], removed: [] }; window.__ownerProps = d;
+    const removed = new Set(d.removed || []);
+    const list = BASE_PROPERTIES.filter(p => !removed.has(propSlug(p)));
+    (d.added || []).forEach(p => { if (!list.some(x => propSlug(x) === propSlug(p))) list.push({ ...p, unit: p.unit || '', added: true, label: p.street + (p.unit ? ', ' + p.unit : '') + ' — ' + p.cityZip }); });
+    PROPERTIES.length = 0; list.forEach(p => PROPERTIES.push(p));
+    const cities = Array.from(new Set(PROPERTIES.map(propCity))); PROPERTY_CITIES.length = 0; cities.forEach(c => PROPERTY_CITIES.push(c));
+    const ents = Array.from(new Set(PROPERTIES.map(p => p.entity).filter(Boolean))).sort(); ENTITIES.length = 0; ents.forEach(e => ENTITIES.push(e));
+  }
+  fetch('/api/ownerdata?props=1').then(r => r.ok ? r.json() : null).then(d => { if (d) { applyOwnerProps(d); if (/^#\/(owner|portfolio)/.test(location.hash)) route(); } }).catch(() => {});
+
   function entityOptionsHtml(selected) {
     return ENTITIES.map(e => `<option value="${esc(e)}"${e === selected ? ' selected' : ''}>${esc(e)}</option>`).join('') +
       `<option value="__other__"${selected && !ENTITIES.includes(selected) ? ' selected' : ''}>Other (type it in)…</option>`;
@@ -577,6 +591,7 @@
     if (pathMatch) { loadShortLease(pathMatch[1]); return; }
 
     const hash = location.hash;
+    { const ow = hash === '#/owner' || hash.startsWith('#/owner/'); document.body.classList.toggle('ow-site', ow); document.documentElement.classList.toggle('ow-site', ow); }
     if (hash.startsWith('#lease=')) {
       const state = decodeState(hash.slice(7));
       if (!state) { renderBadLink(); return; }
@@ -594,6 +609,7 @@
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
     if (hash === '#/owner') { renderOwner(); return; }
+    if (hash.startsWith('#/owner/')) { ownerSub(hash.slice(8)); return; }
     if (hash === '#/renewals' || hash.startsWith('#/renewals/')) { if (!landlordAuthed()) { renderGate(hash); return; } if (hash === '#/renewals') renderRenewals(); else openRenewal(decodeURIComponent(hash.slice(11))); return; }
     if (hash.startsWith('#/ad/')) { renderAddendumSign(hash.slice(5)); return; }
     if (hash.startsWith('#/addendum/')) { if (!landlordAuthed()) { renderGate(hash); return; } renderAddendumStatus(hash.slice(11)); return; }
@@ -4494,6 +4510,30 @@
   const setOwnerCode = (c) => { try { if (c) localStorage.setItem('ld_owner', c); else localStorage.removeItem('ld_owner'); } catch (e) {} window.__ownerCode = c; };
 
   const OW_CSS = `<style id="ow-css">
+    html.ow-site{background:#2A0911;}
+    body.ow-site{background:#2A0911 radial-gradient(140% 900px at 50% 0%,#7A2234 0%,#4E1422 50%,#2A0911 100%) no-repeat;min-height:100vh;color:#FBF3E4;}
+    body.ow-site #app{max-width:760px;}
+    .ow-top{position:relative;text-align:center;padding:1.6rem 0 1.4rem;margin:0 0 1.4rem;border-bottom:1px solid rgba(232,196,120,0.35);}
+    .ow-top-ld{position:absolute;left:0;top:0.6rem;color:#F1D58E;font-size:1.05rem;font-weight:600;text-decoration:none;padding:0.4rem 0.2rem;}
+    .ow-brand{display:inline-flex;flex-direction:column;align-items:center;text-decoration:none;margin-top:1.2rem;}
+    .ow-brand-t{font-family:'Playfair Display',serif;font-size:2.6rem;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;line-height:1.1;margin-top:0.4rem;
+      background:linear-gradient(180deg,#FBE7B5,#C9962E);-webkit-background-clip:text;background-clip:text;color:transparent;}
+    .ow-brand-s{font-size:1rem;letter-spacing:0.45em;text-transform:uppercase;color:#E9D3B0;margin-top:0.2rem;}
+    body.ow-site .ow-wrap > p, body.ow-site .ow-wrap > h1{color:#FBF3E4;}
+    body.ow-site .ow-wrap > h1{color:#F1D58E !important;font-size:2.2rem !important;}
+    body.ow-site .ow-sec{color:#F1D58E;} body.ow-site .ow-sec::after{background:linear-gradient(90deg,#C9962E,rgba(201,150,46,0));}
+    body.ow-site .ow-wrap .hint{color:#E9D3B0;} body.ow-site .ow-row .hint,body.ow-site .ow-card .hint{color:var(--ink-soft);}
+    body.ow-site .ow-wrap > .field label, body.ow-site .ow-form > .field label, body.ow-site .ow-form .field label{color:#FBF3E4;}
+    body.ow-site .ow-form input, body.ow-site .ow-form select, body.ow-site .ow-form textarea{background:#FFFDF9;color:var(--ink);border:1.5px solid #C9962E;border-radius:10px;}
+    body.ow-site .ow-card .field label{color:var(--ink);}
+    body.ow-site .ow-home{background:rgba(255,248,236,0.08) !important;color:#F1D58E !important;border-color:#C9962E !important;}
+    body.ow-site .error-text{color:#FFD2CC;}
+    body.ow-site .ow-hero{background:radial-gradient(120% 140% at 100% 0%,#B23A4E 0%,#7E2536 50%,#4A1220 100%);}
+    body.ow-site .ow-row .ow-sub, body.ow-site .ow-tile .ow-s{color:var(--ink-soft);}
+    body.ow-site .ask-warn{color:var(--ink);}
+    body.ow-site .ow-clear{color:#6E4E0E;}
+    body.ow-site .ow-quick button{background:#FFFAF2;}
+    @media(max-width:480px){.ow-brand-t{font-size:2.2rem;}}
     .ow-wrap{max-width:720px;margin:0 auto;}
     .ow-hero{position:relative;overflow:hidden;border-radius:18px;padding:1.4rem 1.3rem 1.2rem;color:#FBF3E4;
       background:radial-gradient(120% 140% at 100% 0%,#9E3246 0%,#6E1F2F 45%,#3E0F1A 100%);
@@ -4544,14 +4584,36 @@
     .ow-keys button.sm{font-size:1rem;background:rgba(255,248,236,0.12);color:#F1D58E;border-color:#C9962E;box-shadow:none;}
     .ow-gate .error-text{color:#FFD2CC;}
     .ow-link{color:#F1D58E;font-size:1rem;}
+    .ow-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.6rem;}
+    @media(min-width:560px){.ow-quick{grid-template-columns:repeat(3,minmax(0,1fr));}}
+    .ow-quick button{display:flex;align-items:center;gap:0.55rem;font-size:1.1rem;font-weight:700;color:#6E1F2F;background:#FFFAF2;border:1.5px solid #E1C37E;border-radius:14px;padding:0.85rem 0.9rem;cursor:pointer;text-align:left;}
+    .ow-quick button span{display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;flex:none;border-radius:50%;background:linear-gradient(180deg,#E8C478,#C9962E);color:#3E0F1A;font-size:1.25rem;}
+    .ow-form .field label{font-size:1.05rem;font-weight:600;color:var(--ink);}
+    .ow-form input,.ow-form select,.ow-form textarea{font-size:1.1rem !important;padding:0.75rem !important;}
+    .ow-form .hint{font-size:0.98rem;}
+    .ow-big{display:block;width:100%;font-size:1.15rem;padding:0.95rem;margin-top:0.7rem;border-radius:12px;}
+    .ow-danger{color:#8F2B3D;border:1.5px solid #D9A3AC;background:#FFF7F7;font-weight:700;}
+    .ow-row{display:block;width:100%;text-align:left;text-decoration:none;color:var(--ink);background:#FFFDF9;border:1.5px solid #E6CFA5;border-radius:14px;padding:0.9rem 1rem;margin-bottom:0.55rem;cursor:pointer;font-size:1rem;}
+    .ow-row strong{display:block;font-size:1.15rem;} .ow-row .ow-sub{font-size:0.98rem;}
+    .ow-flag{display:block;margin-top:0.35rem;color:#8F2B3D;font-weight:600;font-size:0.98rem;}
+    .ow-ok{display:block;margin-top:0.3rem;color:#256B45;font-size:0.95rem;}
+    .ow-llc{background:linear-gradient(180deg,#FBF1DC,#FFFAF2);border:1px solid #E1C37E;border-radius:14px;padding:0.8rem 1rem;margin:1.2rem 0 0.6rem;display:flex;justify-content:space-between;align-items:center;gap:0.6rem;}
+    .ow-llc strong{font-family:'Playfair Display',serif;font-size:1.2rem;color:#6E1F2F;}
   </style>`;
+  function owHeader() {
+    return OW_CSS + `<div class="ow-top no-print">
+        <a class="ow-top-ld" href="#/" onclick="goHash('');return false;">&larr; Lease Desk</a>
+        <a class="ow-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST_BIG}<span class="ow-brand-t">Owner</span><span class="ow-brand-s">Dashboard</span></a>
+      </div>`;
+  }
+  const OW_CREST_BIG = `<svg width="64" height="64" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21.5" stroke="#E8C478" stroke-width="1.6"/><circle cx="24" cy="24" r="18" stroke="#E8C478" stroke-width="0.8" opacity="0.6"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#F1D58E" stroke-width="1.8" stroke-linejoin="round" fill="rgba(232,196,120,0.15)"/><circle cx="17" cy="16" r="1.8" fill="#F1D58E"/><circle cx="24" cy="23" r="1.8" fill="#F1D58E"/><circle cx="31" cy="16" r="1.8" fill="#F1D58E"/><path d="M14 33h20" stroke="#F1D58E" stroke-width="1.8" stroke-linecap="round"/></svg>`;
   const OW_CREST = `<svg width="30" height="30" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21" stroke="#E8C478" stroke-width="2"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#E8C478" stroke-width="2" stroke-linejoin="round"/><circle cx="17" cy="16" r="1.8" fill="#E8C478"/><circle cx="24" cy="23" r="1.8" fill="#E8C478"/><circle cx="31" cy="16" r="1.8" fill="#E8C478"/></svg>`;
   async function ownerApi(body) {
     const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let j = {}; try { j = await r.json(); } catch (e) {} return { ok: r.ok && j.ok, ...j, status: r.status };
   }
   function renderOwnerGate(msg) {
-    app.innerHTML = header() + OW_CSS + `
+    app.innerHTML = owHeader() + `
       <div class="ow-gate">
         <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="justify-content:center;text-decoration:none;">${OW_CREST}<span>Owner</span></a>
         <h1>Welcome back</h1>
@@ -4591,7 +4653,7 @@
     }
     const k = encodeURIComponent(staffKey());
     const get = (u) => fetch(u).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }));
-    const [cases, ren, ads, inq, arch] = await Promise.all([fetchCases().catch(() => []), get('/api/renewals?key=' + k), get('/api/addenda?key=' + k), get('/api/inquiries?key=' + k), get('/api/archive?key=' + k)]);
+    const [cases, ren, ads, inq, arch, od] = await Promise.all([fetchCases().catch(() => []), get('/api/renewals?key=' + k), get('/api/addenda?key=' + k), get('/api/inquiries?key=' + k), get('/api/archive?key=' + k), ownerData()]);
     if (location.hash !== '#/owner') return;
     const cur = cases.filter(caseOngoing), past = cases.filter(c => !caseOngoing(c) && ((c.history || []).length || (c.track && c.track.closed)));
     const owedOf = (c) => (c.notices || []).filter(n => (!n.outcome || n.outcome.status === 'open') && n.grounds && n.grounds.rent && n.grounds.rent.on)
@@ -4603,6 +4665,8 @@
     const waiting = (ads.items || []).filter(a => a.status === 'sent');
     const newInq = (inq.items || []).filter(i => !i.done);
     const props = (typeof PROPERTIES !== 'undefined' && PROPERTIES.length) || 0;
+    const dls = ownerDeadlines(od, ren.items || []).filter(d => !d.done);
+    const dlSoon = dls.filter(d => d.due <= addDaysISO(todayISO(), 60)).length, dlLate = dls.filter(d => d.due < todayISO()).length;
     // ---- to-dos, most urgent first
     const todo = [];
     const rank = { late: 0, today: 1, tomorrow: 2 };
@@ -4613,14 +4677,17 @@
     pastDue.forEach(i => todo.push({ lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', href: '#/renewals/' + encodeURIComponent(i.key) }));
     expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', href: '#/renewals/' + encodeURIComponent(i.key) }));
     waiting.forEach(a => todo.push({ lvl: 'soon', tag: 'Signatures', title: (a.title || 'Lease change') + ' is waiting on signatures', sub: 'Open it to see who still needs to sign. You sign last.', href: '#/addendum/' + a.id }));
+    ownerDeadlines(od, ren.items || []).filter(d => !d.done && d.due <= addDaysISO(todayISO(), 30)).forEach(d => todo.push({ lvl: d.due < todayISO() ? 'now' : d.due <= addDaysISO(todayISO(), 7) ? 'now' : 'soon', tag: d.due < todayISO() ? 'Overdue' : d.due === todayISO() ? 'Today' : 'Due ' + fmtShort(d.due), title: d.title, sub: d.sub, href: '#/owner/deadlines' }));
+    const issues = propIssues(od, ren.items || []);
+    if (issues.length) todo.push({ lvl: 'soon', tag: 'Check', title: issues.length + ' propert' + (issues.length === 1 ? 'y needs' : 'ies need') + ' a look', sub: issues[0].msg + (issues.length > 1 ? ' and more.' : ''), href: '#/owner/props' });
     if (newInq.length) todo.push({ lvl: 'soon', tag: 'New', title: newInq.length + ' inquir' + (newInq.length === 1 ? 'y' : 'ies') + ' to answer', sub: 'People asking about renting or buying.', href: '#/inquiries' });
     const todoHtml = todo.length ? todo.map(t => `<a class="ow-todo ${t.lvl}" href="${t.href || '#/owner'}" onclick="${t.onclick ? t.onclick + ';' : `goHash('${t.href}');`}return false;">
         <span class="ow-tag">${esc(t.tag)}</span><strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
       : `<div class="ow-clear">&#10003; Nothing needs you today. You're all caught up.</div>`;
     const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
-    app.innerHTML = header() + OW_CSS + `
+    app.innerHTML = owHeader() + `
       <div class="ow-wrap">
-        <button class="btn ow-home" onclick="goHash('#/')">&larr; Back to Home</button>
+        <button class="btn ow-home" onclick="goHash('')">&larr; Back to Lease Desk</button>
         <div class="ow-hero">
           <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="text-decoration:none;">${OW_CREST}<span>Owner dashboard</span></a>
           <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
@@ -4634,6 +4701,20 @@
         </div>
         <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
+        <div class="ow-sec">Add something</div>
+        <div class="ow-quick">
+          <button onclick="goHash('#/owner/remind-new')"><span>&#43;</span>Reminder</button>
+          <button onclick="goHash('#/new')"><span>&#43;</span>New lease</button>
+          <button onclick="goHash('#/renewals')"><span>&#8679;</span>Upload lease</button>
+          <button onclick="goHash('#/evict')"><span>&#43;</span>Eviction notice</button>
+          <button onclick="goHash('#/owner/prop-new')"><span>&#43;</span>Property</button>
+          <button onclick="goHash('#/receipt')"><span>&#43;</span>Receipt</button>
+        </div>
+        <div class="ow-sec">Owner records</div>
+        <div class="ow-grid">
+          ${tileO('#/owner/deadlines', dlSoon, 'Deadlines and reminders', 'Insurance, taxes, LLC reports, your own reminders', dlLate > 0)}
+          ${tileO('#/owner/props', issues.length || '&#10003;', 'Properties and LLCs', issues.length ? 'Some need a look: who owns it, who signs' : 'Who owns each one, who signs, insurance', issues.length > 0)}
+        </div>
         <div class="ow-sec">Money and evictions</div>
         <div class="ow-grid">
           ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Tap to see where each one is' : 'Nobody right now', cur.length > 0)}
@@ -4677,6 +4758,235 @@
       if (r.ok) { setOwnerCode(a); er.style.display = 'none'; trToast('Owner code changed. Use the new code next time.'); document.getElementById('ow-new').value = ''; document.getElementById('ow-new2').value = ''; }
       else fail(r.error === 'wrong code' ? 'Your current code is no longer valid. Lock and sign in again.' : (r.error || 'Could not change the code.'));
       this.disabled = false; this.textContent = 'Change code';
+    });
+  }
+
+
+  // ---------- owner records: properties + LLCs, deadlines, reminders ----------
+  const fmtShort = (iso) => { const d = parseISO(iso); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : iso; };
+  const OW_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const owIsCo = (e) => /\b(llc|inc|corp|company|co\.|ltd|lp)\b/i.test(String(e || ''));
+  async function ownerData() {
+    try { const r = await fetch('/api/ownerdata?key=' + encodeURIComponent(staffKey())); if (!r.ok) throw 0; const d = await r.json(); applyOwnerProps(d.props); return d; }
+    catch (e) { return { props: window.__ownerProps, recs: {}, llcs: {}, todos: [], marks: {} }; }
+  }
+  async function ownerPost(body) {
+    const r = await fetch('/api/ownerdata', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), ...body }) });
+    let j = {}; try { j = await r.json(); } catch (e) {} if (!r.ok) throw new Error(j.error || 'Could not save.'); return j;
+  }
+  const lastDayOf = (y, m) => isoOf(new Date(y, m, 0)); // m is 1-12
+  // Every owner deadline in the next ~13 months (and anything overdue that isn't marked done)
+  function ownerDeadlines(od, book) {
+    od = od || {}; const out = []; const today = todayISO(); const y = +today.slice(0, 4); const marks = od.marks || {};
+    const until = addDaysISO(today, 400);
+    const push = (d) => { if (d.due > until || d.due < addDaysISO(today, -30)) return; d.done = !!marks[d.id]; out.push(d); };
+    // property taxes (Colorado: full by April 30, or halves Feb 28 and June 15)
+    const selfPay = PROPERTIES.filter(p => ((od.recs || {})[propSlug(p)] || {}).taxPaidVia !== 'escrow');
+    if (selfPay.length) [y, y + 1].forEach(yy => {
+      push({ id: 'tax-h1-' + yy, due: lastDayOf(yy, 2), title: 'Property taxes: first half (or pay all by April 30)', sub: selfPay.length + ' propert' + (selfPay.length === 1 ? 'y' : 'ies') + ' not marked as paid by mortgage escrow.', kind: 'tax' });
+      push({ id: 'tax-h2-' + yy, due: yy + '-06-15', title: 'Property taxes: second half', sub: 'Only if you paid the first half by February 28.', kind: 'tax' });
+    });
+    // 1099s
+    [y, y + 1].forEach(yy => push({ id: '1099-' + yy, due: yy + '-01-31', title: 'Send 1099-NEC forms for ' + (yy - 1), sub: 'To any non-employee (repairs, cleaning, lawn) paid ' + (yy - 1 >= 2026 ? '$2,000' : '$600') + ' or more that year. Ask your CPA if unsure.', kind: '1099' }));
+    // insurance renewals
+    PROPERTIES.forEach(p => { const r = (od.recs || {})[propSlug(p)]; if (r && r.insRenews) push({ id: 'ins-' + propSlug(p) + '-' + r.insRenews, due: r.insRenews, title: 'Insurance renews: ' + p.street + (p.unit ? ', ' + p.unit : ''), sub: (r.insCarrier || 'Landlord policy') + '. Check the price and coverage, then enter the next renewal date.', kind: 'ins', href: '#/owner/prop/' + propSlug(p) }); });
+    // LLC periodic reports (due by the end of the month the LLC was formed)
+    ENTITIES.filter(owIsCo).forEach(name => { const l = (od.llcs || {})[name]; if (!l || !l.reportMonth) return;
+      [y, y + 1].forEach(yy => push({ id: 'llc-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + yy, due: lastDayOf(yy, l.reportMonth), title: 'LLC annual report: ' + name, sub: 'File the periodic report with the Colorado Secretary of State by the end of ' + OW_MONTHS[l.reportMonth - 1] + ' so it stays in good standing.', kind: 'llc', href: '#/owner/llc/' + encodeURIComponent(name) })); });
+    // the owner's own reminders
+    (od.todos || []).forEach(t => { if (t.done && t.repeat === 'none') { if (t.doneAt && t.doneAt < addDaysISO(today, -60)) return; }
+      out.push({ id: 'todo:' + t.id, todo: t, due: t.due, title: t.title, sub: (t.repeat !== 'none' ? 'Repeats every ' + (t.repeat === 'monthly' ? 'month' : 'year') + '. ' : '') + (t.prop ? (PROPERTIES.find(p => propSlug(p) === t.prop) || {}).street || '' : 'Your reminder'), kind: 'todo', done: t.done }); });
+    return out.sort((a, b) => a.due.localeCompare(b.due));
+  }
+  // Paperwork problems worth a look: who owns it vs. whose name is on the lease, missing basics
+  function propIssues(od, book) {
+    const out = []; const recs = (od || {}).recs || {};
+    PROPERTIES.forEach(p => {
+      const r = recs[propSlug(p)] || {}; const owner = r.recordOwner || p.entity;
+      const lease = (book || []).filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')) || (!p.unit && pfNorm(i.property) === pfNorm(p.street)));
+      if (lease && lease.entity && owner && pfNorm(lease.entity) !== pfNorm(owner) && pfNorm(lease.entity) !== pfNorm(r.agent || ''))
+        out.push({ slug: propSlug(p), msg: p.street + ': the lease is in ' + lease.entity + '\'s name, but the owner on record is ' + owner, lvl: 'bad' });
+    });
+    return out;
+  }
+  function owShell(title, body, back) {
+    return owHeader() + `<div class="ow-wrap ow-form">
+      <button class="btn ow-home" onclick="goHash('${back || '#/owner'}')">&larr; ${back && back !== '#/owner' ? 'Back' : 'Back to Owner dashboard'}</button>
+      <h1 style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1>${body}</div>`;
+  }
+  // a plain "Are you sure?" screen
+  function ownerConfirm(o) {
+    app.innerHTML = owHeader() + `<div class="ow-wrap ow-form">
+      <h1 style="font-size:2.1rem;color:#8F2B3D;margin:0.6rem 0 0.4rem;">Are you sure?</h1>
+      <p style="font-size:1.15rem;line-height:1.5;">${o.body}</p>
+      <button class="btn ow-big" id="oc-yes" style="background:#8F2B3D;color:#fff;border:none;font-weight:700;">${esc(o.yes)}</button>
+      <button class="btn ow-big" id="oc-no" style="background:#FFFAF2;border:1.5px solid #E1C37E;color:#6E1F2F;font-weight:700;">No, go back</button>
+      <p class="error-text" id="oc-err" style="display:none;"></p></div>`;
+    window.scrollTo(0, 0);
+    document.getElementById('oc-no').addEventListener('click', o.onNo);
+    document.getElementById('oc-yes').addEventListener('click', async function () { this.disabled = true; this.textContent = 'Working…';
+      try { await o.onYes(); } catch (e) { const er = document.getElementById('oc-err'); if (er) { er.textContent = e.message || 'Could not finish. Try again.'; er.style.display = ''; } this.disabled = false; this.textContent = o.yes; } });
+  }
+  async function ownerSub(path) {
+    if (!ownerCode()) { renderOwnerGate(); return; }
+    if (!landlordAuthed()) { setOwnerCode(''); renderOwnerGate(); return; }
+    app.innerHTML = owHeader() + `<p class="hint" style="text-align:center;padding:2rem 0;font-size:1.1rem;">Loading&hellip;</p>`;
+    const od = await ownerData();
+    const k = encodeURIComponent(staffKey());
+    const book = await fetch('/api/renewals?key=' + k).then(r => r.ok ? r.json() : { items: [] }).then(j => j.items || []).catch(() => []);
+    if (path === 'props') return owProps(od, book);
+    if (path === 'prop-new') return owPropNew(od);
+    if (path.startsWith('prop/')) return owProp(od, book, decodeURIComponent(path.slice(5)));
+    if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
+    if (path === 'deadlines') return owDeadlines(od, book);
+    if (path === 'remind-new') return owRemind(od, null);
+    if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
+    goHash('#/owner');
+  }
+  function owProps(od, book) {
+    const issues = propIssues(od, book); const recs = od.recs || {};
+    const groups = {}; PROPERTIES.forEach(p => { const o = (recs[propSlug(p)] || {}).recordOwner || p.entity || 'No owner set'; (groups[o] = groups[o] || []).push(p); });
+    const removed = (od.props && od.props.removed) || [];
+    const body = `
+      <p style="font-size:1.1rem;margin-top:0;">Every property, grouped by who owns it. Tap one to see or change its records.</p>
+      <button class="btn ow-big ow-gold-btn" onclick="goHash('#/owner/prop-new')">&#43; Add a property</button>
+      ${Object.keys(groups).sort().map(o => `
+        <div class="ow-llc"><strong>${esc(o)}</strong>${owIsCo(o) ? `<button class="btn" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;" onclick="goHash('#/owner/llc/${encodeURIComponent(o)}')">LLC details</button>` : ''}</div>
+        ${groups[o].map(p => { const sl = propSlug(p); const r = recs[sl] || {}; const iss = issues.filter(i => i.slug === sl);
+          const lease = book.filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')));
+          return `<a class="ow-row" href="#/owner/prop/${sl}" onclick="goHash('#/owner/prop/${sl}');return false;"><strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong>
+            <span class="ow-sub">${esc(propCity(p))}${lease ? ' &middot; ' + esc(lease.tenant) : ' &middot; No lease on file'}</span>
+            ${iss.map(i => `<span class="ow-flag">&#9888; ${esc(i.msg)}</span>`).join('')}
+            ${r.insRenews ? `<span class="ow-ok">Insurance renews ${esc(fmtDate(r.insRenews))}</span>` : `<span class="ow-sub" style="margin-top:0.3rem;">No insurance date yet</span>`}</a>`; }).join('')}`).join('')}
+      ${removed.length ? `<div class="ow-sec">Removed properties</div>${removed.map(sl => { const p = BASE_PROPERTIES.find(x => propSlug(x) === sl); return p ? `<div class="ow-row" style="opacity:0.8;"><strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong><button class="btn" style="margin-top:0.5rem;font-size:1rem;border:1px solid #C9962E;" data-restore="${sl}">Put it back</button></div>` : ''; }).join('')}` : ''}`;
+    app.innerHTML = owShell('Properties and LLCs', body); window.scrollTo(0, 0);
+    document.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; b.textContent = 'Putting back…';
+      try { const j = await ownerPost({ action: 'prop-restore', slug: b.dataset.restore }); applyOwnerProps(j.props); trToast('Property put back.'); route(); } catch (e) { b.disabled = false; b.textContent = 'Try again'; } }));
+  }
+  function owPropNew(od) {
+    const ents = ENTITIES.slice();
+    const body = `
+      <div class="field"><label for="pn-street">Street address</label><input id="pn-street" placeholder="1234 Main St"></div>
+      <div class="field"><label for="pn-unit">Unit (if any)</label><input id="pn-unit" placeholder="Unit 2"></div>
+      <div class="field"><label for="pn-city">City, state and ZIP</label><input id="pn-city" placeholder="Colorado Springs, CO 80909"></div>
+      <div class="field"><label for="pn-ent">Owner (the LLC or person on the deed)</label><select id="pn-ent"><option value="">Choose&hellip;</option>${ents.map(e => `<option>${esc(e)}</option>`).join('')}<option value="__new__">A new LLC or person&hellip;</option></select></div>
+      <div class="field" id="pn-new-wrap" style="display:none;"><label for="pn-new">Name, exactly as on the deed</label><input id="pn-new" placeholder="Example Holdings LLC"></div>
+      <p class="hint">Use the exact name from county records. Court papers and leases need to match it.</p>
+      <p class="error-text" id="pn-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="pn-save">Add this property</button>`;
+    app.innerHTML = owShell('Add a property', body, '#/owner/props'); window.scrollTo(0, 0);
+    const sel = document.getElementById('pn-ent'); sel.addEventListener('change', () => { document.getElementById('pn-new-wrap').style.display = sel.value === '__new__' ? '' : 'none'; });
+    document.getElementById('pn-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('pn-err');
+      const entity = sel.value === '__new__' ? v('pn-new') : sel.value;
+      if (!v('pn-street') || !v('pn-city') || !entity) { er.textContent = 'Fill in the street, the city, and the owner.'; er.style.display = ''; return; }
+      if (PROPERTIES.some(p => propSlug(p) === propSlug({ street: v('pn-street'), unit: v('pn-unit') }))) { er.textContent = 'That property is already on the list.'; er.style.display = ''; return; }
+      this.disabled = true; this.textContent = 'Saving…';
+      try { const j = await ownerPost({ action: 'prop-add', prop: { street: v('pn-street'), unit: v('pn-unit'), cityZip: v('pn-city'), entity } }); applyOwnerProps(j.props); trToast('Property added.'); goHash('#/owner/prop/' + j.slug); }
+      catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Add this property'; }
+    });
+  }
+  function owProp(od, book, slug) {
+    const p = PROPERTIES.find(x => propSlug(x) === slug); if (!p) { goHash('#/owner/props'); return; }
+    const r = (od.recs || {})[slug] || {}; const iss = propIssues(od, book).filter(i => i.slug === slug);
+    const lease = book.filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')));
+    const f = (id, label, val, ph, type, hint) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type || 'text'}" value="${esc(val || '')}" placeholder="${esc(ph || '')}">${hint ? `<p class="hint" style="margin:0.3rem 0 0;">${hint}</p>` : ''}</div>`;
+    const body = `
+      <p style="font-size:1.1rem;margin-top:0;">${esc(p.cityZip)}${lease ? '<br>Tenant: <strong>' + esc(lease.tenant) + '</strong>' + (lease.entity ? ' &middot; lease is in <strong>' + esc(lease.entity) + '</strong>\'s name' : '') : '<br>No lease on file'}</p>
+      ${iss.map(i => `<div class="ask-warn" style="font-size:1.02rem;">&#9888; ${esc(i.msg)}. Leases, notices and court papers should be in the owner's name, or say the company is the owner's managing agent. A court objected to this at Deerfield.</div>`).join('')}
+      <div class="ow-sec" style="margin-top:0.8rem;">Who owns it and who signs</div>
+      ${f('pr-owner', 'Owner on the deed', r.recordOwner || p.entity, 'Exact name from county records', 'text', 'Check it on the county assessor site if you&rsquo;re not sure.')}
+      ${f('pr-agent', 'Managing agent (if any)', r.agent, 'Example: Kairos Management Inc')}
+      ${f('pr-signer', 'Who signs leases and notices', r.signer, 'Example: Bregitta Hughes')}
+      ${f('pr-county', 'County', r.county, 'El Paso')}${f('pr-parcel', 'Parcel / schedule number', r.parcel, 'From the tax bill')}
+      <div class="ow-sec">Insurance</div>
+      ${f('pr-carrier', 'Insurance company', r.insCarrier, 'Example: State Farm')}${f('pr-policy', 'Policy number', r.insPolicy)}
+      ${f('pr-renews', 'Renews on', r.insRenews, '', 'date', 'You&rsquo;ll get a reminder 30 days before.')}${f('pr-prem', 'Yearly cost ($)', r.insPremium, '1,450')}
+      <div class="ow-sec">Taxes and HOA</div>
+      <div class="field"><label for="pr-tax">Property taxes are paid</label><select id="pr-tax"><option value="">Not sure</option><option value="escrow"${r.taxPaidVia === 'escrow' ? ' selected' : ''}>By the mortgage escrow</option><option value="self"${r.taxPaidVia === 'self' ? ' selected' : ''}>By us, directly</option></select></div>
+      ${f('pr-hoa', 'HOA name (if any)', r.hoa)}${f('pr-hoadue', 'HOA dues per month ($)', r.hoaDue)}
+      <div class="field"><label for="pr-notes">Notes</label><textarea id="pr-notes" rows="3">${esc(r.notes || '')}</textarea></div>
+      <p class="error-text" id="pr-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="pr-save">Save</button>
+      <div class="ow-sec">Remove</div>
+      <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
+      <button class="btn ow-big ow-danger" id="pr-del">Remove this property</button>`;
+    app.innerHTML = owShell(esc(p.street) + (p.unit ? ', ' + esc(p.unit) : ''), body, '#/owner/props'); window.scrollTo(0, 0);
+    document.getElementById('pr-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
+      try { await ownerPost({ action: 'rec', slug, rec: { recordOwner: v('pr-owner'), agent: v('pr-agent'), signer: v('pr-signer'), county: v('pr-county'), parcel: v('pr-parcel'), insCarrier: v('pr-carrier'), insPolicy: v('pr-policy'), insRenews: v('pr-renews'), insPremium: v('pr-prem'), taxPaidVia: v('pr-tax'), hoa: v('pr-hoa'), hoaDue: v('pr-hoadue'), notes: v('pr-notes') } });
+        trToast('Saved.'); this.disabled = false; this.textContent = 'Save'; }
+      catch (e) { const er = document.getElementById('pr-err'); er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; }
+    });
+    document.getElementById('pr-del').addEventListener('click', () => ownerConfirm({ body: `This removes <strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong> from the property lists. Its leases, receipts and eviction files stay. You can put it back later from Properties and LLCs.`, yes: 'Yes, remove it',
+      onNo: () => owProp(od, book, slug), onYes: async () => { const j = await ownerPost({ action: 'prop-remove', slug }); applyOwnerProps(j.props); trToast('Property removed.'); goHash('#/owner/props'); } }));
+  }
+  function owLlc(od, name) {
+    const l = (od.llcs || {})[name] || {}; const props = PROPERTIES.filter(p => (((od.recs || {})[propSlug(p)] || {}).recordOwner || p.entity) === name);
+    const body = `
+      <p style="font-size:1.1rem;margin-top:0;">Owns: ${props.map(p => esc(p.street + (p.unit ? ', ' + p.unit : ''))).join('; ') || 'no properties yet'}.</p>
+      <div class="field"><label for="ll-month">Month it was formed (its annual report is due by the end of this month)</label><select id="ll-month"><option value="">Not sure</option>${OW_MONTHS.map((m, i) => `<option value="${i + 1}"${l.reportMonth === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>
+        <p class="hint" style="margin:0.3rem 0 0;">Find it by searching the LLC's name on the Colorado Secretary of State business search. Its "Formation date" month is the report month.</p></div>
+      <div class="field"><label for="ll-id">Secretary of State ID number</label><input id="ll-id" value="${esc(l.sosId || '')}"></div>
+      <div class="field"><label for="ll-agent">Registered agent</label><input id="ll-agent" value="${esc(l.agent || '')}"></div>
+      <div class="field"><label for="ll-members">Members / who can sign for it</label><input id="ll-members" value="${esc(l.members || '')}" placeholder="Example: Bregitta Hughes"></div>
+      <div class="field"><label for="ll-bank">Bank account (bank name only)</label><input id="ll-bank" value="${esc(l.bank || '')}" placeholder="Example: Ent Credit Union"></div>
+      <div class="field"><label for="ll-notes">Notes</label><textarea id="ll-notes" rows="3">${esc(l.notes || '')}</textarea></div>
+      <p class="hint">An LLC that misses its annual report goes "delinquent." A delinquent LLC can have trouble in court until it's fixed.</p>
+      <button class="btn ow-big ow-gold-btn" id="ll-save">Save</button>`;
+    app.innerHTML = owShell(esc(name), body, '#/owner/props'); window.scrollTo(0, 0);
+    document.getElementById('ll-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
+      try { await ownerPost({ action: 'llc', name, llc: { reportMonth: v('ll-month'), sosId: v('ll-id'), agent: v('ll-agent'), members: v('ll-members'), bank: v('ll-bank'), notes: v('ll-notes') } }); trToast('Saved.'); }
+      catch (e) { trToast(e.message, true); }
+      this.disabled = false; this.textContent = 'Save';
+    });
+  }
+  function owDeadlines(od, book) {
+    const all = ownerDeadlines(od, book); const today = todayISO();
+    const llcMissing = ENTITIES.filter(owIsCo).filter(n => !((od.llcs || {})[n] || {}).reportMonth);
+    const byMonth = {}; all.forEach(d => { const key = d.due < today && !d.done ? 'Overdue' : OW_MONTHS[+d.due.slice(5, 7) - 1] + ' ' + d.due.slice(0, 4); (byMonth[key] = byMonth[key] || []).push(d); });
+    const row = (d) => `<div class="ow-row" style="${d.done ? 'opacity:0.6;' : ''}">
+        <span class="ow-tag" style="${d.due < today && !d.done ? 'background:#8F2B3D;color:#fff;' : ''}">${d.done ? '&#10003; Done' : esc(fmtDate(d.due))}</span>
+        <strong>${esc(d.title)}</strong><span class="ow-sub">${esc(d.sub)}</span>
+        <div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;">
+          ${d.todo ? `<button class="btn" style="font-size:1rem;border:1px solid #C9962E;" data-tdone="${d.todo.id}">${d.done ? 'Not done' : d.todo.repeat !== 'none' ? 'Done, set next' : 'Done'}</button><button class="btn" style="font-size:1rem;" onclick="goHash('#/owner/remind/${d.todo.id}')">Change</button><button class="btn" style="font-size:1rem;color:#8F2B3D;border-color:#D9A3AC;" data-tdel="${d.todo.id}">Delete</button>`
+            : `<button class="btn" style="font-size:1rem;border:1px solid #C9962E;" data-mark="${esc(d.id)}" data-on="${d.done ? '0' : '1'}">${d.done ? 'Not done' : 'Mark done'}</button>${d.href ? `<button class="btn" style="font-size:1rem;" onclick="goHash('${d.href}')">Open</button>` : ''}`}
+        </div></div>`;
+    const body = `
+      <p style="font-size:1.1rem;margin-top:0;">Everything with a due date: taxes, insurance, LLC reports, 1099s, and your own reminders. Anything due in the next 30 days also shows on your dashboard.</p>
+      <button class="btn ow-big ow-gold-btn" onclick="goHash('#/owner/remind-new')">&#43; Add a reminder</button>
+      ${llcMissing.length ? `<div class="ask-warn" style="font-size:1.02rem;margin-top:1rem;">${llcMissing.length} LLC${llcMissing.length === 1 ? '' : 's'} need the month they were formed so their annual report reminder can be set: ${llcMissing.map(n => `<a href="#/owner/llc/${encodeURIComponent(n)}" onclick="goHash('#/owner/llc/${encodeURIComponent(n)}');return false;">${esc(n)}</a>`).join(', ')}.</div>` : ''}
+      ${Object.keys(byMonth).map(m => `<div class="ow-sec"${m === 'Overdue' ? ' style="color:#8F2B3D;"' : ''}>${m}</div>${byMonth[m].map(row).join('')}`).join('') || '<div class="ow-clear">No deadlines yet.</div>'}`;
+    app.innerHTML = owShell('Deadlines and reminders', body); window.scrollTo(0, 0);
+    document.querySelectorAll('[data-mark]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; try { await ownerPost({ action: 'mark', id: b.dataset.mark, done: b.dataset.on === '1' }); route(); } catch (e) { b.disabled = false; trToast(e.message, true); } }));
+    document.querySelectorAll('[data-tdone]').forEach(b => b.addEventListener('click', async () => { const t = (od.todos || []).find(x => x.id === b.dataset.tdone); if (!t) return; b.disabled = true;
+      const next = { ...t };
+      if (t.done) { next.done = false; next.doneAt = ''; }
+      else if (t.repeat === 'monthly') next.due = isoOf(addMonths(parseISO(t.due), 1));
+      else if (t.repeat === 'yearly') next.due = isoOf(addMonths(parseISO(t.due), 12));
+      else { next.done = true; next.doneAt = todayISO(); }
+      try { await ownerPost({ action: 'todo-save', todo: next }); route(); } catch (e) { b.disabled = false; trToast(e.message, true); } }));
+    document.querySelectorAll('[data-tdel]').forEach(b => b.addEventListener('click', () => { const t = (od.todos || []).find(x => x.id === b.dataset.tdel); if (!t) return;
+      ownerConfirm({ body: `This deletes the reminder <strong>${esc(t.title)}</strong>${t.repeat !== 'none' ? ' and all its repeats' : ''}.`, yes: 'Yes, delete it', onNo: () => owDeadlines(od, book),
+        onYes: async () => { await ownerPost({ action: 'todo-delete', id: t.id }); trToast('Reminder deleted.'); goHash('#/owner/deadlines'); } }); }));
+  }
+  function owRemind(od, t) {
+    t = t || { title: '', due: addDaysISO(todayISO(), 7), repeat: 'none', prop: '' };
+    const body = `
+      <div class="field"><label for="rm-title">What do you need to remember?</label><input id="rm-title" value="${esc(t.title)}" placeholder="Example: Call insurance about the roof claim"></div>
+      <div class="field"><label for="rm-due">When</label><input id="rm-due" type="date" value="${esc(t.due)}"></div>
+      <div class="field"><label for="rm-rep">Repeat</label><select id="rm-rep"><option value="none">Just once</option><option value="monthly"${t.repeat === 'monthly' ? ' selected' : ''}>Every month</option><option value="yearly"${t.repeat === 'yearly' ? ' selected' : ''}>Every year</option></select></div>
+      <div class="field"><label for="rm-prop">For a property? (optional)</label><select id="rm-prop"><option value="">No particular property</option>${PROPERTIES.map(p => `<option value="${propSlug(p)}"${t.prop === propSlug(p) ? ' selected' : ''}>${esc(p.street + (p.unit ? ', ' + p.unit : ''))}</option>`).join('')}</select></div>
+      <p class="error-text" id="rm-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="rm-save">${t.id ? 'Save changes' : 'Add reminder'}</button>`;
+    app.innerHTML = owShell(t.id ? 'Change reminder' : 'Add a reminder', body, '#/owner/deadlines'); window.scrollTo(0, 0);
+    document.getElementById('rm-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('rm-err');
+      if (!v('rm-title') || !v('rm-due')) { er.textContent = 'Fill in what and when.'; er.style.display = ''; return; }
+      this.disabled = true; this.textContent = 'Saving…';
+      try { await ownerPost({ action: 'todo-save', todo: { ...t, title: v('rm-title'), due: v('rm-due'), repeat: v('rm-rep'), prop: v('rm-prop') } }); trToast('Reminder saved.'); goHash('#/owner/deadlines'); }
+      catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Try again'; }
     });
   }
 
