@@ -350,6 +350,20 @@
   const BASE_PROPERTIES = PROPERTIES.slice();
   const propSlug = (p) => (p.street + ' ' + (p.unit || '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
   window.__ownerProps = { added: [], removed: [] };
+  // Units that are really one property (one deed, one mortgage). Leases stay per unit.
+  const PROP_GROUPS = {
+    'pueblo-tldr': { name: 'Pueblo property', detail: '2043 & 2045 E 4th St and 411 Thunderwolf Dr, Pueblo', test: p => /pueblo/i.test(p.cityZip || '') && /tldr/i.test(p.entity || '') },
+  };
+  const propGroupOf = (p) => Object.keys(PROP_GROUPS).find(g => PROP_GROUPS[g].test(p)) || '';
+  // One entry per property that keeps its own records; grouped units count once
+  function propHolders() {
+    const out = []; const seen = {};
+    PROPERTIES.forEach(p => { const g = propGroupOf(p);
+      if (!g) { out.push({ slug: propSlug(p), p, units: [p], name: p.street + (p.unit ? ', ' + p.unit : '') }); return; }
+      if (!seen[g]) { seen[g] = { slug: g, group: g, p: { street: PROP_GROUPS[g].name, unit: '', cityZip: p.cityZip, entity: p.entity }, units: [], name: PROP_GROUPS[g].name, detail: PROP_GROUPS[g].detail }; out.push(seen[g]); }
+      seen[g].units.push(p); });
+    return out;
+  }
   function applyOwnerProps(d) {
     d = d || { added: [], removed: [] }; window.__ownerProps = d;
     const removed = new Set(d.removed || []);
@@ -4706,7 +4720,7 @@
     const pastDue = leases.filter(i => i.endDate && i.daysLeft < 0 && !handled(i));
     const waiting = (ads.items || []).filter(a => a.status === 'sent');
     const newInq = (inq.items || []).filter(i => !i.done);
-    const props = (typeof PROPERTIES !== 'undefined' && PROPERTIES.length) || 0;
+    const props = propHolders().length;
     const dls = ownerDeadlines(od, ren.items || []).filter(d => !d.done);
     const dlSoon = dls.filter(d => d.due <= addDaysISO(todayISO(), 60)).length, dlLate = dls.filter(d => d.due < todayISO()).length;
     // ---- to-dos, most urgent first
@@ -4821,7 +4835,7 @@
     const until = addDaysISO(today, 400);
     const push = (d) => { if (d.due > until || d.due < addDaysISO(today, -30)) return; d.done = !!marks[d.id]; out.push(d); };
     // property taxes (Colorado: full by April 30, or halves Feb 28 and June 15)
-    const selfPay = PROPERTIES.filter(p => ((od.recs || {})[propSlug(p)] || {}).taxPaidVia !== 'escrow');
+    const selfPay = propHolders().filter(h => ((od.recs || {})[h.slug] || {}).taxPaidVia !== 'escrow');
     if (selfPay.length) [y, y + 1].forEach(yy => {
       push({ id: 'tax-h1-' + yy, due: lastDayOf(yy, 2), title: 'Property taxes: first half (or pay all by April 30)', sub: selfPay.length + ' propert' + (selfPay.length === 1 ? 'y' : 'ies') + ' not marked as paid by mortgage escrow.', kind: 'tax' });
       push({ id: 'tax-h2-' + yy, due: yy + '-06-15', title: 'Property taxes: second half', sub: 'Only if you paid the first half by February 28.', kind: 'tax' });
@@ -4829,23 +4843,25 @@
     // 1099s
     [y, y + 1].forEach(yy => push({ id: '1099-' + yy, due: yy + '-01-31', title: 'Send 1099-NEC forms for ' + (yy - 1), sub: 'To any non-employee (repairs, cleaning, lawn) paid ' + (yy - 1 >= 2026 ? '$2,000' : '$600') + ' or more that year. Ask your CPA if unsure.', kind: '1099' }));
     // insurance renewals
-    PROPERTIES.forEach(p => { const r = (od.recs || {})[propSlug(p)]; if (r && r.insRenews) push({ id: 'ins-' + propSlug(p) + '-' + r.insRenews, due: r.insRenews, title: 'Insurance renews: ' + p.street + (p.unit ? ', ' + p.unit : ''), sub: (r.insCarrier || 'Landlord policy') + '. Check the price and coverage, then enter the next renewal date.', kind: 'ins', href: '#/owner/prop/' + propSlug(p) }); });
+    propHolders().forEach(h => { const r = (od.recs || {})[h.slug]; if (r && r.insRenews) push({ id: 'ins-' + h.slug + '-' + r.insRenews, due: r.insRenews, title: 'Insurance renews: ' + h.name, sub: (r.insCarrier || 'Landlord policy') + '. Check the price and coverage, then enter the next renewal date.', kind: 'ins', href: '#/owner/prop/' + h.slug }); });
     // LLC periodic reports (due by the end of the month the LLC was formed)
     ENTITIES.filter(owIsCo).forEach(name => { const l = (od.llcs || {})[name]; if (!l || !l.reportMonth) return;
       [y, y + 1].forEach(yy => push({ id: 'llc-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + yy, due: lastDayOf(yy, l.reportMonth), title: 'LLC annual report: ' + name, sub: 'File the periodic report with the Colorado Secretary of State by the end of ' + OW_MONTHS[l.reportMonth - 1] + ' so it stays in good standing.', kind: 'llc', href: '#/owner/llc/' + encodeURIComponent(name) })); });
     // the owner's own reminders
     (od.todos || []).forEach(t => { if (t.done && t.repeat === 'none') { if (t.doneAt && t.doneAt < addDaysISO(today, -60)) return; }
-      out.push({ id: 'todo:' + t.id, todo: t, due: t.due, title: t.title, sub: (t.repeat !== 'none' ? 'Repeats every ' + (t.repeat === 'monthly' ? 'month' : 'year') + '. ' : '') + (t.prop ? (PROPERTIES.find(p => propSlug(p) === t.prop) || {}).street || '' : 'Your reminder'), kind: 'todo', done: t.done }); });
+      out.push({ id: 'todo:' + t.id, todo: t, due: t.due, title: t.title, sub: (t.repeat !== 'none' ? 'Repeats every ' + (t.repeat === 'monthly' ? 'month' : 'year') + '. ' : '') + (t.prop ? (propHolders().find(h => h.slug === t.prop) || {}).name || '' : 'Your reminder'), kind: 'todo', done: t.done }); });
     return out.sort((a, b) => a.due.localeCompare(b.due));
   }
   // Paperwork problems worth a look: who owns it vs. whose name is on the lease, missing basics
   function propIssues(od, book) {
     const out = []; const recs = (od || {}).recs || {};
-    PROPERTIES.forEach(p => {
-      const r = recs[propSlug(p)] || {}; const owner = r.recordOwner || p.entity;
-      const lease = (book || []).filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')) || (!p.unit && pfNorm(i.property) === pfNorm(p.street)));
-      if (lease && lease.entity && owner && pfNorm(lease.entity) !== pfNorm(owner) && pfNorm(lease.entity) !== pfNorm(r.agent || ''))
-        out.push({ slug: propSlug(p), msg: p.street + ': the lease is in ' + lease.entity + '\'s name, but the owner on record is ' + owner, lvl: 'bad' });
+    propHolders().forEach(h => {
+      const r = recs[h.slug] || {}; const owner = r.recordOwner || h.p.entity;
+      h.units.forEach(p => {
+        const lease = (book || []).filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')) || (!p.unit && pfNorm(i.property) === pfNorm(p.street)));
+        if (lease && lease.entity && owner && pfNorm(lease.entity) !== pfNorm(owner) && pfNorm(lease.entity) !== pfNorm(r.agent || ''))
+          out.push({ slug: h.slug, msg: p.street + (p.unit ? ', ' + p.unit : '') + ': the lease is in ' + lease.entity + '\'s name, but the owner on record is ' + owner, lvl: 'bad' });
+      });
     });
     return out;
   }
@@ -4886,17 +4902,17 @@
   }
   function owProps(od, book) {
     const issues = propIssues(od, book); const recs = od.recs || {};
-    const groups = {}; PROPERTIES.forEach(p => { const o = (recs[propSlug(p)] || {}).recordOwner || p.entity || 'No owner set'; (groups[o] = groups[o] || []).push(p); });
+    const groups = {}; propHolders().forEach(h => { const o = (recs[h.slug] || {}).recordOwner || h.p.entity || 'No owner set'; (groups[o] = groups[o] || []).push(h); });
     const removed = (od.props && od.props.removed) || [];
     const body = `
       <p style="font-size:1.1rem;margin-top:0;">Every property, grouped by who owns it. Tap one to see or change its records.</p>
       <button class="btn ow-big ow-gold-btn" onclick="goHash('#/owner/prop-new')">&#43; Add a property</button>
       ${Object.keys(groups).sort().map(o => `
         <div class="ow-llc"><strong>${esc(o)}</strong>${owIsCo(o) ? `<button class="btn" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;" onclick="goHash('#/owner/llc/${encodeURIComponent(o)}')">LLC details</button>` : ''}</div>
-        ${groups[o].map(p => { const sl = propSlug(p); const r = recs[sl] || {}; const iss = issues.filter(i => i.slug === sl);
-          const lease = book.filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')));
-          return `<a class="ow-row" href="#/owner/prop/${sl}" onclick="goHash('#/owner/prop/${sl}');return false;"><strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong>
-            <span class="ow-sub">${esc(propCity(p))}${lease ? ' &middot; ' + esc(lease.tenant) : ' &middot; No lease on file'}</span>
+        ${groups[o].map(h => { const p = h.p; const sl = h.slug; const r = recs[sl] || {}; const iss = issues.filter(i => i.slug === sl);
+          const cur = book.filter(i => i.current); const ls = h.units.map(u => cur.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || '')))).filter(Boolean);
+          return `<a class="ow-row" href="#/owner/prop/${sl}" onclick="goHash('#/owner/prop/${sl}');return false;"><strong>${esc(h.name)}</strong>
+            <span class="ow-sub">${h.group ? esc(h.detail) + ' &middot; ' + ls.length + ' of ' + h.units.length + ' units rented' : esc(propCity(p)) + (ls[0] ? ' &middot; ' + esc(ls[0].tenant) : ' &middot; No lease on file')}</span>
             ${iss.map(i => `<span class="ow-flag">&#9888; ${esc(i.msg)}</span>`).join('')}
             ${r.insRenews ? `<span class="ow-ok">Insurance renews ${esc(fmtDate(r.insRenews))}</span>` : `<span class="ow-sub" style="margin-top:0.3rem;">No insurance date yet</span>`}</a>`; }).join('')}`).join('')}
       ${removed.length ? `<div class="ow-sec">Removed properties</div>${removed.map(sl => { const p = BASE_PROPERTIES.find(x => propSlug(x) === sl); return p ? `<div class="ow-row" style="opacity:0.8;"><strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong><button class="btn" style="margin-top:0.5rem;font-size:1rem;border:1px solid #C9962E;" data-restore="${sl}">Put it back</button></div>` : ''; }).join('')}` : ''}`;
@@ -4928,12 +4944,15 @@
     });
   }
   function owProp(od, book, slug) {
-    const p = PROPERTIES.find(x => propSlug(x) === slug); if (!p) { goHash('#/owner/props'); return; }
-    const r = (od.recs || {})[slug] || {}; const iss = propIssues(od, book).filter(i => i.slug === slug);
-    const lease = book.filter(i => i.current).find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')));
+    const h = propHolders().find(x => x.slug === slug); if (!h) { goHash('#/owner/props'); return; }
+    const p = h.p; const r = (od.recs || {})[slug] || {}; const iss = propIssues(od, book).filter(i => i.slug === slug);
+    const curB = book.filter(i => i.current);
+    const lease = h.group ? null : curB.find(i => pfNorm(i.property) === pfNorm(p.street + ' ' + (p.unit || '')));
+    const unitList = h.group ? h.units.map(u => { const l = curB.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || ''))); return `<li>${esc(u.street + (u.unit ? ', ' + u.unit : ''))}: ${l ? esc(l.tenant) : 'vacant'}</li>`; }).join('') : '';
     const f = (id, label, val, ph, type, hint) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type || 'text'}" value="${esc(val || '')}" placeholder="${esc(ph || '')}">${hint ? `<p class="hint" style="margin:0.3rem 0 0;">${hint}</p>` : ''}</div>`;
     const body = `
-      <p style="font-size:1.1rem;margin-top:0;">${esc(p.cityZip)}${lease ? '<br>Tenant: <strong>' + esc(lease.tenant) + '</strong>' + (lease.entity ? ' &middot; lease is in <strong>' + esc(lease.entity) + '</strong>\'s name' : '') : '<br>No lease on file'}</p>
+      <p style="font-size:1.1rem;margin-top:0;">${h.group ? esc(h.detail) + '<br>One property, one mortgage, ' + h.units.length + ' units. Each unit keeps its own lease.' : esc(p.cityZip) + (lease ? '<br>Tenant: <strong>' + esc(lease.tenant) + '</strong>' + (lease.entity ? ' &middot; lease is in <strong>' + esc(lease.entity) + '</strong>\'s name' : '') : '<br>No lease on file')}</p>
+      ${h.group ? `<details class="ow-card" style="margin-bottom:0.8rem;"><summary style="cursor:pointer;font-weight:700;font-size:1.05rem;color:#6E1F2F;">See the ${h.units.length} units</summary><ul style="margin:0.6rem 0 0;padding-left:1.2rem;line-height:1.7;color:var(--ink);">${unitList}</ul></details>` : ''}
       ${iss.map(i => `<div class="ask-warn" style="font-size:1.02rem;">&#9888; ${esc(i.msg)}. Leases, notices and court papers should be in the owner's name, or say the company is the owner's managing agent. A court objected to this at Deerfield.</div>`).join('')}
       <div class="ow-sec" style="margin-top:0.8rem;">Who owns it and who signs</div>
       ${f('pr-owner', 'Owner on the deed', r.recordOwner || p.entity, 'Exact name from county records', 'text', 'Check it on the county assessor site if you&rsquo;re not sure.')}
@@ -4952,18 +4971,18 @@
       <div class="ow-sec">Remove</div>
       <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
       <button class="btn ow-big ow-danger" id="pr-del">Remove this property</button>`;
-    app.innerHTML = owShell(esc(p.street) + (p.unit ? ', ' + esc(p.unit) : ''), body, '#/owner/props'); window.scrollTo(0, 0);
+    app.innerHTML = owShell(esc(h.name), body, '#/owner/props'); window.scrollTo(0, 0);
     document.getElementById('pr-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
       try { await ownerPost({ action: 'rec', slug, rec: { recordOwner: v('pr-owner'), agent: v('pr-agent'), signer: v('pr-signer'), county: v('pr-county'), parcel: v('pr-parcel'), insCarrier: v('pr-carrier'), insPolicy: v('pr-policy'), insRenews: v('pr-renews'), insPremium: v('pr-prem'), taxPaidVia: v('pr-tax'), hoa: v('pr-hoa'), hoaDue: v('pr-hoadue'), notes: v('pr-notes') } });
         trToast('Saved.'); this.disabled = false; this.textContent = 'Save'; }
       catch (e) { const er = document.getElementById('pr-err'); er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; }
     });
-    document.getElementById('pr-del').addEventListener('click', () => ownerConfirm({ body: `This removes <strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong> from the property lists. Its leases, receipts and eviction files stay. You can put it back later from Properties and LLCs.`, yes: 'Yes, remove it',
-      onNo: () => owProp(od, book, slug), onYes: async () => { const j = await ownerPost({ action: 'prop-remove', slug }); applyOwnerProps(j.props); trToast('Property removed.'); goHash('#/owner/props'); } }));
+    document.getElementById('pr-del').addEventListener('click', () => ownerConfirm({ body: `This removes <strong>${esc(h.name)}</strong>${h.group ? ' and all ' + h.units.length + ' of its units' : ''} from the property lists. Its leases, receipts and eviction files stay. You can put it back later from Properties and LLCs.`, yes: 'Yes, remove it',
+      onNo: () => owProp(od, book, slug), onYes: async () => { let j; for (const u of h.units) j = await ownerPost({ action: 'prop-remove', slug: propSlug(u) }); applyOwnerProps(j.props); trToast('Property removed.'); goHash('#/owner/props'); } }));
   }
   function owLlc(od, name) {
-    const l = (od.llcs || {})[name] || {}; const props = PROPERTIES.filter(p => (((od.recs || {})[propSlug(p)] || {}).recordOwner || p.entity) === name);
+    const l = (od.llcs || {})[name] || {}; const props = propHolders().filter(h => (((od.recs || {})[h.slug] || {}).recordOwner || h.p.entity) === name).map(h => h.p);
     const body = `
       <p style="font-size:1.1rem;margin-top:0;">Owns: ${props.map(p => esc(p.street + (p.unit ? ', ' + p.unit : ''))).join('; ') || 'no properties yet'}.</p>
       <div class="field"><label for="ll-month">Month it was formed (its annual report is due by the end of this month)</label><select id="ll-month"><option value="">Not sure</option>${OW_MONTHS.map((m, i) => `<option value="${i + 1}"${l.reportMonth === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>
@@ -5028,7 +5047,7 @@
       <div class="field"><label for="rm-title">What do you need to remember?</label><input id="rm-title" value="${esc(t.title)}" placeholder="Example: Call insurance about the roof claim"></div>
       <div class="field"><label for="rm-due">When</label><input id="rm-due" type="date" value="${esc(t.due)}"></div>
       <div class="field"><label for="rm-rep">Repeat</label><select id="rm-rep"><option value="none">Just once</option><option value="monthly"${t.repeat === 'monthly' ? ' selected' : ''}>Every month</option><option value="yearly"${t.repeat === 'yearly' ? ' selected' : ''}>Every year</option></select></div>
-      <div class="field"><label for="rm-prop">For a property? (optional)</label><select id="rm-prop"><option value="">No particular property</option>${PROPERTIES.map(p => `<option value="${propSlug(p)}"${t.prop === propSlug(p) ? ' selected' : ''}>${esc(p.street + (p.unit ? ', ' + p.unit : ''))}</option>`).join('')}</select></div>
+      <div class="field"><label for="rm-prop">For a property? (optional)</label><select id="rm-prop"><option value="">No particular property</option>${propHolders().map(h => `<option value="${h.slug}"${t.prop === h.slug ? ' selected' : ''}>${esc(h.name)}</option>`).join('')}</select></div>
       <p class="error-text" id="rm-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="rm-save">${t.id ? 'Save changes' : 'Add reminder'}</button>`;
     app.innerHTML = owShell(t.id ? 'Change reminder' : 'Add a reminder', body, '#/owner/deadlines'); window.scrollTo(0, 0);
@@ -5276,22 +5295,27 @@
 
   function pfRows() {
     const cur = (pfCache.book || []).filter(i => i.current);
-    return PROPERTIES.map(p => {
-      const slug = pfSlug(p);
+    const leaseFor = (p) => {
       const want = pfNorm(p.street + ' ' + (p.unit || ''));
       // A unit-less property must not swallow its own units' leases.
-      const lease = cur.find(i => pfNorm(i.property) === want) ||
-        (p.unit ? null : cur.find(i => pfNorm(i.property) === pfNorm(p.street)));
-      return { p, slug, lease: lease || null, rec: (pfCache.recs || {})[slug] || null };
+      return cur.find(i => pfNorm(i.property) === want) || (p.unit ? null : cur.find(i => pfNorm(i.property) === pfNorm(p.street))) || null;
+    };
+    const recs = pfCache.recs || {};
+    return propHolders().map(h => {
+      const units = h.units.map(u => ({ u, lease: leaseFor(u) }));
+      let rec = recs[h.slug] || null;
+      if (!rec && h.group) { const u = h.units.find(x => recs[pfSlug(x)]); if (u) rec = recs[pfSlug(u)]; } // a loan typed on one unit before grouping
+      return { p: h.p, slug: h.slug, group: h.group || '', detail: h.detail || '', units, lease: h.group ? null : units[0].lease, rec };
     });
   }
 
   function pfDraw() {
     const rows = pfRows();
     let tRent = 0, tPay = 0, tBal = 0, tVal = 0, occupied = 0;
+    let totalUnits = 0;
     rows.forEach(r => {
-      const rent = parseFloat(r.lease && r.lease.rent) || 0;
-      if (r.lease) { occupied++; tRent += rent; }
+      totalUnits += r.units.length;
+      r.units.forEach(x => { if (x.lease) { occupied++; tRent += parseFloat(x.lease.rent) || 0; } });
       const l = pfLoan(r.rec);
       if (r.rec && r.rec.payment) tPay += parseFloat(r.rec.payment) || 0;
       if (l) tBal += l.balance;
@@ -5305,7 +5329,8 @@
 
     const row = (r) => {
       const l = pfLoan(r.rec);
-      const rent = parseFloat(r.lease && r.lease.rent) || 0;
+      const rent = r.units.reduce((t, x) => t + (parseFloat(x.lease && x.lease.rent) || 0), 0);
+      const rented = r.units.filter(x => x.lease).length;
       const pay = parseFloat(r.rec && r.rec.payment) || 0;
       const val = parseFloat(r.rec && r.rec.value) || 0;
       const flow = rent && pay ? rent - pay : null;
@@ -5332,9 +5357,10 @@
         <div style="display:flex;gap:0.75rem;align-items:flex-start;">
           <div style="flex:1 1 auto;min-width:0;">
             <div style="font-weight:700;">${esc(r.p.street)}${r.p.unit ? ' · ' + esc(r.p.unit) : ''}</div>
-            <div class="hint" style="margin:0;">${esc(propCity(r.p))} · ${esc(r.p.entity || '')}</div>
-            <div style="margin-top:0.35rem;">${r.lease ? esc(r.lease.tenant) : '<span style="color:var(--slate);">No tenant on file</span>'}</div>
-            <div class="hint" style="margin:0;">${term}</div>
+            <div class="hint" style="margin:0;">${r.group ? esc(r.detail) : esc(propCity(r.p))} · ${esc(r.p.entity || '')}</div>
+            ${r.group ? `<div style="margin-top:0.35rem;">${rented} of ${r.units.length} units rented</div><div class="hint" style="margin:0;">One property, one mortgage</div>`
+              : `<div style="margin-top:0.35rem;">${r.lease ? esc(r.lease.tenant) : '<span style="color:var(--slate);">No tenant on file</span>'}</div>
+            <div class="hint" style="margin:0;">${term}</div>`}
           </div>
           <div style="flex:0 0 auto;display:flex;flex-direction:column;gap:0.35rem;">
             ${r.lease ? `<button class="btn btn-ghost" style="padding:0.4rem 0.65rem;font-size:0.82rem;" onclick="goHash('#/renewals/${encodeURIComponent(r.lease.key)}')">Lease</button>` : ''}
@@ -5342,6 +5368,10 @@
           </div>
         </div>
         ${figs.length ? `<div style="display:flex;flex-wrap:wrap;gap:0.3rem 1.1rem;margin-top:0.6rem;padding-top:0.55rem;border-top:1px solid var(--line);font-size:0.92rem;">${figs.join('')}</div>` : ''}
+        ${r.group ? `<details style="margin-top:0.6rem;"><summary style="cursor:pointer;font-weight:600;">See the ${r.units.length} units</summary>
+          ${r.units.map(x => `<div style="display:flex;justify-content:space-between;gap:0.6rem;align-items:center;padding:0.45rem 0;border-top:1px solid var(--line);">
+            <div style="min-width:0;"><strong>${esc(x.u.street.replace(/ Street$| Dr$/, ''))}${x.u.unit ? ' · ' + esc(x.u.unit) : ''}</strong><br><span class="hint" style="margin:0;">${x.lease ? esc(x.lease.tenant) + (x.lease.rent ? ' · ' + pfMoney0(parseFloat(x.lease.rent) || 0) : '') + (x.lease.endDate ? ' · ends ' + fmtDate(x.lease.endDate) : ' · month to month') : 'Vacant'}</span></div>
+            ${x.lease ? `<button class="btn btn-ghost" style="padding:0.35rem 0.6rem;font-size:0.8rem;" onclick="goHash('#/renewals/${encodeURIComponent(x.lease.key)}')">Lease</button>` : ''}</div>`).join('')}</details>` : ''}
         <div id="pf-ed-${r.slug}" style="display:none;"></div>
       </div>`;
     };
@@ -5352,8 +5382,8 @@
       <p class="hint">Every property, who's in it, when their lease is up, and what it costs to hold. Loan figures are the ones you type in &mdash; the amount owed is carried forward from your last statement, so it's an estimate, not the payoff quote.</p>
 
       <div class="card"><div style="display:flex;flex-wrap:wrap;gap:1rem;">
-        ${stat('Properties', PROPERTIES.length)}
-        ${stat('Occupied', occupied + ' of ' + PROPERTIES.length)}
+        ${stat('Properties', rows.length)}
+        ${stat('Units rented', occupied + ' of ' + totalUnits)}
         ${stat('Rent / mo', pfMoney0(tRent))}
         ${stat('Payments / mo', pfMoney0(tPay))}
         ${stat('Net / mo', (net < 0 ? '-' : '+') + pfMoney0(Math.abs(net)), net < 0 ? 'var(--danger)' : 'var(--success)')}
