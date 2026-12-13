@@ -21,7 +21,12 @@ jobs:
           mkdir -p /tmp/out && cd /tmp/out
           curl -sSL -A "Mozilla/5.0" -o safmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_safmrs.xlsx" || true
           curl -sSL -A "Mozilla/5.0" -o fmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_FMRs.xlsx" || true
-          ls -la
+          ls -la; file safmr.xlsx fmr.xlsx; head -c 600 safmr.xlsx | strings | head -20
+          AG="https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/HUD_PDR_Small_Area_Fair_Market_Rents/FeatureServer"
+          curl -sSL "$AG?f=json" -o ag_service.json || true
+          curl -sSL "$AG/1?f=json" -o ag_layer1.json || true
+          curl -sSL "$AG/1/query?where=1%3D1&outFields=*&resultRecordCount=2&f=json" -o ag_sample.json || true
+          curl -sSL "$AG/0/query?where=1%3D1&outFields=*&resultRecordCount=2&f=json" -o ag_sample0.json || true
           python3 - <<'PY'
           import openpyxl, json
           out = {"safmr": {}, "headers": [], "fmr": []}
@@ -55,5 +60,5 @@ jobs:
         run: |
           cd /tmp/out
           git init -q && git config user.name "data-bot" && git config user.email "data-bot@users.noreply.github.com"
-          git checkout -q -b data-out && git add safmr_co.json && git commit -qm "SAFMR data"
+          git checkout -q -b data-out && rm -f safmr.xlsx fmr.xlsx && git add -A && git commit -qm "SAFMR data"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/data-out
