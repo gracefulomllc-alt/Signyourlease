@@ -3493,6 +3493,8 @@
         b.href = 'mailto:' + encodeURIComponent(em) + '?subject=' + encodeURIComponent('Your lease at ' + L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : '')) + '&body=' + encodeURIComponent(text);
       }
       saveContact();
+      const prop = L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : ''); const all = L.tenants.join(' and ');
+      tLog({ pid: tenantPid(prop, all), property: prop, tenant: all, kind: b.dataset.msg === 'sms' ? 'text' : 'email', title: (b.dataset.msg === 'sms' ? 'Text' : 'Email') + ' to ' + (L.tenants[i] || 'tenant') + ' about the lease renewal', detail: text });
     }));
   }
   function rnReview(ctx) {
@@ -4675,8 +4677,8 @@
     .ow-wrap:not(.ow-form) .ow-intro{}
     .ow-bar-brand{display:inline-flex;align-items:center;gap:0.6rem;text-decoration:none;font-family:'Playfair Display',serif;font-size:2.15rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#F1D58E;}
     .ow-bb{display:flex;flex-direction:column;align-items:center;line-height:1;} .ow-bb small{font-family:'Inter',sans-serif;font-size:0.82rem;letter-spacing:0.38em;color:#FFF1D6;margin-top:0.2rem;font-weight:600;}
-    .ow-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.35rem;margin-top:0.5rem;}
-    @media(min-width:720px){.ow-nav{grid-template-columns:repeat(8,minmax(0,1fr));}}
+    .ow-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.35rem;margin-top:0.5rem;}
+    @media(min-width:720px){.ow-nav{grid-template-columns:repeat(9,minmax(0,1fr));}}
     .ow-nav a{display:flex;flex-direction:column;align-items:center;gap:0.1rem;text-decoration:none;color:#F6E7C8;font-size:0.9rem;font-weight:600;padding:0.4rem 0.1rem;border-radius:10px;border:1px solid rgba(232,196,120,0.3);background:rgba(255,248,236,0.05);}
     .ow-nav a span{font-size:1.25rem;line-height:1.1;color:#E8C478;}
     .ow-nav a.on{background:linear-gradient(180deg,#F1D58E,#C9962E);color:#3E0F1A;border-color:#F1D58E;} .ow-nav a.on span{color:#3E0F1A;}
@@ -4796,7 +4798,7 @@
   const setOwnerMode = (on) => { try { if (on) localStorage.setItem('ld_owner_mode', '1'); else localStorage.removeItem('ld_owner_mode'); } catch (e) {} };
   window.exitOwner = () => { setOwnerMode(false); goHash(''); };
   const OW_NAV = [
-    ['#/owner', '&#9733;', 'Dashboard'], ['#/owner/props', '&#8962;', 'Properties'], ['#/owner/deadlines', '&#128197;', 'Deadlines'], ['#/evict', '&#9878;', 'Evictions'],
+    ['#/owner', '&#9733;', 'Dashboard'], ['#/owner/props', '&#8962;', 'Properties'], ['#/owner/tenants', '&#128100;', 'Tenants'], ['#/owner/deadlines', '&#128197;', 'Deadlines'], ['#/evict', '&#9878;', 'Evictions'],
     ['#/renewals', '&#128196;', 'Leases'], ['#/receipts', '&#36;', 'Receipts'], ['#/portfolio', '&#128200;', 'Portfolio'], ['#/owner/more', '&#9776;', 'Everything'],
   ];
   function drawOwnerBar(hash, authed) {
@@ -4930,6 +4932,7 @@
         <div class="ow-sec">Owner records</div>
         <p class="ow-intro">The paperwork side of owning: deeds, insurance, taxes, LLCs.</p>
         <div class="ow-grid">
+          ${tileO('#/owner/tenants', '&#128100;', 'Tenants', 'Every tenant by address: phone, email, make a notice, text or email them, and a history of everything sent', false)}
           ${tileO('#/owner/deadlines', dlSoon, 'Deadlines and reminders', 'Due in the next 60 days: property taxes, insurance renewals, LLC annual reports, 1099s, and reminders you add', dlLate > 0)}
           ${tileO('#/owner/props', issues.length || '&#10003;', 'Properties and LLCs', (issues.length ? issues.length + ' need a look. ' : '') + 'Each property\'s owner, who signs, insurance, mortgage, leases, and papers', issues.length > 0)}
         </div>
@@ -5067,6 +5070,16 @@
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
     if (path === 'more') return owMore();
+    if (path === 'tenants' || path === 'tenant-new' || /^tenant(-log|-notice)?\//.test(path)) {
+      window.__ownerRecs = od.recs || window.__ownerRecs;
+      if (path === 'tenant-new') return owTenantNew();
+      let list; try { list = await tpLoad(); } catch (e) { app.innerHTML = owShell('Tenants', '<p class="error-text">' + esc(e.message) + '</p>'); return; }
+      if (path === 'tenants') return owTenants(list);
+      const m = path.match(/^tenant(-log|-notice)?\/(.+)$/); const pid = decodeURIComponent(m[2]);
+      if (m[1] === '-log') return owTenantLog(list, pid);
+      if (m[1] === '-notice') return owTenantNotice(list, pid);
+      return owTenant(list, pid);
+    }
     if (path === 'rl') return owRocket(book);
     if (path === 'upload') return owUploadPick(book);
     if (path === 'remind-new') return owRemind(od, null);
@@ -5199,7 +5212,7 @@
   const D_DATE = '(\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.]\\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})';
   const INSURERS = ['State Farm', 'Allstate', 'Farmers', 'American Family', 'Liberty Mutual', 'Travelers', 'USAA', 'Nationwide', 'Progressive', 'Safeco', 'Foremost', 'Obie', 'Steadily', 'Hippo', 'Lemonade', 'Kin', 'Openly', 'National General', 'Mercury', 'Auto-Owners', 'Chubb', 'The Hartford', 'Erie', 'Encompass', 'Homesite', 'Stillwater', 'American Modern', 'Philadelphia', 'Cincinnati', 'Pure', 'Shelter', 'COUNTRY Financial', 'Kemper', 'Universal', 'Assurant', 'Westfield', 'Selective', 'Amica', 'Grange', 'Pemco', 'Bristol West', 'Clearcover', 'Germania', 'Branch'];
   const LENDERS = ['Rocket Mortgage', 'Mr. Cooper', 'Nationstar', 'Wells Fargo', 'Chase', 'JPMorgan Chase', 'PennyMac', 'Freedom Mortgage', 'Lakeview', 'loanDepot', 'Newrez', 'Shellpoint', 'U.S. Bank', 'US Bank', 'Bank of America', 'Flagstar', 'Carrington', 'Guild Mortgage', 'Ent Credit Union', 'Navy Federal', 'USAA', 'Truist', 'PNC', 'Cenlar', 'Dovenmuehle', 'RoundPoint', 'Planet Home Lending', 'Specialized Loan Servicing', 'Fifth Third', 'Midland Mortgage', 'Selene', 'Caliber', 'Citizens', 'AmeriHome', 'Sun West', 'Union Home', 'Movement Mortgage', 'CrossCountry', 'Fairway', 'NewRez', 'Lima One', 'Kiavi', 'Visio', 'Sierra Pacific', 'Arvest', 'Academy Mortgage', 'Canvas Credit Union', 'Bellco', 'Elevations', 'FirstBank', 'Alpine Bank', 'Colorado Housing and Finance', 'CHFA', 'Servbank', 'Valon'];
-  function readOwnerDoc(raw) {
+  function readOwnerDoc(raw, prefer) {
     const t = String(raw || '').replace(/\r/g, '').replace(/[|]/g, ' ').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
     const flat = t.replace(/\s+/g, ' ');
     const low = flat.toLowerCase();
@@ -5211,7 +5224,8 @@
       deed: count(['grantee', 'grantor', 'warranty deed', 'quitclaim', 'special warranty', 'reception', 'clerk and recorder', 'conveys', 'documentary fee', 'legal description']),
       llc: count(['secretary of state', 'registered agent', 'periodic report', 'articles of organization', 'limited liability company', 'formation date', 'good standing', 'principal office', 'id number', 'entity status']),
     };
-    const kind = Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
+    let kind = Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
+    if (prefer && scores[prefer] > 0) kind = prefer;
     if (!scores[kind]) return { kind: '', label: 'a document I could not identify', f: {} };
     const f = {};
     const money = (re) => { const m = re.exec(flat); return m ? m[m.length - 1].replace(/[$,\s]/g, '') : ''; };
@@ -5434,13 +5448,382 @@
   function owMore() {
     const g = (title, items) => `<div class="ow-sec">${title}</div><div class="ow-grid">${items.map(([h, l, sub]) => `<a class="ow-tile" href="${h}" onclick="goHash('${h}');return false;"><span class="ow-n">${l[0]}</span><span class="ow-l">${l[1]}</span><span class="ow-s">${sub}</span></a>`).join('')}</div>`;
     const body = `<p style="font-size:1.1rem;margin-top:0;">Every tool in one place. Each one opens inside the Owner site.</p>
-      ${g('Leases and tenants', [['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
+      ${g('Leases and tenants', [['#/owner/tenants', ['&#128100;', 'Tenants'], 'Phone, email, notices, and everything sent'], ['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
       ${g('Money', [['#/receipt', ['&#43;', 'Create a receipt'], 'Rent, partial, or deposit'], ['#/receipts', ['&#36;', 'Find a receipt'], 'Every receipt by property'], ['#/portfolio', ['&#128200;', 'Portfolio'], 'Mortgages, values, what is owed']])}
       ${g('Evictions', [['#/evict', ['&#9878;', 'Eviction notices'], 'Current evictions and new notices'], ['#/evict/files', ['&#128194;', 'All eviction files'], 'Past evictions and records']])}
       ${g('Properties', [['#/owner/props', ['&#8962;', 'Properties and LLCs'], 'Owners, signers, insurance'], ['#/owner/prop-new', ['&#43;', 'Add a property'], 'Bought a new one'], ['#/listings', ['&#9873;', 'Website listings'], 'What shows as available'], ['#/inquiries', ['&#9993;', 'Inquiries'], 'People asking to rent or buy']])}
       ${g('Reminders', [['#/owner/deadlines', ['&#128197;', 'Deadlines'], 'Taxes, insurance, LLC reports'], ['#/owner/remind-new', ['&#43;', 'Add a reminder'], 'Anything you need to remember']])}`;
     app.innerHTML = owShell('Everything', body); window.scrollTo(0, 0);
   }
+  // ======================= TENANT PROFILES (owner dashboard) =======================
+  // One profile per tenancy: who they are, how to reach them, and everything sent or done, newest first.
+  const tpNorm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  const tpLast = (s) => { const w = String(s || '').trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
+  function tenantPid(property, tenant) { return tpNorm(property) + '|' + tpLast(String(tenant || '').split(' and ')[0]); }
+  window.tenantPid = tenantPid;
+  // add a line to a tenant's history; never blocks what the person is doing
+  function tLog(e) {
+    if (!e || !e.pid) return Promise.resolve(null);
+    if (e.date === todayISO()) { e = { ...e }; delete e.date; } // today's entries keep the exact time
+    return fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'log', by: tpBy(), ...e }) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+  window.tLog = tLog;
+  function tpBy() { return ownerCode() ? 'Owner' : 'Staff'; }
+  async function tpLoad() {
+    const r = await fetch('/api/tenants?key=' + encodeURIComponent(staffKey())); if (!r.ok) throw new Error('Could not load tenants.');
+    return (await r.json()).profiles || [];
+  }
+  const TP_ICON = { notice: '&#128220;', text: '&#128172;', email: '&#9993;', call: '&#128222;', innago: '&#128241;', letter: '&#9993;', visit: '&#128682;', note: '&#128221;', contact: '&#128100;', lease: '&#128196;', eviction: '&#9878;', receipt: '&#36;', change: '&#9998;' };
+  const TP_KIND_LABEL = { notice: 'Notice', text: 'Text', email: 'Email', call: 'Phone call', innago: 'Innago message', letter: 'Letter or mail', visit: 'Visit or door hanger', note: 'Note', contact: 'Contact info', lease: 'Lease', eviction: 'Eviction', receipt: 'Receipt', change: 'Lease change' };
+  const tpNames = (p) => (p.names && p.names.filter(Boolean).length ? p.names.filter(Boolean) : String(p.tenant || '').split(/\s+and\s+/).filter(Boolean));
+  const tpFirst = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+  const tpDay = (ts) => ts ? new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const tpCity = (p) => String(p.cityZip || '').split(',')[0];
+  const tpTel = (v) => String(v || '').replace(/[^\d+]/g, '');
+  const TP_CSS = `<style id="tp-css">
+    .tp-search{width:100%;font-size:1.15rem;padding:0.85rem 1rem;border:1.5px solid #E1C37E;border-radius:12px;background:#fff;margin-bottom:0.8rem;}
+    .tp-row .tp-addr{display:block;font-size:1.3rem;font-weight:700;color:#5E1626;line-height:1.3;}
+    .tp-row .tp-who{display:block;font-size:1.08rem;font-weight:600;color:var(--ink);margin-top:0.1rem;}
+    .tp-pill{display:inline-block;font-size:0.82rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;padding:0.12rem 0.5rem;border-radius:999px;background:#F3E6CC;color:#6E1F2F;margin-right:0.3rem;}
+    .tp-pill.red{background:#8F2B3D;color:#FFF3E6;} .tp-pill.green{background:#DDEFE3;color:#1F5A39;}
+    .tp-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.55rem;margin:0.4rem 0 0.2rem;}
+    @media(min-width:720px){.tp-acts{grid-template-columns:repeat(5,minmax(0,1fr));}}
+    .tp-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.15rem;min-height:84px;font-size:1.02rem;font-weight:700;border-radius:14px;border:1.5px solid #E1C37E;background:#FFFDF9;color:#5E1626;text-decoration:none;cursor:pointer;padding:0.5rem;text-align:center;}
+    .tp-act span{font-size:1.6rem;line-height:1;} .tp-act.gold{background:linear-gradient(180deg,#F3D998,#D9AE4F);border-color:#B98A2A;color:#3E0F1A;}
+    .tp-h{display:flex;gap:0.8rem;padding:0.85rem 0;border-bottom:1px solid #EFE2CC;}
+    .tp-h:last-child{border-bottom:none;} .tp-h .ic{flex:none;width:2.4rem;height:2.4rem;border-radius:50%;background:#F7EBD3;display:flex;align-items:center;justify-content:center;font-size:1.2rem;}
+    .tp-h strong{display:block;font-size:1.08rem;line-height:1.35;} .tp-h .meta{font-size:0.95rem;color:var(--ink-soft);margin-top:0.1rem;}
+    .tp-h .det{white-space:pre-wrap;font-size:0.98rem;margin-top:0.3rem;color:var(--ink);background:#FBF6EC;border-radius:8px;padding:0.5rem 0.65rem;max-height:14rem;overflow:auto;}
+    .tp-h .lk{display:inline-block;margin-top:0.35rem;margin-right:0.8rem;font-weight:700;color:#8F2B3D;font-size:0.98rem;}
+    .tp-filter{display:flex;flex-wrap:wrap;gap:0.4rem;margin:0 0 0.6rem;} .tp-filter button{font-size:0.95rem;padding:0.4rem 0.8rem;border-radius:999px;border:1px solid #E1C37E;background:#fff;color:#6E1F2F;font-weight:600;cursor:pointer;}
+    .tp-filter button.on{background:#6E1F2F;color:#FFF3E6;border-color:#6E1F2F;}
+    .tp-doc{background:#fff;border:1px solid #E6CFA5;border-radius:12px;padding:1.4rem 1.3rem;color:#111;font-family:Georgia,serif;font-size:1.02rem;line-height:1.55;}
+    .tp-doc h2{text-align:center;font-size:1.35rem;margin:0 0 0.9rem;letter-spacing:0.03em;} .tp-doc p{margin:0 0 0.7rem;}
+    @media print{.tp-noprint{display:none !important;} .tp-doc{border:none;padding:0;}}
+  </style>`;
+  function tpCss() { if (!document.getElementById('tp-css')) document.head.insertAdjacentHTML('beforeend', TP_CSS); }
+
+  function owTenants(list) {
+    tpCss();
+    const cur = list.filter(p => p.current), past = list.filter(p => !p.current);
+    const row = (p) => { const names = tpNames(p); const open = (p.cases || []).some(c => c.open); const ph = (p.phones || []).filter(Boolean)[0];
+      return `<a class="ow-row tp-row" data-q="${esc((p.property + ' ' + p.tenant + ' ' + (p.cityZip || '') + ' ' + (p.phones || []).join(' ') + ' ' + (p.emails || []).join(' ')).toLowerCase())}" href="#/owner/tenant/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant/${encodeURIComponent(p.pid)}');return false;">
+        <span class="tp-addr">&#127968; ${esc(p.property || 'No address')}${tpCity(p) ? ', ' + esc(tpCity(p)) : ''}</span>
+        <span class="tp-who">${esc(names.join(' and ') || 'No name')}</span>
+        <span class="ow-sub">${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${ph ? '&#128222; ' + esc(ph) : '<span style="color:#8F2B3D;">No phone on file</span>'}${p.lastAt ? ' &middot; Last activity ' + esc(tpDay(p.lastAt)) : ''}</span></a>`; };
+    const body = `<p style="font-size:1.1rem;margin-top:0;">Every tenant, listed by address. Tap one for their phone and email, to send a notice or message, and to see everything that's been sent.</p>
+      <input class="tp-search" id="tp-q" type="search" placeholder="Search an address, name, or phone number" autocomplete="off">
+      <button class="btn ow-big ow-gold-btn" style="margin-top:0;" onclick="goHash('#/owner/tenant-new')">&#43; Add a tenant</button>
+      <div class="ow-sec">Current tenants (${cur.length})</div>
+      <div id="tp-cur">${cur.map(row).join('') || '<p class="hint" style="text-align:center;">No current tenants yet. Leases you add show up here.</p>'}</div>
+      ${past.length ? `<div class="ow-sec">Past tenants (${past.length})</div><div id="tp-past">${past.map(row).join('')}</div>` : ''}
+      <p class="hint" id="tp-none" style="display:none;text-align:center;font-size:1.05rem;">No tenant matches that.</p>`;
+    app.innerHTML = owShell('Tenants', body); window.scrollTo(0, 0);
+    const q = document.getElementById('tp-q');
+    q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); let n = 0;
+      document.querySelectorAll('.tp-row').forEach(r => { const show = !v || v.split(/\s+/).every(w => r.dataset.q.includes(w) || r.dataset.q.replace(/\D/g, '').includes(w.replace(/\D/g, '') || '§')); r.style.display = show ? '' : 'none'; if (show) n++; });
+      document.getElementById('tp-none').style.display = n ? 'none' : ''; });
+  }
+
+  function owTenantNew() {
+    tpCss();
+    const opts = PROPERTIES.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('');
+    const body = `<p style="font-size:1.1rem;margin-top:0;">For a tenant who doesn't have a lease in Lease Desk yet. Once their lease is added, it joins this profile.</p>
+      <div class="field"><label for="tn-name">Tenant's full name</label><input id="tn-name" placeholder="First and last name" required></div>
+      <div class="field"><label for="tn-name2">Second tenant (if any)</label><input id="tn-name2" placeholder="First and last name"></div>
+      <div class="field"><label for="tn-prop">Property</label><select id="tn-prop" required><option value="">Choose the property&hellip;</option>${opts}</select></div>
+      <div class="field"><label for="tn-phone">Cell phone</label><input id="tn-phone" type="tel" inputmode="tel" placeholder="719-555-0123"></div>
+      <div class="field"><label for="tn-email">Email</label><input id="tn-email" type="email" placeholder="name@example.com"></div>
+      <p class="error-text" id="tn-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="tn-save">Add this tenant</button>`;
+    app.innerHTML = owShell('Add a tenant', body, '#/owner/tenants'); window.scrollTo(0, 0);
+    document.getElementById('tn-save').addEventListener('click', async function () {
+      const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('tn-err'); er.style.display = 'none';
+      const miss = !v('tn-name') ? 'tn-name' : !v('tn-prop') ? 'tn-prop' : '';
+      if (miss) { const el = document.getElementById(miss); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, miss === 'tn-name' ? 'Type the tenant’s name.' : 'Pick the property.'); return; }
+      const p = PROPERTIES[+v('tn-prop')]; const property = p.street + (p.unit ? ', ' + p.unit : ''); const tenant = [v('tn-name'), v('tn-name2')].filter(Boolean).join(' and ');
+      this.disabled = true; this.textContent = 'Saving…';
+      try { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'add', tenant, property, cityZip: p.cityZip || '', phone: v('tn-phone'), email: v('tn-email') }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not save.'); trToast('Tenant added.'); goHash('#/owner/tenant/' + encodeURIComponent(j.pid)); }
+      catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Add this tenant'; }
+    });
+  }
+
+  function owTenant(list, pid) {
+    tpCss();
+    const p = list.find(x => x.pid === pid); if (!p) { app.innerHTML = owShell('Tenant not found', '<p>This tenant isn’t on file anymore.</p>', '#/owner/tenants'); return; }
+    const names = tpNames(p); const n = Math.max(names.length, 1);
+    const phones = p.phones || [], emails = p.emails || [];
+    const open = (p.cases || []).find(c => c.open);
+    const curLease = (p.leases || []).find(l => l.current) || (p.leases || [])[0];
+    const kinds = Array.from(new Set((p.history || []).map(h => h.kind)));
+    const histItem = (h) => `<div class="tp-h" data-kind="${esc(h.kind)}"><div class="ic">${TP_ICON[h.kind] || '&#8226;'}</div><div style="min-width:0;flex:1;">
+        <strong>${esc(h.title)}</strong>
+        <div class="meta">${esc(tpDay(h.at))}${h.at && !h.auto ? ' &middot; ' + esc(TP_KIND_LABEL[h.kind] || 'Note') : ''}${h.by ? ' &middot; by ' + esc(h.by) : ''}${h.auto ? ' &middot; from Lease Desk' : ''}</div>
+        ${h.detail ? `<div class="det">${esc(h.detail)}</div>` : ''}
+        ${h.file ? `<a class="lk" target="_blank" rel="noopener" href="/api/tenants?key=${encodeURIComponent(staffKey())}&file=${encodeURIComponent(h.file.id)}">&#128206; ${h.file.mime === 'application/pdf' ? 'Open the PDF' : 'See the photo'}</a>` : ''}
+        ${h.link ? `<a class="lk" href="${esc(h.link)}" onclick="goHash('${esc(h.link)}');return false;">Open &rarr;</a>` : ''}
+        ${!h.auto && h.id ? `<button class="lk tp-del" data-id="${esc(h.id)}" style="background:none;border:none;cursor:pointer;padding:0;color:#6B6257;font-weight:600;">Remove</button>` : ''}
+      </div></div>`;
+    const body = `
+      <div class="ow-card" style="margin-bottom:0.9rem;">
+        <div style="font-size:1.55rem;font-weight:800;color:#5E1626;line-height:1.25;">&#127968; ${esc(p.property || 'No address')}</div>
+        <div style="font-size:1.05rem;color:var(--ink-soft);">${esc(p.cityZip || '')}</div>
+        <div style="font-size:1.3rem;font-weight:700;margin-top:0.45rem;">${esc(names.join(' and ') || 'No name')}</div>
+        <div style="margin-top:0.45rem;">${p.current ? '<span class="tp-pill green">Current tenant</span>' : '<span class="tp-pill">Past tenant</span>'}${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${curLease ? `<span class="tp-pill">${curLease.termType === 'mtm' || !curLease.end ? 'Month to month' : 'Lease ends ' + esc(fmtDate(curLease.end))}</span>` : '<span class="tp-pill">No lease on file</span>'}${curLease && curLease.rent ? `<span class="tp-pill">Rent ${esc(money2(curLease.rent))}</span>` : ''}</div>
+      </div>
+      <div class="tp-acts tp-noprint">
+        <a class="tp-act" id="tp-call" href="#"><span>&#128222;</span>Call</a>
+        <a class="tp-act" id="tp-text" href="#"><span>&#128172;</span>Text</a>
+        <a class="tp-act" id="tp-email" href="#"><span>&#9993;</span>Email</a>
+        <a class="tp-act gold" href="#/owner/tenant-notice/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant-notice/${encodeURIComponent(p.pid)}');return false;"><span>&#128220;</span>Make a notice</a>
+        <a class="tp-act" href="#/owner/tenant-log/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant-log/${encodeURIComponent(p.pid)}');return false;"><span>&#43;</span>Add to history</a>
+      </div>
+      <div class="ow-card tp-noprint" id="tp-compose" style="display:none;margin-top:0.8rem;">
+        <div style="font-size:1.25rem;font-weight:700;color:#5E1626;" id="tp-c-title">Send a message</div>
+        ${n > 1 ? `<div class="field"><label for="tp-c-who">To</label><select id="tp-c-who">${names.map((x, i) => `<option value="${i}">${esc(x)}</option>`).join('')}</select></div>` : ''}
+        <div class="field" id="tp-c-subj-w"><label for="tp-c-subj">Subject</label><input id="tp-c-subj" value="About ${esc(p.property || 'your rental')}"></div>
+        <div class="field"><label for="tp-c-msg">Message</label><textarea id="tp-c-msg" rows="5" style="font-size:1rem;">Hi ${esc(tpFirst(names[0]))}, </textarea></div>
+        <p class="hint" style="margin-top:0;">This opens your phone&rsquo;s ${'text or email'} app with the message filled in. It&rsquo;s saved to the history below.</p>
+        <p class="error-text" id="tp-c-err" style="display:none;"></p>
+        <a class="btn ow-big ow-gold-btn" id="tp-c-go" href="#" style="text-align:center;text-decoration:none;">Open and send</a>
+      </div>
+      <div class="ow-sec">Contact info</div>
+      <div class="ow-card">
+        ${Array.from({ length: n }).map((_, i) => `<div style="${i ? 'border-top:1px solid #EFE2CC;padding-top:0.8rem;margin-top:0.8rem;' : ''}">
+          <div class="field"><label for="tp-n${i}">Name</label><input id="tp-n${i}" value="${esc(names[i] || '')}"></div>
+          <div class="grid"><div class="field"><label for="tp-p${i}">Cell phone</label><input id="tp-p${i}" type="tel" inputmode="tel" value="${esc(phones[i] || '')}" placeholder="719-555-0123"></div>
+          <div class="field"><label for="tp-e${i}">Email</label><input id="tp-e${i}" type="email" value="${esc(emails[i] || '')}" placeholder="name@example.com"></div></div></div>`).join('')}
+        <div class="field"><label for="tp-note">Notes (best time to reach them, emergency contact, etc.)</label><textarea id="tp-note" rows="2">${esc(p.note || '')}</textarea></div>
+        ${p.contactUpdatedAt ? `<p class="hint" style="margin:0 0 0.4rem;">Last updated ${esc(tpDay(p.contactUpdatedAt))}. Old numbers and emails are kept in the history.</p>` : ''}
+        <p class="error-text" id="tp-cerr" style="display:none;"></p>
+        <button class="btn ow-big ow-gold-btn" id="tp-csave">Save contact info</button>
+      </div>
+      ${(p.leases || []).length ? `<div class="ow-sec">Leases</div>${p.leases.map(l => `<a class="ow-row" href="#/renewals/${encodeURIComponent(l.key)}" onclick="goHash('#/renewals/${encodeURIComponent(l.key)}');return false;"><strong>${l.termType === 'mtm' || !l.end ? 'Month to month' : esc(fmtDate(l.start)) + ' to ' + esc(fmtDate(l.end))}</strong><span class="ow-sub">${l.rent ? esc(money2(l.rent)) + ' a month &middot; ' : ''}${l.current ? 'Current lease' : 'Older lease'}${l.platform === 'rocketlawyer' ? ' &middot; Rocket Lawyer' : l.source === 'leasedesk' ? ' &middot; Made in Lease Desk' : ''}</span></a>`).join('')}` : ''}
+      ${open ? `<a class="ow-row" href="#/evict/case/${esc(open.id)}" onclick="openCase('${esc(open.id)}');return false;" style="border-left:6px solid #8F2B3D;"><strong>&#9878; Open the eviction file</strong><span class="ow-sub">Notices, delivery, deadlines, and next steps.</span></a>` : ''}
+      <div class="ow-sec">History (${(p.history || []).length})</div>
+      <div class="ow-card">
+        ${kinds.length > 1 ? `<div class="tp-filter tp-noprint"><button class="on" data-f="">All</button>${kinds.map(k => `<button data-f="${esc(k)}">${esc(TP_KIND_LABEL[k] || k)}</button>`).join('')}</div>` : ''}
+        <div id="tp-hist">${(p.history || []).map(histItem).join('') || '<p class="hint" style="text-align:center;font-size:1.05rem;">Nothing yet. Notices, messages, and changes show up here.</p>'}</div>
+      </div>`;
+    app.innerHTML = owShell('Tenant profile', body, '#/owner/tenants'); window.scrollTo(0, 0);
+    const v = (id) => ((document.getElementById(id) || {}).value || '').trim();
+    const who = () => +(v('tp-c-who') || 0);
+    const pBase = { pid: p.pid, property: p.property, tenant: p.tenant };
+    // call
+    document.getElementById('tp-call').addEventListener('click', (e) => {
+      const i = phones.findIndex(Boolean); const ph = tpTel(v('tp-p' + Math.max(i, 0)));
+      if (ph.replace(/\D/g, '').length < 10) { e.preventDefault(); const el = document.getElementById('tp-p0'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, 'Add a phone number first, then tap Save contact info.'); return; }
+      e.currentTarget.href = 'tel:' + ph; tLog({ ...pBase, kind: 'call', title: 'Called ' + (names[Math.max(i, 0)] || 'the tenant'), detail: ph });
+    });
+    // text / email composer
+    let mode = '';
+    const openCompose = (m) => (e) => { e.preventDefault(); mode = m; const c = document.getElementById('tp-compose'); c.style.display = '';
+      document.getElementById('tp-c-title').textContent = m === 'sms' ? 'Send a text' : 'Send an email'; document.getElementById('tp-c-subj-w').style.display = m === 'sms' ? 'none' : '';
+      document.getElementById('tp-c-go').innerHTML = m === 'sms' ? '&#128172; Open my texts and send' : '&#9993; Open my email and send';
+      c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const t = document.getElementById('tp-c-msg'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }, 350); };
+    document.getElementById('tp-text').addEventListener('click', openCompose('sms'));
+    document.getElementById('tp-email').addEventListener('click', openCompose('email'));
+    const whoSel = document.getElementById('tp-c-who'); if (whoSel) whoSel.addEventListener('change', () => { const t = document.getElementById('tp-c-msg'); t.value = t.value.replace(/^Hi [^,]*,/, 'Hi ' + tpFirst(names[who()]) + ','); });
+    document.getElementById('tp-c-go').addEventListener('click', (e) => {
+      const err = document.getElementById('tp-c-err'); err.style.display = 'none'; const i = who(); const msg = v('tp-c-msg');
+      const bad = (t, field) => { e.preventDefault(); err.textContent = t; err.style.display = ''; if (field) { const el = document.getElementById(field); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); } };
+      if (msg.length < 4) return bad('Type the message first.', 'tp-c-msg');
+      if (mode === 'sms') { const ph = tpTel(v('tp-p' + i)); if (ph.replace(/\D/g, '').length < 10) return bad('There’s no cell phone for ' + (names[i] || 'this tenant') + '. Add it under Contact info.', 'tp-p' + i);
+        e.currentTarget.href = 'sms:' + ph + '?&body=' + encodeURIComponent(msg); tLog({ ...pBase, kind: 'text', title: 'Text to ' + (names[i] || 'tenant'), detail: msg }); }
+      else { const em = v('tp-e' + i); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return bad('There’s no email for ' + (names[i] || 'this tenant') + '. Add it under Contact info.', 'tp-e' + i);
+        e.currentTarget.href = 'mailto:' + encodeURIComponent(em) + '?subject=' + encodeURIComponent(v('tp-c-subj')) + '&body=' + encodeURIComponent(msg); tLog({ ...pBase, kind: 'email', title: 'Email to ' + (names[i] || 'tenant') + ': ' + v('tp-c-subj'), detail: msg }); }
+      setTimeout(() => trToast('Saved to the history.'), 600); setTimeout(() => route(), 2500);
+    });
+    // contact save
+    document.getElementById('tp-csave').addEventListener('click', async function () {
+      const er = document.getElementById('tp-cerr'); er.style.display = 'none';
+      const nm = Array.from({ length: n }).map((_, i) => v('tp-n' + i)), ph = Array.from({ length: n }).map((_, i) => v('tp-p' + i)), em = Array.from({ length: n }).map((_, i) => v('tp-e' + i));
+      const badEm = em.findIndex(x => x && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)); if (badEm >= 0) { const el = document.getElementById('tp-e' + badEm); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, 'That email doesn’t look right.'); return; }
+      const badPh = ph.findIndex(x => x && x.replace(/\D/g, '').length < 10); if (badPh >= 0) { const el = document.getElementById('tp-p' + badPh); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, 'Use the full 10-digit number.'); return; }
+      this.disabled = true; this.textContent = 'Saving…';
+      try { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'contact', pid: p.pid, by: tpBy(), names: nm.join('|') !== names.join('|') ? nm : [], phones: ph, emails: em, note: v('tp-note'), was: { phones, emails, names } }) });
+        if (!r.ok) throw new Error('Could not save. Try again.'); trToast('Contact info saved.'); route(); }
+      catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save contact info'; }
+    });
+    // history filter + remove
+    document.querySelectorAll('.tp-filter button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.tp-filter button').forEach(x => x.classList.toggle('on', x === b));
+      document.querySelectorAll('#tp-hist .tp-h').forEach(h => { h.style.display = !b.dataset.f || h.dataset.kind === b.dataset.f ? '' : 'none'; }); }));
+    document.querySelectorAll('.tp-del').forEach(b => b.addEventListener('click', () => {
+      const h = (p.history || []).find(x => x.id === b.dataset.id);
+      ownerConfirm({ body: 'This removes &ldquo;' + esc(h ? h.title : 'this entry') + '&rdquo; from ' + esc(names[0] || 'the tenant') + '&rsquo;s history' + (h && h.file ? ', and the attached file' : '') + '.', yes: 'Yes, remove it',
+        onNo: () => route(), onYes: async () => { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'log-del', id: b.dataset.id }) }); if (!r.ok) throw new Error('Could not remove it.'); trToast('Removed.'); route(); } });
+    }));
+  }
+
+  // ---- add something to the history by hand (a call, an Innago message, a notice they wrote themselves)
+  function owTenantLog(list, pid) {
+    tpCss();
+    const p = list.find(x => x.pid === pid); if (!p) return goHash('#/owner/tenants');
+    const opts = [['notice', 'A notice I wrote myself or sent in Innago'], ['innago', 'Innago message'], ['text', 'Text'], ['email', 'Email'], ['call', 'Phone call'], ['letter', 'Letter or mail'], ['visit', 'Visit or door hanger'], ['note', 'Just a note']];
+    const body = `<p style="font-size:1.15rem;margin-top:0;"><strong>&#127968; ${esc(p.property)}</strong><br>${esc(tpNames(p).join(' and '))}</p>
+      <div class="field"><label for="tl-kind">What was it?</label><select id="tl-kind">${opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
+      <div class="field"><label for="tl-title">Short title</label><input id="tl-title" placeholder="Example: Reminder to clean up the back yard" required></div>
+      <div class="field"><label for="tl-date">Date</label><input id="tl-date" type="date" value="${todayISO()}" required></div>
+      <div class="field"><label for="tl-detail">What it said, or what happened (optional)</label><textarea id="tl-detail" rows="5" placeholder="Paste the message, or a few words about the call"></textarea></div>
+      <div class="field"><label for="tl-file">Attach a photo or PDF (optional)</label><input id="tl-file" type="file" accept="image/*,application/pdf"></div>
+      <p class="hint" style="margin-top:0;">A photo of the notice on the door, a screenshot of the Innago message, or a copy of the letter.</p>
+      <p class="error-text" id="tl-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="tl-save">Save to history</button>`;
+    app.innerHTML = owShell('Add to history', body, '#/owner/tenant/' + encodeURIComponent(pid)); window.scrollTo(0, 0);
+    const kind = document.getElementById('tl-kind'), title = document.getElementById('tl-title');
+    const ph = { notice: 'Example: Notice to clean up the back yard', innago: 'Example: Sent rent reminder in Innago', text: 'Example: Texted about the plumber visit', email: 'Example: Emailed the move-out checklist', call: 'Example: Called about late rent', letter: 'Example: Mailed the rent increase letter', visit: 'Example: Left a door hanger about the inspection', note: 'Example: Said they’re moving out in March' };
+    kind.addEventListener('change', () => { title.placeholder = ph[kind.value] || ''; });
+    document.getElementById('tl-save').addEventListener('click', async function () {
+      const er = document.getElementById('tl-err'); er.style.display = 'none';
+      if (!title.value.trim()) { title.scrollIntoView({ behavior: 'smooth', block: 'center' }); title.focus(); title.classList.add('rn-miss'); showReqMsg(title, 'Give it a short title.'); return; }
+      this.disabled = true; this.textContent = 'Saving…';
+      try {
+        const f = document.getElementById('tl-file').files[0]; let file = null;
+        if (f) { const pl = await docPayload(f); file = { name: f.name.replace(/\.(heic|png|webp)$/i, '.jpg'), mime: pl.mime, data: pl.data }; }
+        const j = await tLog({ pid: p.pid, property: p.property, tenant: p.tenant, kind: kind.value, title: title.value.trim(), date: document.getElementById('tl-date').value, detail: document.getElementById('tl-detail').value.trim(), file });
+        if (!j) throw new Error('Could not save. Try again.');
+        trToast('Saved to the history.'); goHash('#/owner/tenant/' + encodeURIComponent(pid));
+      } catch (e) { er.textContent = e.message || 'Could not save.'; er.style.display = ''; this.disabled = false; this.textContent = 'Save to history'; }
+    });
+  }
+
+  // ---- ready-made notices
+  const TP_ISSUES = [['trash', 'Trash or garbage left out or piling up'], ['clean', 'Inside of the home is not clean or sanitary'], ['pet', 'Pet waste not picked up'], ['yard', 'Yard, weeds, or lawn not kept up'], ['snow', 'Snow or ice not cleared from walks'],
+    ['vehicle', 'Vehicle parked where it isn’t allowed, or not running'], ['occupant', 'Someone living there who isn’t on the lease'], ['petna', 'A pet that isn’t allowed by the lease'], ['smoke', 'Smoking where it isn’t allowed'], ['noise', 'Noise or disturbing the neighbors'], ['damage', 'Damage to the property'], ['filter', 'Furnace filter or smoke alarm batteries not changed']];
+  const TP_ENTRY = [['inspect', 'Quarterly inspection (cleanliness and condition)'], ['repair', 'Repairs or maintenance'], ['filter', 'Change furnace filters and check smoke and CO alarms'], ['show', 'Show the home to a buyer, lender, or new tenant'], ['pest', 'Pest control'], ['other', 'Something else']];
+  function owTenantNotice(list, pid) {
+    tpCss();
+    const p = list.find(x => x.pid === pid); if (!p) return goHash('#/owner/tenants');
+    const names = tpNames(p); const recs = window.__ownerRecs || {};
+    const pr = PROPERTIES.find(x => tpNorm(x.street + ' ' + (x.unit || '')) === tpNorm(p.property) || tpNorm(x.street + ', ' + (x.unit || '')) === tpNorm(p.property)) || PROPERTIES.find(x => tpNorm(p.property).startsWith(tpNorm(x.street)));
+    const r = pr ? (recs[propSlug(pr)] || {}) : {};
+    const landlord = r.agent || r.recordOwner || p.entity || (pr && pr.entity) || '';
+    const body = `<p style="font-size:1.15rem;margin-top:0;" class="tp-noprint"><strong>&#127968; ${esc(p.property)}</strong><br>${esc(names.join(' and '))}</p>
+      <div class="tp-noprint">
+      <div class="field"><label for="nt-kind">Which notice?</label><select id="nt-kind">
+        <option value="clean">Clean-up or lease violation (notice to fix)</option><option value="entry">24-hour notice to enter (inspection, repairs, filters)</option><option value="general">General notice or letter</option></select></div>
+      <div id="nt-clean">
+        <div class="field"><label>What needs fixing? (pick all that apply)</label>${TP_ISSUES.map(([v, l]) => `<label style="display:flex;gap:0.6rem;align-items:flex-start;font-weight:500;font-size:1.05rem;margin:0.35rem 0;"><input type="checkbox" class="nt-iss" value="${v}" style="width:1.3rem;height:1.3rem;flex:none;margin-top:0.15rem;"> ${esc(l)}</label>`).join('')}</div>
+        <div class="field"><label for="nt-found">How you found it</label><select id="nt-found"><option value="inspect">During an inspection</option><option value="visit">During a visit to the property</option><option value="report">A neighbor or HOA reported it</option><option value="drive">Seen from outside the property</option></select></div>
+        <div class="field"><label for="nt-fdate">Date you saw it</label><input id="nt-fdate" type="date" value="${todayISO()}"></div>
+        <div class="field"><label for="nt-fix">Fix it by</label><input id="nt-fix" type="date" value="${addDaysISO(todayISO(), 7)}"></div>
+      </div>
+      <div id="nt-entry" style="display:none;">
+        <div class="field"><label for="nt-reason">Reason for entering</label><select id="nt-reason">${TP_ENTRY.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
+        <div class="field"><label for="nt-edate">Day you'll enter</label><input id="nt-edate" type="date" value="${addDaysISO(todayISO(), 2)}"></div>
+        <div class="grid"><div class="field"><label for="nt-t1">Between</label><input id="nt-t1" type="time" value="10:00"></div><div class="field"><label for="nt-t2">And</label><input id="nt-t2" type="time" value="14:00"></div></div>
+      </div>
+      <div id="nt-gen" style="display:none;">
+        <div class="field"><label for="nt-subj">Title of the notice</label><input id="nt-subj" placeholder="Example: Water shut-off on Tuesday"></div>
+      </div>
+      <div class="field"><label for="nt-det" id="nt-det-l">More details (optional)</label><textarea id="nt-det" rows="4" placeholder="Anything specific: what you saw, where, what to do"></textarea></div>
+      <div class="field"><label for="nt-from">Signed by (the landlord)</label><input id="nt-from" value="${esc(landlord)}" placeholder="Landlord or management company"></div>
+      <div class="field"><label for="nt-contact">How they reach you</label><input id="nt-contact" placeholder="Phone or email"></div>
+      <p class="error-text" id="nt-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="nt-make">See the notice</button>
+      </div>
+      <div id="nt-out" style="display:none;margin-top:1rem;">
+        <div class="tp-doc" id="nt-doc"></div>
+        <div class="tp-noprint" style="margin-top:0.9rem;">
+          <div class="tp-acts" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+            <button class="tp-act gold" id="nt-print"><span>&#128424;</span>Print it</button>
+            <button class="tp-act" id="nt-pdf"><span>&#128196;</span>Save as PDF</button>
+            <a class="tp-act" id="nt-sms" href="#"><span>&#128172;</span>Text it</a>
+            <a class="tp-act" id="nt-mail" href="#"><span>&#9993;</span>Email it</a>
+          </div>
+          <div class="ow-card" style="margin-top:0.8rem;">
+            <div style="font-size:1.2rem;font-weight:700;color:#5E1626;">After you deliver it</div>
+            <div class="field"><label for="nt-how">How it was delivered</label><select id="nt-how"><option value="handed">Handed to the tenant</option><option value="door">Posted on the door</option><option value="mail">Mailed</option><option value="text">Texted</option><option value="email">Emailed</option><option value="innago">Sent in Innago</option></select></div>
+            <div class="field"><label for="nt-dday">Date</label><input id="nt-dday" type="date" value="${todayISO()}"></div>
+            <div class="field"><label for="nt-photo">Photo of it posted (optional)</label><input id="nt-photo" type="file" accept="image/*,application/pdf"></div>
+            <p class="error-text" id="nt-derr" style="display:none;"></p>
+            <button class="btn ow-big ow-gold-btn" id="nt-done">Save to ${esc(tpFirst(names[0]))}&rsquo;s history</button>
+            <button class="btn ow-big" id="nt-edit" style="background:#FFFAF2;border:1.5px solid #E1C37E;color:#6E1F2F;font-weight:700;">&larr; Change the notice</button>
+          </div>
+        </div>
+      </div>`;
+    app.innerHTML = owShell('Make a notice', body, '#/owner/tenant/' + encodeURIComponent(pid)); window.scrollTo(0, 0);
+    const v = (id) => ((document.getElementById(id) || {}).value || '').trim();
+    const kindSel = document.getElementById('nt-kind');
+    const sync = () => { const k = kindSel.value; document.getElementById('nt-clean').style.display = k === 'clean' ? '' : 'none'; document.getElementById('nt-entry').style.display = k === 'entry' ? '' : 'none'; document.getElementById('nt-gen').style.display = k === 'general' ? '' : 'none';
+      document.getElementById('nt-det-l').textContent = k === 'general' ? 'What the notice says' : 'More details (optional)'; };
+    kindSel.addEventListener('change', sync);
+    const t12 = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' a.m.' : ' p.m.'); };
+    const addr = p.property + (p.cityZip ? ', ' + p.cityZip : '');
+    let built = null;
+    const build = () => {
+      const k = kindSel.value; const from = v('nt-from') || 'The Landlord'; const det = v('nt-det'); const contact = v('nt-contact');
+      const paras = []; let title = '', short = '';
+      const to = names.join(' and ') + ', and all other occupants';
+      if (k === 'clean') {
+        const iss = Array.from(document.querySelectorAll('.nt-iss:checked')).map(x => TP_ISSUES.find(i => i[0] === x.value)[1]);
+        if (!iss.length && !det) return { err: 'Pick what needs fixing, or describe it under More details.', field: document.querySelector('.nt-iss') };
+        if (!v('nt-fix')) return { err: 'Pick the date it needs to be fixed by.', field: document.getElementById('nt-fix') };
+        const how = { inspect: 'during an inspection of the property on', visit: 'during a visit to the property on', report: 'after a report we received on', drive: 'from outside the property on' }[v('nt-found')];
+        title = 'Notice to Correct a Lease Violation';
+        paras.push(`This notice is about the property at ${addr}. ${how.charAt(0).toUpperCase() + how.slice(1)} ${fmtDate(v('nt-fdate'))}, we found the following, which does not meet the terms of your lease:`);
+        paras.push(iss.map(x => '• ' + x).join('\n') || '');
+        if (det) paras.push('Details: ' + det);
+        paras.push(`Please correct ${iss.length + (det ? 1 : 0) > 1 ? 'these items' : 'this'} by ${fmtDate(v('nt-fix'))}. We may check the property after that date, with at least 24 hours’ notice.`);
+        paras.push('Your lease requires you to keep the property clean, safe, and sanitary, and to follow its rules. If this is not corrected, the Landlord may serve a formal Demand for Compliance or Possession under Colorado law (C.R.S. 13-40-104), and you may be charged for the reasonable cost of correcting it, as your lease allows.');
+        paras.push('If you have questions or need help understanding this notice, please contact us' + (contact ? ' at ' + contact : '') + '.');
+        short = `Hi ${tpFirst(names[0])}, this is a notice about ${p.property}: ${iss.map(x => x.charAt(0).toLowerCase() + x.slice(1)).join('; ') || det}. Please fix this by ${fmtDate(v('nt-fix'))}. The full notice is attached or coming separately. - ${from}`;
+      } else if (k === 'entry') {
+        if (!v('nt-edate')) return { err: 'Pick the day you’ll enter.', field: document.getElementById('nt-edate') };
+        const reason = TP_ENTRY.find(x => x[0] === v('nt-reason'))[1];
+        if (v('nt-reason') === 'other' && !det) return { err: 'Say why you’re entering under More details.', field: document.getElementById('nt-det') };
+        title = 'Notice of Entry';
+        paras.push(`This is your notice, given at least 24 hours ahead as your lease requires, that the Landlord or the Landlord’s agents will enter the property at ${addr} on ${new Date(v('nt-edate') + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' })}, ${fmtDate(v('nt-edate'))}, between ${t12(v('nt-t1'))} and ${t12(v('nt-t2'))}.`);
+        paras.push('Reason: ' + (v('nt-reason') === 'other' ? det : reason) + '.');
+        if (det && v('nt-reason') !== 'other') paras.push('Details: ' + det);
+        if (v('nt-reason') === 'inspect') paras.push('This is a routine check of cleanliness and condition. Photos may be taken of the property’s condition (not of your personal belongings). Please make sure all rooms can be reached.');
+        paras.push('You do not need to be home. Please secure any pets. If this time does not work for you, contact us' + (contact ? ' at ' + contact : '') + ' as soon as possible to set another reasonable time.');
+        short = `Hi ${tpFirst(names[0])}, this is 24-hour notice that we will enter ${p.property} on ${fmtDate(v('nt-edate'))} between ${t12(v('nt-t1'))} and ${t12(v('nt-t2'))} for: ${(v('nt-reason') === 'other' ? det : reason).toLowerCase()}. You don't need to be home. Please secure pets. - ${from}`;
+      } else {
+        if (!v('nt-subj')) return { err: 'Give the notice a title.', field: document.getElementById('nt-subj') };
+        if (!det) return { err: 'Type what the notice says.', field: document.getElementById('nt-det') };
+        title = v('nt-subj'); paras.push(det);
+        if (contact) paras.push('Questions? Contact us at ' + contact + '.');
+        short = `Hi ${tpFirst(names[0])}, ${title}: ${det.length > 300 ? det.slice(0, 297) + '...' : det} - ${from}`;
+      }
+      const date = fmtDate(todayISO());
+      const html = `<h2>${esc(title)}</h2><p><strong>Date:</strong> ${esc(date)}</p><p><strong>To:</strong> ${esc(to)}</p><p><strong>Property:</strong> ${esc(addr)}</p>`
+        + paras.filter(Boolean).map(x => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('')
+        + `<p style="margin-top:1.6rem;">${esc(from)}<br>Landlord</p>`;
+      const plain = [title.toUpperCase(), 'Date: ' + date, 'To: ' + to, 'Property: ' + addr, '', ...paras.filter(Boolean), '', from, 'Landlord'].join('\n\n').replace(/\n{3,}/g, '\n\n');
+      return { k, title, html, plain, short };
+    };
+    document.getElementById('nt-make').addEventListener('click', () => {
+      const er = document.getElementById('nt-err'); er.style.display = 'none';
+      const b = build(); if (b.err) { er.textContent = b.err; er.style.display = ''; if (b.field) { b.field.scrollIntoView({ behavior: 'smooth', block: 'center' }); b.field.focus(); } return; }
+      built = b; document.getElementById('nt-doc').innerHTML = b.html; document.getElementById('nt-out').style.display = '';
+      document.querySelectorAll('#nt-kind, #nt-clean, #nt-entry, #nt-gen, #nt-make').forEach(el => { (el.closest('.field') || el).style.display = 'none'; });
+      document.querySelector('.tp-noprint > .field') && document.querySelectorAll('.tp-noprint > .field, .tp-noprint > #nt-err').forEach(el => el.style.display = 'none');
+      document.getElementById('nt-out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    document.getElementById('nt-edit').addEventListener('click', () => { document.getElementById('nt-out').style.display = 'none'; document.querySelectorAll('.tp-noprint > .field, #nt-make, #nt-kind').forEach(el => { (el.closest('.field') || el).style.display = ''; }); sync(); window.scrollTo(0, 0); });
+    const base = { pid: p.pid, property: p.property, tenant: p.tenant, kind: 'notice' };
+    const logged = {};
+    const logOnce = (how, extra) => { if (logged[how]) return; logged[how] = 1; tLog({ ...base, title: built.title + ': ' + how, detail: built.plain, ...(extra || {}) }); };
+    document.getElementById('nt-print').addEventListener('click', () => { logOnce('printed'); window.print(); });
+    document.getElementById('nt-pdf').addEventListener('click', function () { logOnce('saved as a PDF'); downloadDocPdf(built.html, built.title + ' - ' + (names[0] || 'Tenant') + ' - ' + p.property + '.pdf', '', built.title, this); });
+    document.getElementById('nt-sms').addEventListener('click', (e) => { const ph = tpTel((p.phones || []).filter(Boolean)[0]);
+      if (ph.replace(/\D/g, '').length < 10) { e.preventDefault(); const d = document.getElementById('nt-derr'); d.textContent = 'There’s no cell phone on file. Add it on the tenant’s page under Contact info.'; d.style.display = ''; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      e.currentTarget.href = 'sms:' + ph + '?&body=' + encodeURIComponent(built.short); logOnce('texted to ' + ph); });
+    document.getElementById('nt-mail').addEventListener('click', (e) => { const em = (p.emails || []).filter(Boolean)[0];
+      if (!em) { e.preventDefault(); const d = document.getElementById('nt-derr'); d.textContent = 'There’s no email on file. Add it on the tenant’s page under Contact info.'; d.style.display = ''; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      e.currentTarget.href = 'mailto:' + encodeURIComponent(em) + '?subject=' + encodeURIComponent(built.title + ' - ' + p.property) + '&body=' + encodeURIComponent(built.plain); logOnce('emailed to ' + em); });
+    document.getElementById('nt-done').addEventListener('click', async function () {
+      const d = document.getElementById('nt-derr'); d.style.display = 'none'; this.disabled = true; this.textContent = 'Saving…';
+      try { const f = document.getElementById('nt-photo').files[0]; let file = null; if (f) { const pl = await docPayload(f); file = { name: f.name.replace(/\.(heic|png|webp)$/i, '.jpg'), mime: pl.mime, data: pl.data }; }
+        const how = { handed: 'handed to the tenant', door: 'posted on the door', mail: 'mailed', text: 'texted', email: 'emailed', innago: 'sent in Innago' }[v('nt-how')];
+        const j = await tLog({ ...base, title: built.title + ': delivered (' + how + ')', date: v('nt-dday'), detail: built.plain, file }); if (!j) throw new Error('Could not save. Try again.');
+        trToast('Saved to the history.'); goHash('#/owner/tenant/' + encodeURIComponent(pid)); }
+      catch (e) { d.textContent = e.message || 'Could not save.'; d.style.display = ''; this.disabled = false; this.textContent = 'Save to history'; }
+    });
+  }
+
   function owRemind(od, t) {
     t = t || { title: '', due: addDaysISO(todayISO(), 7), repeat: 'none', prop: '' };
     const body = `
@@ -5879,6 +6262,12 @@
     const v = (x) => (x === null || x === undefined ? '' : String(x));
     box.style.display = '';
     box.innerHTML = `<div style="border-top:1px solid var(--line);margin-top:0.9rem;padding-top:0.9rem;">
+      <div style="border:2px solid #C9962E;border-radius:12px;padding:0.9rem 1rem;margin-bottom:1rem;background:#FFFBF0;">
+        <div style="font-weight:700;font-size:1.15rem;color:#6E1F2F;">Upload the mortgage statement</div>
+        <p class="hint" style="margin:0.2rem 0 0.7rem;">Lease Desk reads it on this device and fills in the lender, balance, date, rate, payment, and escrow. Check the gold boxes, then tap Save.</p>
+        <label class="btn btn-primary" style="display:block;text-align:center;font-size:1.1rem;padding:0.85rem;cursor:pointer;position:relative;">&#128196; Upload a PDF or photo of the statement<input type="file" id="pf-file-${slug}" accept="application/pdf,image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+        <div id="pf-rd-${slug}" style="display:none;margin-top:0.7rem;font-size:1.02rem;"></div>
+      </div>
       <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;margin-bottom:0.8rem;">
         <input type="checkbox" style="width:auto;" id="pf-none-${slug}" ${d.noMortgage ? 'checked' : ''}> No mortgage &mdash; this one is paid off
       </label>
@@ -5945,6 +6334,26 @@
     g('none').addEventListener('change', refresh);
     refresh();
 
+    // read a mortgage statement and fill the loan boxes
+    g('file').addEventListener('change', async () => {
+      const inp = g('file'); const file = inp.files && inp.files[0]; if (!file) return; inp.value = '';
+      const st = g('rd'); const say = (h, bad) => { st.style.display = ''; st.innerHTML = h; st.style.color = bad ? 'var(--danger)' : ''; };
+      let res = { kind: '', f: {} };
+      try { const text = await readOwnerFile(file, m => say('&#8987; ' + esc(m))); res = readOwnerDoc(text, 'mortgage'); } catch (e) { say('Could not read that file on this device. Type the numbers in instead.', true); return; }
+      const F = res.f || {}; const filled = [];
+      const put = (n, val, label) => { const el = g(n); if (!el || val === '' || val == null) return; el.value = val; el.classList.add('ow-filled'); el.style.border = '2.5px solid #C9962E'; el.style.background = '#FFF6DC'; filled.push(label); };
+      if (res.kind === 'mortgage') {
+        g('none').checked = false;
+        const n2 = (x) => x ? Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
+        put('lender', F.lender, 'lender'); put('bal', n2(F.balance), 'balance'); put('baldate', F.balanceDate, 'statement date'); put('rate', F.rate, 'interest rate'); put('pay', n2(F.payment), 'monthly payment'); put('esc', n2(F.escrow), 'escrow');
+      }
+      refresh();
+      say(res.kind === 'mortgage' ? (filled.length ? '<strong>Read it.</strong> Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes' + (filled.length < 6 ? ' and type in anything it missed' : '') + ', then tap <strong>Save</strong>.' : 'This looks like a mortgage statement, but I couldn&rsquo;t find the numbers in it. Type them in, then tap Save.')
+        : 'That doesn&rsquo;t look like a mortgage statement, so nothing was filled in. Try a clearer photo or the PDF from the lender&rsquo;s website.', res.kind !== 'mortgage' || !filled.length);
+      // keep a copy with the property's papers (owner dashboard > Properties > Documents)
+      if (res.kind === 'mortgage' && ownerCode()) { try { const pl = await docPayload(file); await ownerPost({ action: 'doc-add', scope: 'p:' + slug, name: file.name || 'Mortgage statement', kind: 'Mortgage statement', mime: pl.mime, data: pl.data }); st.insertAdjacentHTML('beforeend', '<div class="hint" style="margin-top:0.3rem;">A copy is saved with this property&rsquo;s documents.</div>'); } catch (e) {} }
+      const first = box.querySelector('.ow-filled'); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
     g('cancel').addEventListener('click', () => { box.style.display = 'none'; box.innerHTML = ''; });
     g('save').addEventListener('click', async function () {
       this.disabled = true; g('st').textContent = 'Saving…';
