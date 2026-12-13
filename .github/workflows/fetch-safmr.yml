@@ -19,7 +19,10 @@ jobs:
         run: |
           Y=${{ github.event.inputs.year }}; YY=${Y:2:2}
           mkdir -p /tmp/out && cd /tmp/out
-          curl -sSL -A "Mozilla/5.0" -o safmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_safmrs.xlsx" || true
+          for U in "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_safmrs.xlsx" "https://huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_safmrs.xlsx" "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_SAFMRs.xlsx"; do
+            curl -sL -w "%{http_code} %{size_download} $U\n" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept: */*" -H "Referer: https://www.huduser.gov/portal/datasets/fmr.html" -o safmr.xlsx "$U" || true
+            [ -s safmr.xlsx ] && break
+          done
           curl -sSL -A "Mozilla/5.0" -o fmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_FMRs.xlsx" || true
           ls -la; file safmr.xlsx fmr.xlsx; head -c 600 safmr.xlsx | strings | head -20
           AG="https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/HUD_PDR_Small_Area_Fair_Market_Rents/FeatureServer"
