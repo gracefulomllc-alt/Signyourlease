@@ -42,7 +42,7 @@ jobs:
               for r in rows:
                   z = str(r[0]).zfill(5) if r[0] is not None else ''
                   if z[:2] in ('80', '81'):
-                      out["safmr"][z] = [None if v is None else str(v) for v in r]
+                      out["safmr"].setdefault(z, []).append([None if v is None else str(v) for v in r])
           except Exception as e:
               out["safmr_error"] = str(e)
           try:
