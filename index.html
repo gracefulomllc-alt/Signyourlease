@@ -300,6 +300,7 @@
       { street: '2045 East 4th Street', cityZip: 'Pueblo, CO 81001', entity: 'TLDR Enterprise LLC' },
       { street: '310 Catalina Court', cityZip: 'Colorado Springs, CO 80906', entity: 'Catalina 310 LLC' },
       { street: '310 1/2 Catalina Court', cityZip: 'Colorado Springs, CO 80906', entity: 'Catalina 310 LLC' },
+      { street: '308 Catalina Court', cityZip: 'Colorado Springs, CO 80906', entity: '' },
       { street: '312 Catalina Court', cityZip: 'Colorado Springs, Colorado 80906', entity: 'DiOrio House LLC' },
       { street: '625 Brinn Court', cityZip: 'Colorado Springs, Colorado 80911', entity: 'Leslie French' },
       { street: '2420 E Willamette Ave', cityZip: 'Colorado Springs, CO 80909', entity: 'Bregitta Place LLC' },
@@ -655,6 +656,9 @@
     if (hash === '#/receipts') { if (!landlordAuthed()) { renderGate('#/receipts'); return; } renderReceipts(); return; }
     if (hash === '#/inquiries') { if (!landlordAuthed()) { renderGate('#/inquiries'); return; } renderInquiries(); return; }
     if (hash === '#/listings') { if (!landlordAuthed()) { renderGate('#/listings'); return; } renderListings(); return; }
+    if (hash === '#/prop-new') { if (!landlordAuthed()) { renderGate('#/prop-new'); return; }
+      let om = false; try { om = localStorage.getItem('ld_owner_mode') === '1' && !!ownerCode(); } catch (e) {}
+      if (om) { location.replace('#/owner/prop-new-pf'); return; } owPropNew({}); return; }
     if (hash === '#/portfolio') { if (!landlordAuthed()) { renderGate('#/portfolio'); return; } renderPortfolio(); return; }
     if (hash === '#/staff') { if (!landlordAuthed()) { renderGate('#/staff'); return; } renderStaffMenu(); return; }
     renderHome();
@@ -5065,7 +5069,7 @@
     ]);
     od.pf = pf;
     if (path === 'props') return owProps(od, book);
-    if (path === 'prop-new') return owPropNew(od);
+    if (path === 'prop-new' || path === 'prop-new-pf') return owPropNew(od);
     if (path.startsWith('prop/')) return owProp(od, book, decodeURIComponent(path.slice(5)));
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
@@ -5113,20 +5117,24 @@
       <div class="field"><label for="pn-street">Street address</label><input id="pn-street" placeholder="1234 Main St"></div>
       <div class="field"><label for="pn-unit">Unit (if any)</label><input id="pn-unit" placeholder="Unit 2"></div>
       <div class="field"><label for="pn-city">City, state and ZIP</label><input id="pn-city" placeholder="Colorado Springs, CO 80909"></div>
-      <div class="field"><label for="pn-ent">Owner (the LLC or person on the deed)</label><select id="pn-ent"><option value="">Choose&hellip;</option>${ents.map(e => `<option>${esc(e)}</option>`).join('')}<option value="__new__">A new LLC or person&hellip;</option></select></div>
+      <div class="field"><label for="pn-ent">Owner (the LLC or person on the deed)</label><select id="pn-ent"><option value="">Choose&hellip;</option><option value="__unsure__">Not sure yet &mdash; I&rsquo;ll fill it in later</option>${ents.map(e => `<option>${esc(e)}</option>`).join('')}<option value="__new__">A new LLC or person&hellip;</option></select></div>
       <div class="field" id="pn-new-wrap" style="display:none;"><label for="pn-new">Name, exactly as on the deed</label><input id="pn-new" placeholder="Example Holdings LLC"></div>
       <p class="hint">Use the exact name from county records. Court papers and leases need to match it.</p>
       <p class="error-text" id="pn-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="pn-save">Add this property</button>`;
-    app.innerHTML = owShell('Add a property', body, '#/owner/props'); window.scrollTo(0, 0);
+    const fromPf = /^#\/(prop-new|owner\/prop-new-pf)/.test(location.hash);
+    if (location.hash.startsWith('#/owner')) app.innerHTML = owShell('Add a property', body, fromPf ? '#/portfolio' : '#/owner/props');
+    else app.innerHTML = header() + `<div class="wrap"><button class="step-back" onclick="goHash('#/portfolio')">&larr; Portfolio</button><h2 style="margin:0.4rem 0 0.8rem;">Add a property</h2><div class="card">${body.replace(/btn ow-big ow-gold-btn/, 'btn btn-primary')}</div></div>`;
+    window.scrollTo(0, 0);
     const sel = document.getElementById('pn-ent'); sel.addEventListener('change', () => { document.getElementById('pn-new-wrap').style.display = sel.value === '__new__' ? '' : 'none'; });
     document.getElementById('pn-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('pn-err');
-      const entity = sel.value === '__new__' ? v('pn-new') : sel.value;
-      if (!v('pn-street') || !v('pn-city') || !entity) { er.textContent = 'Fill in the street, the city, and the owner.'; er.style.display = ''; return; }
+      const entity = sel.value === '__new__' ? v('pn-new') : sel.value === '__unsure__' ? '' : sel.value;
+      const miss = !v('pn-street') ? 'pn-street' : !v('pn-city') ? 'pn-city' : !sel.value ? 'pn-ent' : sel.value === '__new__' && !entity ? 'pn-new' : '';
+      if (miss) { const el = document.getElementById(miss); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, miss === 'pn-ent' ? 'Pick the owner, or choose \u201cNot sure yet\u201d.' : 'This is needed.'); return; }
       if (PROPERTIES.some(p => propSlug(p) === propSlug({ street: v('pn-street'), unit: v('pn-unit') }))) { er.textContent = 'That property is already on the list.'; er.style.display = ''; return; }
       this.disabled = true; this.textContent = 'Saving…';
-      try { const j = await ownerPost({ action: 'prop-add', prop: { street: v('pn-street'), unit: v('pn-unit'), cityZip: v('pn-city'), entity } }); applyOwnerProps(j.props); trToast('Property added.'); const hh = propHolders().find(x => x.units.some(u => propSlug(u) === j.slug)); goHash('#/owner/prop/' + (hh ? hh.slug : j.slug)); }
+      try { const j = await ownerPost({ action: 'prop-add', prop: { street: v('pn-street'), unit: v('pn-unit'), cityZip: v('pn-city'), entity } }); applyOwnerProps(j.props); trToast('Property added.'); const hh = propHolders().find(x => x.units.some(u => propSlug(u) === j.slug)); goHash(fromPf ? '#/portfolio' : '#/owner/prop/' + (hh ? hh.slug : j.slug)); }
       catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Add this property'; }
     });
   }
@@ -6193,7 +6201,7 @@
         <div style="display:flex;gap:0.75rem;align-items:flex-start;">
           <div style="flex:1 1 auto;min-width:0;">
             <div style="font-weight:700;">${esc(r.p.street)}${r.p.unit ? ' · ' + esc(r.p.unit) : ''}</div>
-            <div class="hint" style="margin:0;">${r.group ? esc(r.detail) : esc(propCity(r.p))} · ${esc(r.p.entity || '')}</div>
+            <div class="hint" style="margin:0;">${r.group ? esc(r.detail) : esc(propCity(r.p))} · ${r.p.entity ? esc(r.p.entity) : '<span style="color:var(--danger);">Owner not set yet</span>'}</div>
             ${r.group ? `<div style="margin-top:0.35rem;">${rented} of ${r.units.length} units rented</div><div class="hint" style="margin:0;">One property, one mortgage</div>`
               : `<div style="margin-top:0.35rem;">${r.lease ? esc(r.lease.tenant) : '<span style="color:var(--slate);">No tenant on file</span>'}</div>
             <div class="hint" style="margin:0;">${term}</div>`}
@@ -6214,7 +6222,7 @@
 
     app.innerHTML = header() + `<div class="wrap">
       <button class="step-back" onclick="goHash('')">&larr; Home</button>
-      <h2 style="margin:0.4rem 0 0.2rem;">Portfolio</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;"><h2 style="margin:0.4rem 0 0.2rem;">Portfolio</h2><button class="btn btn-primary" onclick="goHash('#/prop-new')">&#43; Add a property</button></div>
       <p class="hint">Every property, who's in it, when their lease is up, and what it costs to hold. Loan figures are the ones you type in &mdash; the amount owed is carried forward from your last statement, so it's an estimate, not the payoff quote.</p>
 
       <div class="card"><div style="display:flex;flex-wrap:wrap;gap:1rem;">
