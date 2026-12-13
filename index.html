@@ -284,6 +284,7 @@
 </style>
 </head>
 <body>
+<div id="ow-bar" class="no-print" style="display:none;"></div>
 <div class="app" id="app"></div>
 <script>
 (function () {
@@ -591,7 +592,12 @@
     if (pathMatch) { loadShortLease(pathMatch[1]); return; }
 
     const hash = location.hash;
-    { const ow = hash === '#/owner' || hash.startsWith('#/owner/'); document.body.classList.toggle('ow-site', ow); document.documentElement.classList.toggle('ow-site', ow); }
+    { const ow = hash === '#/owner' || hash.startsWith('#/owner/');
+      const om = ownerMode() && !hash.startsWith('#lease=') && !hash.startsWith('#/ad/');
+      if (om && (hash === '' || hash === '#' || hash === '#/')) { location.hash = '#/owner'; return; }
+      window.__owMode = om || ow;
+      [document.body, document.documentElement].forEach(el => { el.classList.toggle('ow-site', ow); el.classList.toggle('ow-mode', om || ow); });
+      if (om || ow) drawOwnerBar(hash, !!ownerCode() && landlordAuthed()); else { const b = document.getElementById('ow-bar'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } } }
     if (hash.startsWith('#lease=')) {
       const state = decodeState(hash.slice(7));
       if (!state) { renderBadLink(); return; }
@@ -4510,7 +4516,22 @@
   const setOwnerCode = (c) => { try { if (c) localStorage.setItem('ld_owner', c); else localStorage.removeItem('ld_owner'); } catch (e) {} window.__ownerCode = c; };
 
   const OW_CSS = `<style id="ow-css">
-    html.ow-site{background:#2A0911;}
+    html.ow-site,html.ow-mode{background:#2A0911;}
+    body.ow-mode{background:#2A0911 radial-gradient(140% 900px at 50% 0%,#7A2234 0%,#4E1422 50%,#2A0911 100%) no-repeat;min-height:100vh;}
+    #ow-bar{position:sticky;top:0;z-index:50;background:linear-gradient(180deg,#5A1828,#3E0F1A);border-bottom:2px solid #C9962E;box-shadow:0 4px 18px rgba(0,0,0,0.35);}
+    .ow-bar-in{max-width:900px;margin:0 auto;padding:0.55rem 0.8rem 0.6rem;}
+    .ow-bar-top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;}
+    .ow-bar-exit{color:#F1D58E;text-decoration:none;font-weight:600;font-size:1rem;padding:0.3rem 0;white-space:nowrap;}
+    @media(max-width:430px){.ow-bar-exit{font-size:0.92rem;} .ow-bar-brand{font-size:1.3rem;letter-spacing:0.14em;gap:0.35rem;}}
+    .ow-bar-brand{display:inline-flex;align-items:center;gap:0.5rem;text-decoration:none;font-family:'Playfair Display',serif;font-size:1.55rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#F1D58E;}
+    .ow-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.35rem;margin-top:0.5rem;}
+    @media(min-width:720px){.ow-nav{grid-template-columns:repeat(8,minmax(0,1fr));}}
+    .ow-nav a{display:flex;flex-direction:column;align-items:center;gap:0.1rem;text-decoration:none;color:#F6E7C8;font-size:0.9rem;font-weight:600;padding:0.4rem 0.1rem;border-radius:10px;border:1px solid rgba(232,196,120,0.3);background:rgba(255,248,236,0.05);}
+    .ow-nav a span{font-size:1.25rem;line-height:1.1;color:#E8C478;}
+    .ow-nav a.on{background:linear-gradient(180deg,#F1D58E,#C9962E);color:#3E0F1A;border-color:#F1D58E;} .ow-nav a.on span{color:#3E0F1A;}
+    body.ow-mode:not(.ow-site) #app{background:#FFFDF8;color:var(--ink);border-radius:18px;margin-top:1.2rem;margin-bottom:2rem;padding-top:1.4rem;box-shadow:0 12px 40px rgba(0,0,0,0.35);border:1px solid #C9962E;}
+    body.ow-site #app{padding-top:1.2rem;}
+    @media print{#ow-bar{display:none !important;} body.ow-mode{background:#fff !important;} body.ow-mode #app{box-shadow:none;border:none;}}
     body.ow-site{background:#2A0911 radial-gradient(140% 900px at 50% 0%,#7A2234 0%,#4E1422 50%,#2A0911 100%) no-repeat;min-height:100vh;color:#FBF3E4;}
     body.ow-site #app{max-width:760px;}
     .ow-top{position:relative;text-align:center;padding:1.6rem 0 1.4rem;margin:0 0 1.4rem;border-bottom:1px solid rgba(232,196,120,0.35);}
@@ -4600,13 +4621,30 @@
     .ow-llc{background:linear-gradient(180deg,#FBF1DC,#FFFAF2);border:1px solid #E1C37E;border-radius:14px;padding:0.8rem 1rem;margin:1.2rem 0 0.6rem;display:flex;justify-content:space-between;align-items:center;gap:0.6rem;}
     .ow-llc strong{font-family:'Playfair Display',serif;font-size:1.2rem;color:#6E1F2F;}
   </style>`;
-  function owHeader() {
-    return OW_CSS + `<div class="ow-top no-print">
-        <a class="ow-top-ld" href="#/" onclick="goHash('');return false;">&larr; Lease Desk</a>
-        <a class="ow-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST_BIG}<span class="ow-brand-t">Owner</span><span class="ow-brand-s">Dashboard</span></a>
+  function owHeader() { return ''; }
+  // ---- owner mode: once in through the owner code, every page opens inside the owner site until you exit
+  const ownerMode = () => { try { return localStorage.getItem('ld_owner_mode') === '1' && !!ownerCode(); } catch (e) { return false; } };
+  const setOwnerMode = (on) => { try { if (on) localStorage.setItem('ld_owner_mode', '1'); else localStorage.removeItem('ld_owner_mode'); } catch (e) {} };
+  window.exitOwner = () => { setOwnerMode(false); goHash(''); };
+  const OW_NAV = [
+    ['#/owner', '&#9733;', 'Dashboard'], ['#/owner/props', '&#8962;', 'Properties'], ['#/owner/deadlines', '&#128197;', 'Deadlines'], ['#/evict', '&#9878;', 'Evictions'],
+    ['#/renewals', '&#128196;', 'Leases'], ['#/receipts', '&#36;', 'Receipts'], ['#/portfolio', '&#128200;', 'Portfolio'], ['#/owner/more', '&#9776;', 'Everything'],
+  ];
+  function drawOwnerBar(hash, authed) {
+    const bar = document.getElementById('ow-bar'); if (!bar) return;
+    const isOn = (h) => h === '#/owner' ? hash === '#/owner' : hash === h || hash.startsWith(h + '/') || (h === '#/renewals' && /^#\/(archive|status|new|addendum)/.test(hash)) || (h === '#/evict' && /^#\/evict/.test(hash));
+    bar.innerHTML = `<div class="ow-bar-in">
+        <div class="ow-bar-top">
+          <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
+          <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span>Owner</span></a>
+          ${authed ? `<a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a>` : '<span></span>'}
+        </div>
+        ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
+    bar.style.display = '';
   }
   const OW_CREST_BIG = `<svg width="64" height="64" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21.5" stroke="#E8C478" stroke-width="1.6"/><circle cx="24" cy="24" r="18" stroke="#E8C478" stroke-width="0.8" opacity="0.6"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#F1D58E" stroke-width="1.8" stroke-linejoin="round" fill="rgba(232,196,120,0.15)"/><circle cx="17" cy="16" r="1.8" fill="#F1D58E"/><circle cx="24" cy="23" r="1.8" fill="#F1D58E"/><circle cx="31" cy="16" r="1.8" fill="#F1D58E"/><path d="M14 33h20" stroke="#F1D58E" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+  setTimeout(() => { if (!document.getElementById('ow-css')) document.head.insertAdjacentHTML('beforeend', OW_CSS); }, 0);
   const OW_CREST = `<svg width="30" height="30" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21" stroke="#E8C478" stroke-width="2"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#E8C478" stroke-width="2" stroke-linejoin="round"/><circle cx="17" cy="16" r="1.8" fill="#E8C478"/><circle cx="24" cy="23" r="1.8" fill="#E8C478"/><circle cx="31" cy="16" r="1.8" fill="#E8C478"/></svg>`;
   async function ownerApi(body) {
     const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -4636,7 +4674,7 @@
       const code = inp.value.trim(); if (!code) return;
       const btn = document.getElementById('ow-go'); btn.disabled = true; btn.textContent = 'Checking…';
       let r; try { r = await ownerApi({ action: 'check', code }); } catch (e) { r = { ok: false, error: 'offline' }; }
-      if (r.ok) { setOwnerCode(code); if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey); renderOwner(true); return; }
+      if (r.ok) { setOwnerCode(code); if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey); setOwnerMode(true); route(); return; }
       const er = document.getElementById('ow-err'); er.style.display = ''; er.textContent = r.error === 'offline' ? 'Could not reach Lease Desk. Check your connection.' : 'That code didn\'t work. Try again.';
       btn.disabled = false; btn.textContent = 'Open dashboard'; inp.value = '';
     };
@@ -4646,6 +4684,7 @@
   async function renderOwner(justChecked) {
     if (!ownerCode()) { renderOwnerGate(); return; }
     app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading your dashboard&hellip;</p>`;
+    setOwnerMode(true);
     if (!justChecked) {
       let r; try { r = await ownerApi({ action: 'check', code: ownerCode() }); } catch (e) { r = { ok: false, status: 0 }; }
       if (!r.ok) { if (r.status === 401) { setOwnerCode(''); renderOwnerGate(); } else app.innerHTML = header() + badBox('Could not reach Lease Desk. Check your connection and try again.'); return; }
@@ -4687,7 +4726,6 @@
     const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
     app.innerHTML = owHeader() + `
       <div class="ow-wrap">
-        <button class="btn ow-home" onclick="goHash('')">&larr; Back to Lease Desk</button>
         <div class="ow-hero">
           <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="text-decoration:none;">${OW_CREST}<span>Owner dashboard</span></a>
           <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
@@ -4746,7 +4784,7 @@
         </div>
       </div>`;
     window.scrollTo(0, 0);
-    document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); goHash('#/'); });
+    document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); setOwnerMode(false); goHash(''); });
     document.getElementById('ow-change').addEventListener('click', async function () {
       const a = document.getElementById('ow-new').value.trim(), b2 = document.getElementById('ow-new2').value.trim(), er = document.getElementById('ow-cerr');
       const fail = (m) => { er.textContent = m; er.style.display = ''; };
@@ -4811,7 +4849,7 @@
   }
   function owShell(title, body, back) {
     return owHeader() + `<div class="ow-wrap ow-form">
-      <button class="btn ow-home" onclick="goHash('${back || '#/owner'}')">&larr; ${back && back !== '#/owner' ? 'Back' : 'Back to Owner dashboard'}</button>
+      ${back && back !== '#/owner' ? `<button class="btn ow-home" onclick="goHash('${back}')">&larr; Back</button>` : ''}
       <h1 style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1>${body}</div>`;
   }
   // a plain "Are you sure?" screen
@@ -4839,6 +4877,7 @@
     if (path.startsWith('prop/')) return owProp(od, book, decodeURIComponent(path.slice(5)));
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
+    if (path === 'more') return owMore();
     if (path === 'remind-new') return owRemind(od, null);
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
@@ -4970,6 +5009,16 @@
     document.querySelectorAll('[data-tdel]').forEach(b => b.addEventListener('click', () => { const t = (od.todos || []).find(x => x.id === b.dataset.tdel); if (!t) return;
       ownerConfirm({ body: `This deletes the reminder <strong>${esc(t.title)}</strong>${t.repeat !== 'none' ? ' and all its repeats' : ''}.`, yes: 'Yes, delete it', onNo: () => owDeadlines(od, book),
         onYes: async () => { await ownerPost({ action: 'todo-delete', id: t.id }); trToast('Reminder deleted.'); goHash('#/owner/deadlines'); } }); }));
+  }
+  function owMore() {
+    const g = (title, items) => `<div class="ow-sec">${title}</div><div class="ow-grid">${items.map(([h, l, sub]) => `<a class="ow-tile" href="${h}" onclick="goHash('${h}');return false;"><span class="ow-n">${l[0]}</span><span class="ow-l">${l[1]}</span><span class="ow-s">${sub}</span></a>`).join('')}</div>`;
+    const body = `<p style="font-size:1.1rem;margin-top:0;">Every tool in one place. Each one opens inside the Owner site.</p>
+      ${g('Leases and tenants', [['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
+      ${g('Money', [['#/receipt', ['&#43;', 'Create a receipt'], 'Rent, partial, or deposit'], ['#/receipts', ['&#36;', 'Find a receipt'], 'Every receipt by property'], ['#/portfolio', ['&#128200;', 'Portfolio'], 'Mortgages, values, what is owed']])}
+      ${g('Evictions', [['#/evict', ['&#9878;', 'Eviction notices'], 'Current evictions and new notices'], ['#/evict/files', ['&#128194;', 'All eviction files'], 'Past evictions and records']])}
+      ${g('Properties', [['#/owner/props', ['&#8962;', 'Properties and LLCs'], 'Owners, signers, insurance'], ['#/owner/prop-new', ['&#43;', 'Add a property'], 'Bought a new one'], ['#/listings', ['&#9873;', 'Website listings'], 'What shows as available'], ['#/inquiries', ['&#9993;', 'Inquiries'], 'People asking to rent or buy']])}
+      ${g('Reminders', [['#/owner/deadlines', ['&#128197;', 'Deadlines'], 'Taxes, insurance, LLC reports'], ['#/owner/remind-new', ['&#43;', 'Add a reminder'], 'Anything you need to remember']])}`;
+    app.innerHTML = owShell('Everything', body); window.scrollTo(0, 0);
   }
   function owRemind(od, t) {
     t = t || { title: '', due: addDaysISO(todayISO(), 7), repeat: 'none', prop: '' };
@@ -5486,6 +5535,7 @@
   route();
 
   function header(hideNav) {
+    if (window.__owMode && !hideNav) return '';
     return `
       <a class="letterhead no-print" href="#/" onclick="goHash('');return false;" title="Lease Desk home" style="display:block;text-decoration:none;color:inherit;cursor:pointer;">
         <svg class="letterhead-logo" width="46" height="46" viewBox="0 0 48 48" fill="none">
