@@ -5622,7 +5622,9 @@
         <p class="error-text" id="tp-cerr" style="display:none;"></p>
         <button class="btn ow-big ow-gold-btn" id="tp-csave">Save contact info</button>
       </div>
-      ${(p.leases || []).length ? `<div class="ow-sec">Leases</div>${p.leases.map(l => `<a class="ow-row" href="#/renewals/${encodeURIComponent(l.key)}" onclick="goHash('#/renewals/${encodeURIComponent(l.key)}');return false;"><strong>${l.termType === 'mtm' || !l.end ? 'Month to month' : esc(fmtDate(l.start)) + ' to ' + esc(fmtDate(l.end))}</strong><span class="ow-sub">${l.rent ? esc(money2(l.rent)) + ' a month &middot; ' : ''}${l.current ? 'Current lease' : 'Older lease'}${l.platform === 'rocketlawyer' ? ' &middot; Rocket Lawyer' : l.source === 'leasedesk' ? ' &middot; Made in Lease Desk' : ''}</span></a>`).join('')}` : ''}
+      ${(p.leases || []).length ? `<div class="ow-sec">Leases</div>${p.leases.map(l => `<a class="ow-row" href="#/renewals/${encodeURIComponent(l.key)}" onclick="goHash('#/renewals/${encodeURIComponent(l.key)}');return false;"><strong>${l.termType === 'mtm' || !l.end ? 'Month to month' : esc(fmtDate(l.start)) + ' to ' + esc(fmtDate(l.end))}</strong><span class="ow-sub">${l.rent ? esc(money2(l.rent)) + ' a month &middot; ' : ''}${l.current ? 'Current lease' : 'Older lease'}${l.platform === 'rocketlawyer' ? ' &middot; Rocket Lawyer' : l.source === 'leasedesk' ? ' &middot; Made in Lease Desk' : ''}</span></a>
+        ${l.source === 'upload' ? `<div class="tp-noprint" style="margin:-0.2rem 0 0.8rem 0.4rem;">${l.hasPdf ? `<a class="btn" style="font-size:1rem;border:1px solid #C9962E;" target="_blank" rel="noopener" href="/api/renewals?pdf=${encodeURIComponent(l.key.slice(2))}&key=${encodeURIComponent(staffKey())}">&#128196; Open the signed PDF</a>`
+          : `<label class="btn" style="font-size:1rem;border:1.5px solid #C9962E;background:#FFFBF0;color:#6E1F2F;font-weight:700;cursor:pointer;position:relative;">&#128206; Attach the signed PDF<input type="file" accept="application/pdf" data-tpattach="${esc(l.key.slice(2))}" style="position:absolute;width:1px;height:1px;opacity:0;"></label>`}</div>` : ''}`).join('')}` : ''}
       ${open ? `<a class="ow-row" href="#/evict/case/${esc(open.id)}" onclick="openCase('${esc(open.id)}');return false;" style="border-left:6px solid #8F2B3D;"><strong>&#9878; Open the eviction file</strong><span class="ow-sub">Notices, delivery, deadlines, and next steps.</span></a>` : ''}
       <div class="ow-sec">History (${(p.history || []).length})</div>
       <div class="ow-card">
@@ -5669,6 +5671,15 @@
         if (!r.ok) throw new Error('Could not save. Try again.'); trToast('Contact info saved.'); route(); }
       catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save contact info'; }
     });
+    // attach a lease PDF right from the profile
+    document.querySelectorAll('[data-tpattach]').forEach(inp => inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0]; if (!f) return; const lab = inp.parentElement;
+      if (f.size > 4.2 * 1024 * 1024) { trToast('That PDF is over 4 MB. Save a smaller copy, then attach that.', true); return; }
+      lab.firstChild.textContent = '\u23F3 Attaching\u2026 ';
+      try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: inp.dataset.tpattach, fileName: f.name, pdfBase64: rnB64(await f.arrayBuffer()) }) });
+        if (!r.ok) throw 0; trToast('PDF attached.'); route(); }
+      catch (e) { lab.firstChild.textContent = '\uD83D\uDCCE Attach the signed PDF'; trToast('Couldn\u2019t attach it. Try again.', true); }
+    }));
     // history filter + remove
     document.querySelectorAll('.tp-filter button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.tp-filter button').forEach(x => x.classList.toggle('on', x === b));
       document.querySelectorAll('#tp-hist .tp-h').forEach(h => { h.style.display = !b.dataset.f || h.dataset.kind === b.dataset.f ? '' : 'none'; }); }));
