@@ -298,6 +298,7 @@
       { street: '2043 East 4th Street', unit: 'Unit B', cityZip: 'Pueblo, Colorado 81001', entity: 'TLDR Enterprise LLC' },
       { street: '2045 East 4th Street', cityZip: 'Pueblo, CO 81001', entity: 'TLDR Enterprise LLC' },
       { street: '310 Catalina Court', cityZip: 'Colorado Springs, CO 80906', entity: 'Catalina 310 LLC' },
+      { street: '310 1/2 Catalina Court', cityZip: 'Colorado Springs, CO 80906', entity: 'Catalina 310 LLC' },
       { street: '312 Catalina Court', cityZip: 'Colorado Springs, Colorado 80906', entity: 'DiOrio House LLC' },
       { street: '625 Brinn Court', cityZip: 'Colorado Springs, Colorado 80911', entity: 'Leslie French' },
       { street: '2420 E Willamette Ave', cityZip: 'Colorado Springs, CO 80909', entity: 'Bregitta Place LLC' },
@@ -604,6 +605,7 @@
     if (hash === '#/receipts') { if (!landlordAuthed()) { renderGate('#/receipts'); return; } renderReceipts(); return; }
     if (hash === '#/inquiries') { if (!landlordAuthed()) { renderGate('#/inquiries'); return; } renderInquiries(); return; }
     if (hash === '#/listings') { if (!landlordAuthed()) { renderGate('#/listings'); return; } renderListings(); return; }
+    if (hash === '#/portfolio') { if (!landlordAuthed()) { renderGate('#/portfolio'); return; } renderPortfolio(); return; }
     if (hash === '#/staff') { if (!landlordAuthed()) { renderGate('#/staff'); return; } renderStaffMenu(); return; }
     renderHome();
   }
@@ -651,13 +653,14 @@
         ${landlordAuthed() ? `<div class="card">
           <div class="section-label">Landlord or staff</div>
           <div style="display:flex;flex-direction:column;gap:0.6rem;">
+            ${tile('#/portfolio', 'Portfolio', 'Every property on one page: who is in it, when the lease is up, the mortgage, and what you still owe.', false)}
             ${tile('#/assist', 'On-site help', 'A worker helps a tenant sign their lease or records a payment on site.', true)}
             ${tile('#/new', 'Create a lease', 'Start blank, or pick up a tenant who already sent their info.', false)}
             ${tile('#/receipt', 'Create a receipt', 'Any tenant: full rent, partial payment, deposit, or installment.', false)}
             ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
             ${tile('#/status', 'Lease status', 'See who still needs to sign or countersign.', false)}
             ${tile('#/archive', 'Completed leases', 'Every fully signed lease, saved until you delete it. Download any as a PDF.', false)}
-            ${tile('#/renewals', 'Lease renewals', 'Upload old leases, see what\'s expiring, and renew, raise rent, or end step by step.', false)}
+            ${tile('#/renewals', 'Lease renewals', 'Who is past due to re-sign, what\'s expiring next, and how to renew, raise rent, or end it.', false)}
             ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}
             ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
             ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
@@ -2957,16 +2960,71 @@
   }
   window.__parseLeaseText = parseLeaseText;
 
+  // ---- the portfolio on file: every non-Pueblo lease read off the signed PDFs, loaded in one click.
+  // Stable ids (seed-*) mean loading twice updates instead of duplicating.
+  const RN_SEED = [
+    { id: 'seed-willamette', street: '2420 E Willamette Ave', tenantName: 'Rachael Imhoff', tenantName2: 'Corey Cordova', startDate: '2026-05-15', endDate: '2027-04-30', rent: '2500',
+      notes: 'Eviction started December 2026. Deposit short $1,500 and utilities $568.19 owed - neither is rent, keep both out of any rent demand.' },
+    { id: 'seed-brinn', street: '625 Brinn Court', tenantName: 'Risa Elise Hernandez', startDate: '2025-08-01', endDate: '2026-01-31', rent: '2600', deposit: '2000',
+      notes: 'Lease signed by Graceful OM LLC.' },
+    { id: 'seed-catalina310', street: '310 Catalina Court', tenantName: 'Valerie Ferguson', startDate: '2026-09-01', endDate: '2027-08-31', rent: '750',
+      notes: 'House. Lease signed by Kairos Management.' },
+    { id: 'seed-catalina310h', street: '310 1/2 Catalina Court', tenantName: 'Cynthia King', startDate: '2025-07-01', endDate: '2027-06-30', rent: '775',
+      notes: 'Studio cottage. $645 rent + $130 flat utility rate (electric/heat, gas, water, trash) = $775. Rent due the 3rd. Lease signed by Kairos Management.' },
+    { id: 'seed-catalina312', street: '312 Catalina Court', tenantName: 'Everett Carter', tenantName2: 'Dee Carter', startDate: '2026-04-01', endDate: '', termType: 'mtm', rent: '2200',
+      notes: 'Month-to-month from the start. Lease signed by Kairos Management.' },
+    { id: 'seed-casden', street: '2728 Casden Cir', tenantName: 'Tiffanni Ann Vassar', tenantName2: 'Larry Rowdy Vassar', startDate: '2025-03-19', endDate: '2026-02-28', rent: '2250', deposit: '2000' },
+    { id: 'seed-loomis4208', street: '4208 Loomis Ave', tenantName: 'Della Graham', startDate: '2026-04-01', endDate: '2027-03-31', rent: '2000',
+      notes: 'Lease signed by Eddie Hughes personally, not 4208 Loomis LLC.' },
+    { id: 'seed-loomis4210', street: '4210 Loomis Ave', tenantName: 'Raymond Hutton', startDate: '2024-01-01', endDate: '2024-12-31', rent: '2900', deposit: '2900',
+      notes: 'Lease signed by Eddie Hughes personally, not 4210 Loomis LLC.' },
+    { id: 'seed-london', street: '4445 London Ln', tenantName: 'Kayvon Wilson', startDate: '2025-06-25', endDate: '2026-06-30', rent: '1975', deposit: '2200',
+      notes: 'Lease signed by Kairos Management.' },
+    { id: 'seed-windsor410', street: '410 Windsor Ln', tenantName: 'Roderick Mayfield', startDate: '2026-01-01', endDate: '2026-12-31', rent: '1500',
+      notes: 'Housing voucher tenancy. Lease is typed "4110 Windsor Lane" - wrong address. No HUD Tenancy Addendum attached. TRQ submitted 11/19/26 shows $1,530, lease says $1,500.' },
+    { id: 'seed-windsor412', street: '412 Windsor Ln', tenantName: 'Rebecca Nicole Sherrod', startDate: '2025-03-15', endDate: '', termType: 'mtm', rent: '1500', deposit: '200',
+      occupants: 'Zachary Logan Lucero', notes: 'Month-to-month from the start. Lease signed by Bregitta Hughes personally.' },
+    { id: 'seed-windsor414', street: '414 Windsor Ln', tenantName: 'Robert Earl Mundt', tenantName2: 'Michelle Marie Mead', startDate: '2026-01-20', endDate: '2026-12-31', rent: '1490', deposit: '1490',
+      notes: 'Housing voucher tenancy. No HUD Tenancy Addendum attached. New HAP term starts 01/01/2027 - needs a 2027 lease behind it.' },
+    { id: 'seed-windsor416', street: '416 Windsor Ln', tenantName: 'Cindy Cooper', startDate: '2025-11-01', endDate: '2026-10-31', rent: '1530', deposit: '0',
+      notes: 'Lease signed by Meeks LLC, not 414 Windsor Lane LLC. No security deposit was collected.' },
+  ];
+  const rnNorm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  function rnSeedMissing(items) {
+    const have = new Set((items || []).map(i => rnNorm(i.property) + '|' + String(i.tenant || '').split(' and ')[0].trim().split(/\s+/).pop().toLowerCase()));
+    return RN_SEED.filter(s => !have.has(rnNorm(s.street) + '|' + s.tenantName.trim().split(/\s+/).pop().toLowerCase()));
+  }
+  async function rnSeedLoad(list, onStatus) {
+    let ok = 0, fail = 0;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (onStatus) onStatus('Loading ' + (i + 1) + ' of ' + list.length + ': ' + s.tenantName + '…');
+      const pi = PROPERTIES.findIndex(p => p.street === s.street && !p.unit);
+      const p = pi >= 0 ? PROPERTIES[pi] : null;
+      const lease = { tenantName: s.tenantName, tenantName2: s.tenantName2 || '', propertyAddress: s.street, unitLabel: '',
+        cityZip: p ? p.cityZip : '', entity: p ? p.entity : '', startDate: s.startDate, endDate: s.endDate || '',
+        termType: s.endDate ? 'fixed' : 'mtm', rent: s.rent || '', deposit: s.deposit || '', occupants: s.occupants || '',
+        tenancyStart: s.startDate, notes: s.notes || '', fileName: 'Loaded from the signed lease' };
+      try {
+        const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: staffKey(), action: 'import', id: s.id, lease }) });
+        if (r.ok) ok++; else fail++;
+      } catch (e) { fail++; }
+    }
+    return { ok, fail };
+  }
+
   // ---- list
   const rnCache = { items: null, settings: null };
   async function rnFetch() {
     const r = await fetch('/api/renewals?key=' + encodeURIComponent(staffKey()));
     if (!r.ok) throw new Error('load'); const j = await r.json(); rnCache.items = j.items || []; rnCache.settings = j.settings || {}; return j;
   }
+  function rnAgo(n) { return n >= 60 ? Math.round(n / 30) + ' months' : n + ' day' + (n === 1 ? '' : 's'); }
   function rnDue(it) {
-    if (!it.endDate) return { label: 'Month-to-month', kind: 'info' };
+    if (!it.endDate) return { label: 'Month-to-month by agreement', kind: 'info' };
     const d = it.daysLeft;
-    if (d < 0) return { label: 'Month-to-month since ' + fmtDate(addDaysISO(it.endDate, 1)) + ' (lease ended, not re-signed)', kind: 'info' };
+    if (d < 0) return { label: 'Ended ' + fmtDate(it.endDate) + ' · ' + rnAgo(-d) + ' past due · month-to-month since ' + fmtDate(addDaysISO(it.endDate, 1)), kind: 'bad' };
     if (d === 0) return { label: 'Ends today', kind: 'bad' };
     return { label: 'Ends ' + fmtDate(it.endDate) + ' · ' + d + ' day' + (d === 1 ? '' : 's'), kind: d <= 30 ? 'bad' : d <= 60 ? 'warn' : d <= 90 ? 'warn' : 'ok' };
   }
@@ -2976,9 +3034,11 @@
     const cur = rnCache.items.filter(i => i.current);
     const done = (i) => i.state && i.state.status === 'done';
     const need = cur.filter(i => i.endDate && i.daysLeft >= 0 && i.daysLeft <= 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
-    const mtm = cur.filter(i => (!i.endDate || i.daysLeft < 0) && !done(i));
+    const pastDue = cur.filter(i => i.endDate && i.daysLeft < 0 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
+    const mtm = cur.filter(i => !i.endDate && !done(i));
     const later = cur.filter(i => i.endDate && i.daysLeft > 90 && !done(i)).sort((a, b) => a.daysLeft - b.daysLeft);
     const handled = cur.filter(done);
+    const missing = rnSeedMissing(rnCache.items);
     const row = (it) => { const due = rnDue(it); const st = it.state || {};
       return `<div class="rn-row"><div style="flex:1;min-width:0;"><strong>${esc(it.tenant || 'Tenant not set')}</strong><br><span class="hint" style="margin:0;">${esc(it.property)}${it.cityZip ? ', ' + esc(it.cityZip) : ''}${it.rent ? ' &middot; $' + esc(it.rent) + '/mo' : ''}</span><br>
         ${badge(esc(due.label), due.kind)} ${badge(it.source === 'upload' ? 'Uploaded PDF' : 'Signed in Lease Desk', 'info')}${st.status === 'done' ? ' ' + badge(esc(st.summary || 'Handled'), 'ok') : st.decision ? ' ' + badge('In progress', 'warn') : ''}</div>
@@ -2994,8 +3054,14 @@
           <p class="hint">Pick one or more PDFs. Lease Desk reads each one and shows what it found for you to confirm.</p>
           <div id="rn-up"></div>
         </div>
+        ${missing.length ? `<div class="card" style="border-top-color:var(--brass);"><div class="section-label" style="margin-top:0;">Your Colorado Springs and Fountain leases</div>
+          <p class="hint" style="margin-top:0;">${missing.length} lease${missing.length === 1 ? '' : 's'} read off your signed PDFs ${missing.length === 1 ? 'is' : 'are'} not in the book yet: ${esc(missing.map(s => s.tenantName.split(' ')[0] + ' ' + s.tenantName.split(' ').pop()).join(', '))}. Loading them adds the tenant, term, rent, and what to watch out for on each one.</p>
+          <button class="btn btn-primary" id="rn-seed">Load ${missing.length} lease${missing.length === 1 ? '' : 's'}</button> <span id="rn-seed-st" class="hint"></span></div>` : ''}
+        ${pastDue.length ? `<div class="card" style="border-top-color:var(--danger);"><div class="section-label" style="margin-top:0;">&#9888; Past due to re-sign (${pastDue.length})</div>
+          <p class="hint" style="margin-top:0;">These leases ended and were never re-signed. Each one is now month-to-month on the old terms, so either side can end it with notice and the old rent still applies. Longest overdue first.</p>
+          ${pastDue.map(row).join('')}</div>` : `<div class="card"><div class="section-label" style="margin-top:0;">Past due to re-sign (0)</div><p class="hint" style="margin:0;">Every fixed-term lease is either current or handled.</p></div>`}
         ${sec('Ending soon', need, 'Nothing ends in the next 90 days.')}
-        ${sec('Month-to-month', mtm, 'No month-to-month tenants.')}
+        ${sec('Month-to-month by agreement', mtm, 'No month-to-month tenants.')}
         ${sec('Later', later, 'No other leases yet.')}
         ${handled.length ? sec('Handled', handled, '') : ''}
         <div class="card"><div class="section-label" style="margin-top:0;">&#9993; Expiring-lease emails</div>
@@ -3006,6 +3072,14 @@
       </div>`;
     window.scrollTo(0, 0);
     document.getElementById('rn-files').addEventListener('change', (e) => rnUpload(Array.from(e.target.files || [])));
+    const seedBtn = document.getElementById('rn-seed');
+    if (seedBtn) seedBtn.addEventListener('click', async function () {
+      const st = document.getElementById('rn-seed-st');
+      this.disabled = true; this.textContent = 'Loading…';
+      const res = await rnSeedLoad(missing, (m) => { if (st) st.textContent = m; });
+      if (res.fail) { st.textContent = res.ok + ' loaded, ' + res.fail + ' didn\'t save. Try again.'; this.disabled = false; this.textContent = 'Try again'; return; }
+      renderRenewals();
+    });
     document.getElementById('rn-save').addEventListener('click', async () => {
       const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'settings', settings: { on: document.getElementById('rn-on').checked, to: document.getElementById('rn-to').value.trim() } }) });
       document.getElementById('rn-saved').textContent = r.ok ? 'Saved' : 'Not saved';
@@ -4389,7 +4463,8 @@
           ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
           ${tile('#/status', 'Lease status', 'Who still needs to sign or countersign.', false)}
           ${tile('#/archive', 'Completed leases', 'Every fully signed lease. Download any as a PDF.', false)}
-          ${tile('#/renewals', 'Lease renewals', 'What\'s expiring, and what to do next.', false)}
+          ${tile('#/renewals', 'Lease renewals', 'Who is past due to re-sign and what\'s expiring.', false)}
+          ${tile('#/portfolio', 'Portfolio', 'Every property, its tenant, its mortgage, and what you still owe.', false)}
           ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
             ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
           ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}
@@ -4566,6 +4641,277 @@
     });
   }
   window.renderTenantStatus = renderTenantStatus;
+
+  // ---------- PORTFOLIO ----------
+  // The whole roster on one page: who is in each property, when their lease is
+  // up, and what the place costs to hold. Mortgage figures are entered by hand
+  // (no lender feed), so the balance shown is an estimate carried forward from
+  // the last statement you typed in.
+  const pfCache = { recs: null, book: null };
+  const pfSlug = (p) => (p.street + ' ' + (p.unit || '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  const pfNorm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+
+  function pfMonthsBetween(fromISO, toISO) {
+    if (!fromISO || !toISO) return 0;
+    const [y1, m1, d1] = fromISO.split('-').map(Number), [y2, m2, d2] = toISO.split('-').map(Number);
+    let n = (y2 - y1) * 12 + (m2 - m1);
+    if (d2 < d1) n -= 1;
+    return Math.max(0, n);
+  }
+
+  // Walks the loan month by month. Returns where it stands today and when it
+  // pays off. `null` back means there isn't enough entered to say anything.
+  function pfLoan(r) {
+    if (!r || r.noMortgage) return null;
+    const bal0 = parseFloat(r.balance), rate = parseFloat(r.rate), pay = parseFloat(r.payment);
+    if (!(bal0 > 0) || !(rate >= 0) || !(pay > 0) || !r.balanceDate) return null;
+    const esc = parseFloat(r.escrow) || 0, extra = parseFloat(r.extra) || 0;
+    const pi = pay - esc + extra;
+    const mr = rate / 100 / 12;
+    const out = { pi: pay - esc, escrow: esc, extra: extra, rate: rate, start: bal0 };
+    if (pi <= bal0 * mr) { out.underwater = true; out.balance = bal0; return out; }
+
+    let bal = bal0, paidInterest = 0;
+    const elapsed = pfMonthsBetween(r.balanceDate, todayISO());
+    for (let i = 0; i < elapsed && bal > 0; i++) {
+      const int = bal * mr; paidInterest += int;
+      bal = Math.max(0, bal - (pi - int));
+    }
+    out.balance = bal; out.monthsElapsed = elapsed; out.interestSince = paidInterest;
+    out.principalSince = bal0 - bal;
+
+    let b = bal, months = 0, future = 0;
+    while (b > 0 && months < 600) { const int = b * mr; future += int; b = Math.max(0, b - (pi - int)); months++; }
+    out.monthsLeft = months; out.interestLeft = future;
+    out.payoffDate = months >= 600 ? '' : addMonthsISO(todayISO(), months);
+    out.thisMonthInterest = bal * mr;
+    out.thisMonthPrincipal = Math.max(0, pi - bal * mr);
+    return out;
+  }
+  function addMonthsISO(iso, n) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1 + n, d);
+    return isoOf(dt);
+  }
+  const pfMoney0 = (n) => (isFinite(n) ? '$' + Math.round(n).toLocaleString('en-US') : '—');
+
+  async function renderPortfolio() {
+    app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading the portfolio&hellip;</p>`;
+    const k = encodeURIComponent(staffKey());
+    try {
+      const [pr, br] = await Promise.all([
+        fetch('/api/portfolio?key=' + k).then(r => r.json()),
+        fetch('/api/renewals?key=' + k).then(r => r.json()),
+      ]);
+      pfCache.recs = (pr && pr.items) || {};
+      pfCache.book = (br && br.items) || [];
+    } catch (e) {
+      app.innerHTML = header() + `<div class="card"><p class="hint">Couldn't load the portfolio just now. Check your connection and try again.</p>
+        <button class="btn btn-primary" onclick="renderPortfolio()">Try again</button></div>`;
+      return;
+    }
+    pfDraw();
+  }
+  window.renderPortfolio = renderPortfolio;
+
+  function pfRows() {
+    const cur = (pfCache.book || []).filter(i => i.current);
+    return PROPERTIES.map(p => {
+      const slug = pfSlug(p);
+      const want = pfNorm(p.street + ' ' + (p.unit || ''));
+      // A unit-less property must not swallow its own units' leases.
+      const lease = cur.find(i => pfNorm(i.property) === want) ||
+        (p.unit ? null : cur.find(i => pfNorm(i.property) === pfNorm(p.street)));
+      return { p, slug, lease: lease || null, rec: (pfCache.recs || {})[slug] || null };
+    });
+  }
+
+  function pfDraw() {
+    const rows = pfRows();
+    let tRent = 0, tPay = 0, tBal = 0, tVal = 0, occupied = 0;
+    rows.forEach(r => {
+      const rent = parseFloat(r.lease && r.lease.rent) || 0;
+      if (r.lease) { occupied++; tRent += rent; }
+      const l = pfLoan(r.rec);
+      if (r.rec && r.rec.payment) tPay += parseFloat(r.rec.payment) || 0;
+      if (l) tBal += l.balance;
+      if (r.rec && r.rec.value) tVal += parseFloat(r.rec.value) || 0;
+    });
+    const net = tRent - tPay;
+
+    const stat = (label, val, color) => `<div style="flex:1 1 5.5rem;min-width:5.5rem;">
+      <div style="font-size:0.7rem;letter-spacing:0.05em;text-transform:uppercase;color:var(--slate);">${label}</div>
+      <div style="font-size:1.05rem;font-weight:700;${color ? 'color:' + color + ';' : ''}">${val}</div></div>`;
+
+    const row = (r) => {
+      const l = pfLoan(r.rec);
+      const rent = parseFloat(r.lease && r.lease.rent) || 0;
+      const pay = parseFloat(r.rec && r.rec.payment) || 0;
+      const val = parseFloat(r.rec && r.rec.value) || 0;
+      const flow = rent && pay ? rent - pay : null;
+      let term = '<span style="color:var(--slate);">Vacant</span>';
+      if (r.lease) {
+        const d = r.lease.daysLeft;
+        if (!r.lease.endDate) term = 'Month-to-month';
+        else if (d < 0) term = `<span style="color:var(--danger);font-weight:600;">Past due to re-sign</span> · ended ${fmtDate(r.lease.endDate)}`;
+        else term = `Ends ${fmtDate(r.lease.endDate)}` + (d <= 90 ? ` <span style="color:var(--brass-dark);font-weight:600;">· ${d}d</span>` : '');
+      }
+      // One inline figure. Kept on a single line so a long row wraps
+      // cleanly in the app's narrow column instead of forming ragged columns.
+      const fig = (label, value, color) => `<span style="white-space:nowrap;"><span style="color:var(--slate);font-size:0.8rem;">${label}</span>
+        <strong style="${color ? 'color:' + color + ';' : ''}">${value}</strong></span>`;
+      const figs = [];
+      if (rent) figs.push(fig('Rent', pfMoney0(rent)));
+      if (pay) figs.push(fig('Payment', pfMoney0(pay)));
+      if (flow != null) figs.push(fig('Net', (flow < 0 ? '-' : '+') + pfMoney0(Math.abs(flow)), flow < 0 ? 'var(--danger)' : 'var(--success)'));
+      if (r.rec && r.rec.noMortgage) figs.push(fig('Loan', 'Paid off', 'var(--success)'));
+      else if (l) figs.push(fig('Owed', pfMoney0(l.balance)));
+      if (val) figs.push(fig('Equity', pfMoney0(val - (l ? l.balance : 0))));
+
+      return `<div class="card" style="padding:0.85rem 1rem;${r.lease && r.lease.endDate && r.lease.daysLeft < 0 ? 'border-left:3px solid var(--danger);' : ''}">
+        <div style="display:flex;gap:0.75rem;align-items:flex-start;">
+          <div style="flex:1 1 auto;min-width:0;">
+            <div style="font-weight:700;">${esc(r.p.street)}${r.p.unit ? ' · ' + esc(r.p.unit) : ''}</div>
+            <div class="hint" style="margin:0;">${esc(propCity(r.p))} · ${esc(r.p.entity || '')}</div>
+            <div style="margin-top:0.35rem;">${r.lease ? esc(r.lease.tenant) : '<span style="color:var(--slate);">No tenant on file</span>'}</div>
+            <div class="hint" style="margin:0;">${term}</div>
+          </div>
+          <div style="flex:0 0 auto;display:flex;flex-direction:column;gap:0.35rem;">
+            ${r.lease ? `<button class="btn btn-ghost" style="padding:0.4rem 0.65rem;font-size:0.82rem;" onclick="goHash('#/renewals/${encodeURIComponent(r.lease.key)}')">Lease</button>` : ''}
+            <button class="btn btn-ghost" style="padding:0.4rem 0.65rem;font-size:0.82rem;" data-pf-edit="${r.slug}">${r.rec ? 'Edit' : 'Add loan'}</button>
+          </div>
+        </div>
+        ${figs.length ? `<div style="display:flex;flex-wrap:wrap;gap:0.3rem 1.1rem;margin-top:0.6rem;padding-top:0.55rem;border-top:1px solid var(--line);font-size:0.92rem;">${figs.join('')}</div>` : ''}
+        <div id="pf-ed-${r.slug}" style="display:none;"></div>
+      </div>`;
+    };
+
+    app.innerHTML = header() + `<div class="wrap">
+      <button class="step-back" onclick="goHash('')">&larr; Home</button>
+      <h2 style="margin:0.4rem 0 0.2rem;">Portfolio</h2>
+      <p class="hint">Every property, who's in it, when their lease is up, and what it costs to hold. Loan figures are the ones you type in &mdash; the amount owed is carried forward from your last statement, so it's an estimate, not the payoff quote.</p>
+
+      <div class="card"><div style="display:flex;flex-wrap:wrap;gap:1rem;">
+        ${stat('Properties', PROPERTIES.length)}
+        ${stat('Occupied', occupied + ' of ' + PROPERTIES.length)}
+        ${stat('Rent / mo', pfMoney0(tRent))}
+        ${stat('Payments / mo', pfMoney0(tPay))}
+        ${stat('Net / mo', (net < 0 ? '-' : '+') + pfMoney0(Math.abs(net)), net < 0 ? 'var(--danger)' : 'var(--success)')}
+        ${stat('Owed', pfMoney0(tBal))}
+        ${stat('Value', tVal ? pfMoney0(tVal) : '—')}
+        ${stat('Equity', tVal ? pfMoney0(tVal - tBal) : '—')}
+      </div>
+      <p class="hint" style="margin:0.75rem 0 0;">Totals only count what's filled in. Properties with no loan entered pull the net figure up.</p></div>
+
+      ${rows.map(row).join('')}
+    </div>`;
+
+    app.querySelectorAll('[data-pf-edit]').forEach(b => b.addEventListener('click', () => pfEdit(b.getAttribute('data-pf-edit'))));
+    window.scrollTo(0, 0);
+  }
+
+  function pfEdit(slug) {
+    const r = pfRows().find(x => x.slug === slug);
+    if (!r) return;
+    const box = document.getElementById('pf-ed-' + slug);
+    if (!box) return;
+    if (box.style.display !== 'none') { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const d = r.rec || {};
+    const v = (x) => (x === null || x === undefined ? '' : String(x));
+    box.style.display = '';
+    box.innerHTML = `<div style="border-top:1px solid var(--line);margin-top:0.9rem;padding-top:0.9rem;">
+      <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;margin-bottom:0.8rem;">
+        <input type="checkbox" style="width:auto;" id="pf-none-${slug}" ${d.noMortgage ? 'checked' : ''}> No mortgage &mdash; this one is paid off
+      </label>
+      <div id="pf-loan-${slug}" style="${d.noMortgage ? 'display:none;' : ''}">
+        <div class="field-grid">
+          <div class="field"><label>Lender</label><input type="text" id="pf-lender-${slug}" value="${esc(v(d.lender))}" placeholder="Who you pay"></div>
+          <div class="field"><label>Interest rate</label><input type="text" inputmode="decimal" id="pf-rate-${slug}" value="${esc(v(d.rate))}" placeholder="6.375"></div>
+          <div class="field"><label>Balance owed</label><input type="text" inputmode="decimal" id="pf-bal-${slug}" value="${esc(v(d.balance))}" placeholder="183,400"></div>
+          <div class="field"><label>As of what date</label><input type="date" id="pf-baldate-${slug}" value="${esc(v(d.balanceDate))}">
+            <p class="hint" style="margin:4px 0 0;">The date on the statement you took that balance from.</p></div>
+          <div class="field"><label>Full monthly payment</label><input type="text" inputmode="decimal" id="pf-pay-${slug}" value="${esc(v(d.payment))}" placeholder="1,480">
+            <p class="hint" style="margin:4px 0 0;">What leaves your account, taxes and insurance included.</p></div>
+          <div class="field"><label>Escrow portion</label><input type="text" inputmode="decimal" id="pf-esc-${slug}" value="${esc(v(d.escrow))}" placeholder="320">
+            <p class="hint" style="margin:4px 0 0;">Taxes and insurance inside that payment. Leave blank if there's no escrow.</p></div>
+          <div class="field"><label>Extra principal each month</label><input type="text" inputmode="decimal" id="pf-extra-${slug}" value="${esc(v(d.extra))}" placeholder="0"></div>
+          <div class="field"><label>What it's worth</label><input type="text" inputmode="decimal" id="pf-val-${slug}" value="${esc(v(d.value))}" placeholder="315,000"></div>
+        </div>
+      </div>
+      <div class="field full" style="margin-top:0.5rem;"><label>Notes on this property</label><textarea id="pf-notes-${slug}" rows="2" placeholder="Anything you want to remember about it">${esc(v(d.notes))}</textarea></div>
+      <div id="pf-calc-${slug}" style="margin:0.9rem 0;"></div>
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-primary" id="pf-save-${slug}">Save</button>
+        <button class="btn btn-ghost" id="pf-cancel-${slug}">Cancel</button>
+        ${r.rec ? `<button class="btn btn-ghost" style="color:var(--danger);" id="pf-del-${slug}">Clear this property</button>` : ''}
+        <span class="hint" id="pf-st-${slug}"></span>
+      </div></div>`;
+
+    const g = (n) => document.getElementById('pf-' + n + '-' + slug);
+    const read = () => ({
+      lender: g('lender').value.trim(), rate: g('rate').value.trim(), balance: g('bal').value.trim(),
+      balanceDate: g('baldate').value, payment: g('pay').value.trim(), escrow: g('esc').value.trim(),
+      extra: g('extra').value.trim(), value: g('val').value.trim(), notes: g('notes').value.trim(),
+      noMortgage: g('none').checked,
+    });
+    const refresh = () => {
+      const cur = read();
+      g('loan').style.display = cur.noMortgage ? 'none' : '';
+      const out = g('calc');
+      if (cur.noMortgage) {
+        const val = parseFloat(String(cur.value).replace(/[$,\s]/g, '')) || 0;
+        out.innerHTML = val ? `<p class="hint" style="margin:0;">Paid off. Equity is the full <strong>${pfMoney0(val)}</strong>.</p>` : '';
+        return;
+      }
+      const l = pfLoan({ ...cur, balance: String(cur.balance).replace(/[$,\s]/g, ''), payment: String(cur.payment).replace(/[$,\s]/g, ''),
+        escrow: String(cur.escrow).replace(/[$,\s]/g, ''), extra: String(cur.extra).replace(/[$,\s]/g, ''), rate: String(cur.rate).replace(/[%\s]/g, '') });
+      if (!l) { out.innerHTML = `<p class="hint" style="margin:0;">Fill in the balance, the date it's from, the rate, and the payment to see where the loan stands.</p>`; return; }
+      if (l.underwater) {
+        out.innerHTML = `<p class="hint" style="margin:0;color:var(--danger);"><strong>That payment doesn't cover the interest.</strong> At ${l.rate}% the interest alone is about ${pfMoney0(l.start * l.rate / 100 / 12)} a month, more than the ${pfMoney0(l.pi)} going to principal and interest. Check the escrow figure &mdash; it may be too high.</p>`;
+        return;
+      }
+      const rent = parseFloat(r.lease && r.lease.rent) || 0;
+      const val = parseFloat(String(cur.value).replace(/[$,\s]/g, '')) || 0;
+      const pay = parseFloat(String(cur.payment).replace(/[$,\s]/g, '')) || 0;
+      const yrs = Math.floor(l.monthsLeft / 12), mos = l.monthsLeft % 12;
+      out.innerHTML = `<div style="background:#FAF7F2;border:1px solid var(--line);border-radius:6px;padding:0.8rem 0.95rem;font-size:0.9rem;line-height:1.65;">
+        <div><strong>About ${pfMoney0(l.balance)} owed today.</strong>${l.monthsElapsed ? ` That's ${l.monthsElapsed} payment${l.monthsElapsed === 1 ? '' : 's'} on from the ${pfMoney0(l.start)} you entered &mdash; roughly ${pfMoney0(l.principalSince)} off the principal and ${pfMoney0(l.interestSince)} paid in interest since then.` : ''}</div>
+        <div>This month's payment splits about <strong>${pfMoney0(l.thisMonthPrincipal)} to principal</strong> and ${pfMoney0(l.thisMonthInterest)} to interest${l.escrow ? `, plus ${pfMoney0(l.escrow)} escrow` : ''}.</div>
+        <div>Paid off in about <strong>${yrs ? yrs + ' year' + (yrs === 1 ? '' : 's') : ''}${yrs && mos ? ' ' : ''}${mos ? mos + ' month' + (mos === 1 ? '' : 's') : (yrs ? '' : 'under a month')}</strong>${l.payoffDate ? ` &mdash; around ${new Date(+l.payoffDate.slice(0, 4), +l.payoffDate.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}, with ${pfMoney0(l.interestLeft)} of interest still to pay.</div>
+        ${val ? `<div>Worth ${pfMoney0(val)}, so about <strong>${pfMoney0(val - l.balance)} of equity</strong>.</div>` : ''}
+        ${rent && pay ? `<div>Rent of ${pfMoney0(rent)} ${rent >= pay ? 'covers' : 'does not cover'} the ${pfMoney0(pay)} payment &mdash; <strong style="color:${rent >= pay ? 'var(--success)' : 'var(--danger)'};">${rent >= pay ? '+' : '-'}${pfMoney0(Math.abs(rent - pay))} a month</strong> before repairs, management, and vacancy.</div>` : ''}
+      </div>`;
+    };
+    ['lender', 'rate', 'bal', 'baldate', 'pay', 'esc', 'extra', 'val'].forEach(n => { const el = g(n); if (el) el.addEventListener('input', refresh); });
+    g('none').addEventListener('change', refresh);
+    refresh();
+
+    g('cancel').addEventListener('click', () => { box.style.display = 'none'; box.innerHTML = ''; });
+    g('save').addEventListener('click', async function () {
+      this.disabled = true; g('st').textContent = 'Saving…';
+      const ok = await pfSave(slug, read());
+      if (!ok) { g('st').textContent = "Didn't save — try again."; this.disabled = false; return; }
+      pfDraw();
+    });
+    const del = g('del');
+    if (del) del.addEventListener('click', async function () {
+      this.disabled = true; g('st').textContent = 'Clearing…';
+      const ok = await pfSave(slug, null);
+      if (!ok) { g('st').textContent = "Didn't clear — try again."; this.disabled = false; return; }
+      pfDraw();
+    });
+  }
+
+  async function pfSave(slug, record) {
+    try {
+      const resp = await fetch('/api/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: staffKey(), slug, record }) });
+      if (!resp.ok) return false;
+      const out = await resp.json();
+      if (out.record) pfCache.recs[slug] = out.record; else delete pfCache.recs[slug];
+      return true;
+    } catch (e) { return false; }
+  }
 
   // ---------- LANDLORD PENDING QUEUE ----------
   function staffKey() { try { return localStorage.getItem('ld_landlord') || ''; } catch (e) { return '1208'; } }
