@@ -1,0 +1,59 @@
+name: Fetch HUD Small Area FMRs
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: 'FMR year, e.g. 2027'
+        required: true
+        default: '2027'
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install openpyxl
+      - name: Download and filter Colorado ZIPs
+        run: |
+          Y=${{ github.event.inputs.year }}; YY=${Y:2:2}
+          mkdir -p /tmp/out && cd /tmp/out
+          curl -sSL -A "Mozilla/5.0" -o safmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_safmrs.xlsx" || true
+          curl -sSL -A "Mozilla/5.0" -o fmr.xlsx "https://www.huduser.gov/portal/datasets/fmr/fmr${Y}/FY${YY}_FMRs.xlsx" || true
+          ls -la
+          python3 - <<'PY'
+          import openpyxl, json
+          out = {"safmr": {}, "headers": [], "fmr": []}
+          try:
+              wb = openpyxl.load_workbook('safmr.xlsx', read_only=True)
+              ws = wb.active
+              rows = ws.iter_rows(values_only=True)
+              hdr = [str(h) for h in next(rows)]
+              out["headers"] = hdr
+              for r in rows:
+                  z = str(r[0]).zfill(5) if r[0] is not None else ''
+                  if z[:2] in ('80', '81'):
+                      out["safmr"][z] = [None if v is None else str(v) for v in r]
+          except Exception as e:
+              out["safmr_error"] = str(e)
+          try:
+              wb = openpyxl.load_workbook('fmr.xlsx', read_only=True)
+              ws = wb.active
+              rows = ws.iter_rows(values_only=True)
+              hdr = [str(h) for h in next(rows)]
+              out["fmr_headers"] = hdr
+              for r in rows:
+                  line = [None if v is None else str(v) for v in r]
+                  if any(v and ('Colorado Springs' in v or 'Pueblo' in v) for v in line): out["fmr"].append(line)
+          except Exception as e:
+              out["fmr_error"] = str(e)
+          json.dump(out, open('safmr_co.json', 'w'))
+          print(len(out["safmr"]), out.get("safmr_error"), out.get("fmr_error"))
+          PY
+      - name: Save to the data-out branch
+        run: |
+          cd /tmp/out
+          git init -q && git config user.name "data-bot" && git config user.email "data-bot@users.noreply.github.com"
+          git checkout -q -b data-out && git add safmr_co.json && git commit -qm "SAFMR data"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/data-out
