@@ -155,7 +155,9 @@ export default async (req) => {
   }
   if (b.action === 'doc-delete') {
     const scope = str(b.scope, 90); const id = String(b.id || ''); if (!okId(id)) return json({ error: 'bad id' }, 400);
-    const docs = await getJ(store, 'docs', {}); docs[scope] = (docs[scope] || []).filter(x => x.id !== id);
+    const docs = await getJ(store, 'docs', {});
+    for (const sc of Object.keys(docs)) if ((docs[sc] || []).some(x => x.id === id)) docs[sc] = docs[sc].filter(x => x.id !== id); // a unit's paper shown on its grouped property
+    docs[scope] = (docs[scope] || []).filter(x => x.id !== id);
     await store.setJSON('docs', docs); await store.delete('file:' + id).catch(() => {});
     return json({ ok: true, docs: docs[scope] });
   }

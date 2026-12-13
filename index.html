@@ -353,6 +353,9 @@
   window.__ownerProps = { added: [], removed: [] };
   // Units that are really one property (one deed, one mortgage). Leases stay per unit.
   const PROP_GROUPS = {
+    'windsor-410-412': { name: '410 & 412 Windsor Ln (duplex)', detail: '410 and 412 Windsor Ln, Fountain', test: p => !p.added && /^(410|412) Windsor Ln$/i.test(p.street || '') },
+    'windsor-414-416': { name: '414 & 416 Windsor Ln (duplex)', detail: '414 and 416 Windsor Ln, Fountain', test: p => !p.added && /^(414|416) Windsor Ln$/i.test(p.street || '') },
+    'catalina-310': { name: '310 & 310 1/2 Catalina Ct', detail: '310 and 310 1/2 Catalina Court, Colorado Springs', test: p => !p.added && /^310 (1\/2 )?Catalina Court$/i.test(p.street || '') },
     'pueblo-tldr': { name: 'Pueblo property', detail: '2043 & 2045 E 4th St and 411 Thunderwolf Dr, Pueblo', test: p => !p.added && /^(2043 East 4th Street|2045 East 4th Street|411 Thunderwolf Dr)$/i.test(p.street || '') },
   };
   // HUD FY2027 Small Area Fair Market Rents (Section 8), Colorado metro ZIP codes: [studio, 1, 2, 3, 4 bedrooms].
@@ -5231,7 +5234,7 @@
       ${owMoneyBox(h, r, pfrOf(od, h), curB)}
       <p class="error-text" id="pr-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="pr-save">Save</button>
-      <div id="ow-docs-wrap">${owDocsHtml('p:' + slug, od.docs)}</div>
+      <div id="ow-docs-wrap">${owDocsHtml('p:' + slug, h.group ? { ...od.docs, ['p:' + slug]: [...((od.docs || {})['p:' + slug] || []), ...h.units.flatMap(u => (od.docs || {})['p:' + propSlug(u)] || [])] } : od.docs)}</div>
       <div class="ow-sec">Remove</div>
       <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
       <button class="btn ow-big ow-danger" id="pr-del">Remove this property</button>`;
