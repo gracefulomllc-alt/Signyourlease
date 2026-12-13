@@ -5254,11 +5254,19 @@
     }
     if (kind === 'mortgage') {
       f.lender = known(LENDERS);
-      f.balance = money(new RegExp('(?:unpaid |outstanding |current |interest bearing )?principal balance[^$\\d]{0,30}' + D_MONEY, 'i'));
+      f.balance = money(new RegExp('(?:unpaid |outstanding |current |interest bearing )?principal balance[^$\\d]{0,30}' + D_MONEY, 'i'))
+        || money(new RegExp('outstanding principal[^$\\d]{0,40}' + D_MONEY, 'i'));
       const rm = /interest rate[^\d]{0,25}(\d{1,2}\.\d{1,4})\s*%/i.exec(flat); if (rm) f.rate = rm[1];
       f.payment = money(new RegExp('(?:regular monthly payment|monthly payment amount|current payment|total monthly payment|regular payment)[^$\\d]{0,30}' + D_MONEY, 'i'))
         || money(new RegExp('(?:total amount due|amount due|payment amount)[^$\\d]{0,30}' + D_MONEY, 'i'));
       f.escrow = money(new RegExp('escrow\\s*(?:\\(taxes (?:and|&) insurance\\))?\\s*(?:payment|amount)?[^$\\d]{0,20}' + D_MONEY, 'i'));
+      // paid-ahead statements show $0.00 due: use what was actually paid instead
+      const nz = (v) => (parseFloat(v) > 0 ? v : '');
+      f.payment = nz(f.payment) || money(/regular payment[^$]{0,60}\$\s?0\.00\s*\$\s?([\d,]+\.\d{2})/i) || money(/regular payment[^$]{0,60}\$\s?([1-9][\d,]*\.\d{2})/i);
+      f.escrow = nz(f.escrow) || money(/paid last month[\s\S]{0,200}?escrow\s*\$\s?([1-9][\d,]*\.\d{2})/i);
+      const extra = money(/principal only payment[^$\d]{0,40}(?:\$\s?0\.00\s*)?\$\s?([1-9][\d,]*\.\d{2})/i); if (extra) f.extra = extra;
+      const mat = date(new RegExp('maturity date\\s*[:\\-]?\\s*' + D_DATE, 'i')); if (mat) f.maturity = mat;
+      const pa = /property address\s*[:\-]?\s*(\d{2,6}\s+[A-Za-z0-9 .]{3,40}?\b(?:RD|ROAD|ST|STREET|AVE|AVENUE|DR|DRIVE|CT|COURT|LN|LANE|CIR|CIRCLE|WAY|BLVD|PL|PLACE)\b)/i.exec(flat); if (pa) f.propertyAddress = pa[1].trim();
       f.balanceDate = date(new RegExp('(?:statement date|as of)\\s*[:\\-]?\\s*' + D_DATE, 'i'));
       return { kind, label: 'a mortgage statement', f };
     }
@@ -6403,9 +6411,12 @@
       if (res.kind === 'mortgage') {
         g('none').checked = false;
         const n2 = (x) => x ? Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
-        put('lender', F.lender, 'lender'); put('bal', n2(F.balance), 'balance'); put('baldate', F.balanceDate, 'statement date'); put('rate', F.rate, 'interest rate'); put('pay', n2(F.payment), 'monthly payment'); put('esc', n2(F.escrow), 'escrow');
+        put('lender', F.lender, 'lender'); put('bal', n2(F.balance), 'balance'); put('baldate', F.balanceDate, 'statement date'); put('rate', F.rate, 'interest rate'); put('pay', n2(F.payment), 'monthly payment'); put('esc', n2(F.escrow), 'escrow'); put('extra', n2(F.extra), 'extra principal');
       }
       refresh();
+      const normA2 = (x) => String(x || '').toLowerCase().replace(/\b(road|rd|street|st|avenue|ave|drive|dr|court|ct|lane|ln|circle|cir)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+      const mismatch = F.propertyAddress && !normA2(r.p.street + ' ' + (r.p.unit || '')).startsWith(normA2(F.propertyAddress).slice(0, 8)) && !r.units.some(u => normA2(u.street).startsWith(normA2(F.propertyAddress).slice(0, 8)));
+      if (mismatch) setTimeout(() => st.insertAdjacentHTML('afterbegin', '<div style="color:var(--danger);font-weight:700;margin-bottom:0.4rem;">&#9888; This statement is for ' + esc(F.propertyAddress) + ', not this property. Check you picked the right one before saving.</div>'), 0);
       say(res.kind === 'mortgage' ? (filled.length ? '<strong>Read it.</strong> Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes' + (filled.length < 6 ? ' and type in anything it missed' : '') + ', then tap <strong>Save</strong>.' : 'This looks like a mortgage statement, but I couldn&rsquo;t find the numbers in it. Type them in, then tap Save.')
         : 'That doesn&rsquo;t look like a mortgage statement, so nothing was filled in. Try a clearer photo or the PDF from the lender&rsquo;s website.', res.kind !== 'mortgage' || !filled.length);
       // keep a copy with the property's papers (owner dashboard > Properties > Documents)
