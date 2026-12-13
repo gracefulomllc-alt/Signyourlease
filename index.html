@@ -4597,9 +4597,12 @@
     .ow-bar-in{max-width:900px;margin:0 auto;padding:0.55rem 0.8rem 0.6rem;}
     .ow-bar-top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;}
     .ow-bar-exit{color:#F1D58E;text-decoration:none;font-weight:600;font-size:1rem;padding:0.3rem 0;white-space:nowrap;}
-    @media(max-width:430px){.ow-bar-exit{font-size:0.92rem;} .ow-bar-brand{font-size:1.3rem;letter-spacing:0.14em;gap:0.35rem;}}
-    .ow-bar-brand{display:inline-flex;align-items:center;gap:0.5rem;text-decoration:none;font-family:'Playfair Display',serif;font-size:1.55rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#F1D58E;}
-    .ow-bb{display:flex;flex-direction:column;align-items:center;line-height:1;} .ow-bb small{font-family:'Inter',sans-serif;font-size:0.62rem;letter-spacing:0.42em;color:#E9D3B0;margin-top:0.2rem;font-weight:600;}
+    .ow-bar-brand svg{width:42px;height:42px;flex:none;}
+    @media(max-width:430px){.ow-bar-exit{font-size:0.88rem;} .ow-bar-brand{font-size:1.6rem;letter-spacing:0.1em;gap:0.3rem;} .ow-bar-brand svg{width:30px;height:30px;} .ow-bb small{font-size:0.66rem;letter-spacing:0.3em;} .ow-bar-top{grid-template-columns:auto 1fr auto;gap:0.3rem;}}
+    .ow-intro{text-align:center;margin:-0.4rem 0 0.9rem;font-size:1.02rem;color:#E9D3B0;}
+    .ow-wrap:not(.ow-form) .ow-intro{}
+    .ow-bar-brand{display:inline-flex;align-items:center;gap:0.6rem;text-decoration:none;font-family:'Playfair Display',serif;font-size:2.15rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#F1D58E;}
+    .ow-bb{display:flex;flex-direction:column;align-items:center;line-height:1;} .ow-bb small{font-family:'Inter',sans-serif;font-size:0.82rem;letter-spacing:0.38em;color:#E9D3B0;margin-top:0.2rem;font-weight:600;}
     .ow-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.35rem;margin-top:0.5rem;}
     @media(min-width:720px){.ow-nav{grid-template-columns:repeat(8,minmax(0,1fr));}}
     .ow-nav a{display:flex;flex-direction:column;align-items:center;gap:0.1rem;text-decoration:none;color:#F6E7C8;font-size:0.9rem;font-weight:600;padding:0.4rem 0.1rem;border-radius:10px;border:1px solid rgba(232,196,120,0.3);background:rgba(255,248,236,0.05);}
@@ -4649,7 +4652,7 @@
       background:linear-gradient(180deg,#F6DFA4,#C9962E);-webkit-background-clip:text;background-clip:text;color:transparent;}
     .ow-snap span{display:block;font-size:0.92rem;color:#E9D3B0;margin-top:0.1rem;}
     .ow-home{display:block;width:100%;font-size:1.1rem;padding:0.85rem;margin-bottom:0.8rem;border:1px solid #C9962E !important;color:#6E1F2F !important;background:#FFFAF2 !important;font-weight:600;}
-    .ow-sec{display:flex;align-items:center;justify-content:center;text-align:center;gap:0.8rem;font-family:'Playfair Display',serif;font-size:1.75rem;font-weight:700;letter-spacing:0.03em;color:#6E1F2F;margin:2.2rem 0 0.9rem;}
+    .ow-sec{display:flex;align-items:center;justify-content:center;text-align:center;gap:0.8rem;font-family:'Playfair Display',serif;font-size:1.9rem;font-weight:700;letter-spacing:0.03em;color:#6E1F2F;margin:2.2rem 0 0.9rem;}
     .ow-sec::before,.ow-sec::after{content:'';flex:1;height:2px;max-width:5rem;background:linear-gradient(90deg,rgba(201,150,46,0),#C9962E);}
     .ow-sec::after{background:linear-gradient(90deg,#C9962E,rgba(201,150,46,0));}
     .ow-todo{display:block;text-decoration:none;color:var(--ink);background:#FFFDF9;border:1px solid #E9D6B8;border-left:6px solid #C9962E;border-radius:14px;padding:1rem 1.1rem;margin-bottom:0.65rem;box-shadow:0 2px 8px rgba(110,31,47,0.06);}
@@ -4792,6 +4795,7 @@
     const waiting = (ads.items || []).filter(a => a.status === 'sent');
     const newInq = (inq.items || []).filter(i => !i.done);
     const props = propHolders().length;
+    const noPdf = leases.filter(i => i.source === 'upload' && !i.hasPdf).length;
     const rlN = leases.filter(i => i.platform === 'rocketlawyer').length, rlUn = leases.filter(i => i.source === 'upload' && !i.platform).length;
     const dls = ownerDeadlines(od, ren.items || []).filter(d => !d.done);
     const dlSoon = dls.filter(d => d.due <= addDaysISO(todayISO(), 60)).length, dlLate = dls.filter(d => d.due < todayISO()).length;
@@ -4829,39 +4833,44 @@
         <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
         <div class="ow-sec">Add something</div>
+        <p class="ow-intro">Start something new. Each button opens the form for it.</p>
         <div class="ow-quick">
           <button onclick="goHash('#/owner/remind-new')"><span>&#43;</span>Reminder</button>
           <button onclick="goHash('#/new')"><span>&#43;</span>New lease</button>
-          <button onclick="goHash('#/renewals')"><span>&#8679;</span>Upload lease</button>
+          ${noPdf ? `<button onclick="goHash('#/owner/upload')"><span>&#8679;</span>Upload an old lease</button>` : ''}
           <button onclick="goHash('#/evict')"><span>&#43;</span>Eviction notice</button>
           <button onclick="goHash('#/owner/prop-new')"><span>&#43;</span>Property</button>
           <button onclick="goHash('#/receipt')"><span>&#43;</span>Receipt</button>
         </div>
         <div class="ow-sec">Owner records</div>
+        <p class="ow-intro">The paperwork side of owning: deeds, insurance, taxes, LLCs.</p>
         <div class="ow-grid">
-          ${tileO('#/owner/deadlines', dlSoon, 'Deadlines and reminders', 'Insurance, taxes, LLC reports, your own reminders', dlLate > 0)}
-          ${tileO('#/owner/props', issues.length || '&#10003;', 'Properties and LLCs', issues.length ? 'Some need a look: who owns it, who signs' : 'Who owns each one, who signs, insurance', issues.length > 0)}
+          ${tileO('#/owner/deadlines', dlSoon, 'Deadlines and reminders', 'Due in the next 60 days: property taxes, insurance renewals, LLC annual reports, 1099s, and reminders you add', dlLate > 0)}
+          ${tileO('#/owner/props', issues.length || '&#10003;', 'Properties and LLCs', (issues.length ? issues.length + ' need a look. ' : '') + 'Each property\'s owner, who signs, insurance, mortgage, leases, and papers', issues.length > 0)}
         </div>
         <div class="ow-sec">Evictions</div>
+        <p class="ow-intro">Tenants who were served a notice, and what happens next.</p>
         <div class="ow-grid">
-          ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Where each one is, and what the notice says is owed' : 'Nobody right now', cur.length > 0)}
-          ${tileO('#/evict/files', past.length, 'Past evictions', 'Ended, with dates and reasons', false, "window.__evTab='past';goHash('#/evict/files')")}
+          ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Tap to see each one\'s next step, deadline, and the rent owed on the notice' : 'Nobody is being evicted right now', cur.length > 0)}
+          ${tileO('#/evict/files', past.length, 'Past evictions', 'Evictions that ended: paid, moved out, or canceled, with dates and why', false, "window.__evTab='past';goHash('#/evict/files')")}
         </div>
         <div class="ow-sec">Leases</div>
+        <p class="ow-intro">Every tenant's lease: what's ending, what needs signing, and leases still to bring over.</p>
         <div class="ow-grid">
-          ${tileO('#/renewals', expiring.length, 'Expiring soon', 'Ending in the next 90 days', expiring.some(i => i.daysLeft <= 30))}
-          ${tileO('#/renewals', pastDue.length, 'Month to month', 'Lease ended, not re-signed', pastDue.length > 0)}
-          ${tileO('#/archive', (arch.items || []).length, 'Completed leases', 'Signed in Lease Desk')}
-          ${tileO('#/renewals', leases.length, 'All current leases', 'Including uploaded ones')}
-          ${tileO('#/archive', waiting.length, 'Changes to sign', 'Add or remove a person, rent, pets', waiting.length > 0)}
-          ${tileO('#/renewals', '&#8679;', 'Upload old leases', 'Add a PDF lease to the file')}
-          ${tileO('#/owner/rl', rlN, 'Rocket Lawyer leases', rlN ? 'Switch each to Lease Desk at renewal' + (rlUn ? ' · ' + rlUn + ' not marked' : '') : rlUn ? rlUn + ' leases not marked yet' : 'All on Lease Desk', rlN > 0)}
+          ${tileO('#/renewals', expiring.length, 'Expiring soon', 'Leases ending in the next 90 days. Tap to renew, raise the rent, or let it go month to month', expiring.some(i => i.daysLeft <= 30))}
+          ${tileO('#/renewals', pastDue.length, 'Month to month', 'Leases that ended and were never re-signed. Tap to renew them in Lease Desk', pastDue.length > 0)}
+          ${tileO('#/archive', (arch.items || []).length, 'Signed in Lease Desk', 'Leases made and signed here. Open, download, or change one')}
+          ${tileO('#/renewals', leases.length, 'All current leases', 'Every tenant\'s lease in one list, from Lease Desk and uploads')}
+          ${tileO('#/archive', waiting.length, 'Changes to sign', 'Lease changes (add or remove a person, rent, pets) waiting on signatures', waiting.length > 0)}
+          ${noPdf ? tileO('#/owner/upload', noPdf, 'Upload old leases', 'Tenants whose Rocket Lawyer or paper lease isn\'t on file yet. Pick the property, then the PDF', true) : ''}
+          ${tileO('#/owner/rl', rlN, 'Rocket Lawyer leases', rlN ? 'Tenants still on Rocket Lawyer leases. Each moves to Lease Desk when it renews' + (rlUn ? ' · ' + rlUn + ' not marked' : '') : rlUn ? rlUn + ' uploaded leases need marking: Rocket Lawyer or not' : 'Everyone is on Lease Desk', rlN > 0)}
         </div>
         <div class="ow-sec">Properties</div>
+        <p class="ow-intro">The numbers and the public side: money per property, website listings, and people asking to rent.</p>
         <div class="ow-grid">
-          ${tileO('#/portfolio', '&#8962;', 'Portfolio', 'Every property, its mortgage, and what is owed')}
-          ${tileO('#/listings', '&#9873;', 'Listings', 'What shows as available on the website')}
-          ${tileO('#/inquiries', newInq.length, 'Inquiries', newInq.length ? 'Waiting for an answer' : 'All answered', newInq.length > 0)}
+          ${tileO('#/portfolio', '&#8962;', 'Portfolio', 'Each property\'s rent, mortgage, value, and equity. Print or send a summary')}
+          ${tileO('#/listings', '&#9873;', 'Website listings', 'Which homes show as available to rent on your website')}
+          ${tileO('#/inquiries', newInq.length, 'Inquiries', newInq.length ? 'People asking to rent who are waiting for an answer' : 'Messages from people asking to rent. All answered', newInq.length > 0)}
         </div>
         <div class="ow-sec">Owner code</div>
         <div class="ow-card">
@@ -4974,6 +4983,7 @@
     if (path === 'deadlines') return owDeadlines(od, book);
     if (path === 'more') return owMore();
     if (path === 'rl') return owRocket(book);
+    if (path === 'upload') return owUploadPick(book);
     if (path === 'remind-new') return owRemind(od, null);
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
@@ -5303,6 +5313,25 @@
     document.querySelectorAll('[data-tdel]').forEach(b => b.addEventListener('click', () => { const t = (od.todos || []).find(x => x.id === b.dataset.tdel); if (!t) return;
       ownerConfirm({ body: `This deletes the reminder <strong>${esc(t.title)}</strong>${t.repeat !== 'none' ? ' and all its repeats' : ''}.`, yes: 'Yes, delete it', onNo: () => owDeadlines(od, book),
         onYes: async () => { await ownerPost({ action: 'todo-delete', id: t.id }); trToast('Reminder deleted.'); goHash('#/owner/deadlines'); } }); }));
+  }
+  // Upload an old (Rocket Lawyer or paper) lease: pick the property, then the PDF
+  function owUploadPick(book) {
+    const cur = book.filter(i => i.current);
+    const leaseAt = (u) => cur.filter(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || '')));
+    const rows = PROPERTIES.map((u, idx) => { const ls = leaseAt(u); const need = ls.some(l => l.source === 'upload' && !l.hasPdf); const haveLd = ls.some(l => l.source === 'leasedesk' || l.hasPdf); return { u, idx, ls, need, haveLd }; })
+      .sort((a, b) => (b.need - a.need) || (a.haveLd - b.haveLd));
+    const row = (r) => `<div class="ow-row" style="cursor:default;${r.need ? 'border-color:#C9962E;border-width:2px;' : ''}">
+      <strong>${esc(r.u.street + (r.u.unit ? ', ' + r.u.unit : ''))}</strong>
+      <span class="ow-sub">${esc(propCity(r.u))}${r.ls.length ? ' &middot; ' + esc(r.ls.map(l => l.tenant).join('; ')) : ' &middot; No tenant on file'}</span>
+      <span class="ow-sub" style="margin-top:0.2rem;font-weight:600;color:${r.need ? '#8F2B3D' : '#256B45'};">${r.need ? 'Lease PDF not on file yet' : r.haveLd ? '&#10003; Lease on file' : 'No lease yet'}</span>
+      <label class="btn ${r.need ? 'ow-gold-btn' : ''}" style="display:block;text-align:center;font-size:1.05rem;padding:0.75rem;margin-top:0.6rem;cursor:pointer;${r.need ? '' : 'border:1px solid #C9962E;'}">&#8679; Upload this property's lease PDF<input type="file" data-upidx="${r.idx}" accept="application/pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label></div>`;
+    const need = rows.filter(r => r.need), rest = rows.filter(r => !r.need);
+    const body = `<p style="font-size:1.1rem;margin-top:0;">For tenants whose lease was made in Rocket Lawyer or on paper. Pick the property and choose the PDF. It's filed under that property. New leases you make in Lease Desk are filed automatically, so they never need this.</p>
+      ${need.length ? `<div class="ow-sec">Still need a PDF (${need.length})</div>${need.map(row).join('')}` : '<div class="ow-clear">&#10003; Every lease on file has its PDF.</div>'}
+      <div class="ow-sec">All properties</div>${rest.map(row).join('')}`;
+    app.innerHTML = owShell('Upload an old lease', body); window.scrollTo(0, 0);
+    document.querySelectorAll('[data-upidx]').forEach(inp => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
+      rnFetch().catch(() => {}).then(() => rnUpload([f], { propIndex: +inp.dataset.upidx, returnTo: '#/owner/upload' })); }));
   }
   function owRocket(book) {
     const cur = book.filter(i => i.current); const rl = cur.filter(i => i.platform === 'rocketlawyer').sort((a, b) => String(a.endDate || '9999').localeCompare(String(b.endDate || '9999')));
