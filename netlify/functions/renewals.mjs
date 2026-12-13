@@ -46,6 +46,17 @@ export default async (req) => {
     await imported.setJSON(id, rec);
     return json({ ok: true, id, key: 'i:' + id });
   }
+  if (b.action === 'attach-pdf') { // a signed PDF for a lease already on file; keeps its details as they are
+    const id = String(b.id || ''); if (!/^[a-z0-9-]{4,60}$/.test(id)) return json({ error: 'bad id' }, 400);
+    const prev = await imported.get(id, { type: 'json' }).catch(() => null);
+    if (!prev) return json({ error: 'not found' }, 404);
+    if (!b.pdfBase64) return json({ error: 'no file' }, 400);
+    const bytes = Uint8Array.from(atob(b.pdfBase64), c => c.charCodeAt(0));
+    if (bytes.length > 4.5e6) return json({ error: 'That PDF is over 4.5 MB.' }, 413);
+    await imported.set('pdf:' + id, bytes);
+    await imported.setJSON(id, { ...prev, hasPdf: true, fileName: String(b.fileName || prev.fileName || '').slice(0, 200), pdfAt: Date.now() });
+    return json({ ok: true, id });
+  }
   if (b.action === 'delete-import') {
     await imported.delete(String(b.id)).catch(() => {}); await imported.delete('pdf:' + b.id).catch(() => {}); await renewals.delete('i:' + b.id).catch(() => {});
     return json({ ok: true });

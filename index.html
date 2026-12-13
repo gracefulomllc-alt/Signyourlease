@@ -3159,9 +3159,40 @@
     rnConfirm(queue, 0);
   }
   function rnB64(buf) { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+  // a lease already on file for the same place and tenant (so a PDF is attached, not added twice)
+  function rnFindOnFile(p, tenant) {
+    const last = String(tenant || '').trim().split(/\s+/).pop().toLowerCase(); if (!p || !last) return null;
+    const want = rnNorm(p.street + ' ' + (p.unit || ''));
+    return (rnCache.items || []).find(i => i.source === 'upload' && i.current && rnNorm(i.property) === want && String(i.tenant || '').toLowerCase().split(' and ').some(n => n.trim().split(/\s+/).pop() === last)) || null;
+  }
   function rnConfirm(queue, k) {
     if (k >= queue.length) { renderRenewals(); return; }
-    const q = queue[k]; const g = q.guess; const found = ['tenantName', 'startDate', 'endDate', 'rent', 'propIndex'].filter(x => g[x] != null && g[x] !== '').length;
+    const q = queue[k]; const g = q.guess;
+    const onFile = g.propIndex != null ? rnFindOnFile(PROPERTIES[g.propIndex], g.tenantName) : null;
+    if (onFile && !q.forceNew) {
+      app.innerHTML = header() + `
+        <div class="wz" style="max-width:600px;">
+          <p class="wz-step">Upload ${k + 1} of ${queue.length} &middot; ${esc(q.file.name)}</p>
+          <h1 class="wz-q">This lease is already on file</h1>
+          <div class="ask-ok">&#10003; <strong>${esc(onFile.tenant)}</strong> at <strong>${esc(onFile.property)}</strong>${onFile.endDate ? ', ends ' + esc(fmtDate(onFile.endDate)) : ', month-to-month'}${onFile.rent ? ', ' + esc(fmtMoney(onFile.rent)) + '/month' : ''}.</div>
+          <p style="font-size:1.05rem;">Attach this PDF to it? The details on file stay as they are.</p>
+          ${q.buf && q.buf.byteLength > 4.2 * 1024 * 1024 ? warnBox('This PDF is over 4 MB, too big to store. Save a smaller copy (for example, scan at a lower quality), then upload that.') : ''}
+          <p class="error-text" id="rc-err" style="display:none;"></p>
+          <button class="btn btn-primary wz-next" id="rc-attach" ${q.buf && q.buf.byteLength <= 4.2 * 1024 * 1024 ? '' : 'disabled'}>Attach the PDF to this lease</button>
+          <button class="btn btn-ghost wz-next" id="rc-new">No, it's a different lease</button>
+          <button class="btn btn-ghost wz-next" id="rc-skip">Skip this file</button>
+        </div>`;
+      window.scrollTo(0, 0);
+      document.getElementById('rc-skip').addEventListener('click', () => rnConfirm(queue, k + 1));
+      document.getElementById('rc-new').addEventListener('click', () => { q.forceNew = true; rnConfirm(queue, k); });
+      document.getElementById('rc-attach').addEventListener('click', async function () {
+        this.disabled = true; this.textContent = 'Attaching…';
+        try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: onFile.key.slice(2), fileName: q.file.name, pdfBase64: rnB64(q.buf) }) }); if (!r.ok) throw 0; }
+        catch (e) { const er = document.getElementById('rc-err'); er.textContent = 'Couldn\'t attach it. Check your connection and try again.'; er.style.display = ''; this.disabled = false; this.textContent = 'Attach the PDF to this lease'; return; }
+        trToast('PDF attached.'); rnConfirm(queue, k + 1);
+      });
+      return;
+    } const found = ['tenantName', 'startDate', 'endDate', 'rent', 'propIndex'].filter(x => g[x] != null && g[x] !== '').length;
     const opt = PROPERTIES.map((p, i) => `<option value="${i}" ${g.propIndex === i ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
     app.innerHTML = header() + `
       <div class="wz" style="max-width:600px;">
@@ -3418,7 +3449,7 @@
         </div>
         ${!stops.length ? `<button class="btn ${ctx.st.status === 'done' ? 'btn-ghost' : 'btn-primary'} wz-next" id="rn-done">${ctx.st.status === 'done' ? 'Reopen this lease' : 'Mark as handled'}</button>` : ''}
         <div id="ad-card" style="margin-top:1rem;"></div>
-        ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the uploaded PDF</a> &middot; ` : ''}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
+        ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the signed PDF</a> &middot; ` : `<label style="cursor:pointer;color:var(--brass-dark);text-decoration:underline;">Attach the signed PDF<input type="file" id="rn-attach" accept="application/pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label> &middot; `}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
       </div>`;
     window.scrollTo(0, 0);
     adLeaseCardHtml(ctx.key).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
@@ -3436,6 +3467,10 @@
     const dn = document.getElementById('rn-done'); if (dn) dn.addEventListener('click', async () => {
       if (ctx.st.status === 'done') { ctx.st.status = 'deciding'; await rnSaveState(ctx); rnReview(ctx); return; }
       ctx.st.status = 'done'; ctx.st.summary = head; await rnSaveState(ctx); goHash('#/renewals'); });
+    { const at = document.getElementById('rn-attach'); if (at) at.addEventListener('change', async () => { const f = at.files && at.files[0]; if (!f) return;
+      if (f.size > 4.2 * 1024 * 1024) { alert('That PDF is over 4 MB. Save a smaller copy, then attach that.'); return; }
+      try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: ctx.j.lease.id, fileName: f.name, pdfBase64: rnB64(await f.arrayBuffer()) }) }); if (!r.ok) throw 0; trToast('PDF attached.'); route(); }
+      catch (e) { alert('Couldn\'t attach it. Check your connection and try again.'); } }); }
     const del = document.getElementById('rn-del'); if (del) del.addEventListener('click', async (e) => { e.preventDefault();
       if (del.dataset.c !== '1') { del.dataset.c = '1'; del.textContent = 'Tap again to remove it'; return; }
       await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete-import', id: ctx.j.lease.id }) }).catch(() => {});
