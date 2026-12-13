@@ -38,6 +38,9 @@ function cleanRec(r) {
     hoa: str(r.hoa, 100),
     hoaDue: money(r.hoaDue),
     notes: str(r.notes, 1500),
+    beds: ['0', '1', '2', '3', '4', '5'].includes(String(r.beds)) ? String(r.beds) : '',
+    utilities: ['tenant', 'owner', 'mixed', ''].includes(r.utilities) ? r.utilities : '',
+    unitBeds: Object.fromEntries(Object.entries(r.unitBeds && typeof r.unitBeds === 'object' ? r.unitBeds : {}).filter(([k, v]) => okSlug(k) && ['0', '1', '2', '3', '4', '5'].includes(String(v))).slice(0, 60).map(([k, v]) => [k, String(v)])),
     updatedAt: Date.now(),
   };
 }
