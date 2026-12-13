@@ -1438,7 +1438,9 @@
     const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open');
     const n = open[open.length - 1]; const st = n ? serviceStatus(c, n) : null;
     const a = stepAlert(c);
+    const owedN = open.filter(x => x.grounds && x.grounds.rent && x.grounds.rent.on).reduce((t, x) => t + (x.grounds.rent.rows || []).reduce((q, r) => q + (num(r.amount) || 0), 0), 0);
     return `<div style="padding:0.85rem 0;border-bottom:1px solid #F1E4D8;"><strong>${who}</strong><br><span style="font-size:0.88rem;color:var(--ink-soft);">${esc(c.propertyLine || '')}</span><br>
+      ${owedN ? `<span style="display:block;margin:0.25rem 0;font-weight:600;">Rent owed on the notice: ${fmtMoney(owedN)}</span>` : ''}
       ${a ? badge((a.when === 'late' ? 'Overdue: ' : a.when === 'today' ? 'Due today: ' : 'Tomorrow: ') + esc(a.cur.title), a.when === 'tomorrow' ? 'warn' : 'bad') : ''}
       ${c.track && !c.track.closed ? trSummary(c) : n ? (st.complete ? badge('Notice delivered ' + esc(fmtDate(st.date)) + ' · deadline ' + esc(fmtDate(legalDeadline(st.date, n.days || 10))), 'warn') : badge('Notice not delivered yet', 'bad')) : ''}
       ${trF(c.track || {}, 'caseNumber') ? badge('Case ' + esc(trF(c.track, 'caseNumber')), 'info') : ''}
@@ -4524,6 +4526,7 @@
     .ow-bar-exit{color:#F1D58E;text-decoration:none;font-weight:600;font-size:1rem;padding:0.3rem 0;white-space:nowrap;}
     @media(max-width:430px){.ow-bar-exit{font-size:0.92rem;} .ow-bar-brand{font-size:1.3rem;letter-spacing:0.14em;gap:0.35rem;}}
     .ow-bar-brand{display:inline-flex;align-items:center;gap:0.5rem;text-decoration:none;font-family:'Playfair Display',serif;font-size:1.55rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#F1D58E;}
+    .ow-bb{display:flex;flex-direction:column;align-items:center;line-height:1;} .ow-bb small{font-family:'Inter',sans-serif;font-size:0.62rem;letter-spacing:0.42em;color:#E9D3B0;margin-top:0.2rem;font-weight:600;}
     .ow-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.35rem;margin-top:0.5rem;}
     @media(min-width:720px){.ow-nav{grid-template-columns:repeat(8,minmax(0,1fr));}}
     .ow-nav a{display:flex;flex-direction:column;align-items:center;gap:0.1rem;text-decoration:none;color:#F6E7C8;font-size:0.9rem;font-weight:600;padding:0.4rem 0.1rem;border-radius:10px;border:1px solid rgba(232,196,120,0.3);background:rgba(255,248,236,0.05);}
@@ -4636,7 +4639,7 @@
     bar.innerHTML = `<div class="ow-bar-in">
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
-          <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span>Owner</span></a>
+          <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>Dashboard</small></span></a>
           ${authed ? `<a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
@@ -4731,8 +4734,8 @@
           <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
           <div class="ow-date">${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div>
           <div class="ow-snap">
-            <a href="#/evict" onclick="goHash('#/evict');return false;"><b>$${Math.round(owed).toLocaleString('en-US')}</b><span>Owed</span></a>
             <a href="#/evict" onclick="goHash('#/evict');return false;"><b>${cur.length}</b><span>Evictions</span></a>
+            <a href="#/owner/deadlines" onclick="goHash('#/owner/deadlines');return false;"><b>${dlSoon}</b><span>Deadlines</span></a>
             <a href="#/renewals" onclick="goHash('#/renewals');return false;"><b>${leases.length}</b><span>Leases</span></a>
             <a href="#/portfolio" onclick="goHash('#/portfolio');return false;"><b>${props}</b><span>Properties</span></a>
           </div>
@@ -4753,10 +4756,9 @@
           ${tileO('#/owner/deadlines', dlSoon, 'Deadlines and reminders', 'Insurance, taxes, LLC reports, your own reminders', dlLate > 0)}
           ${tileO('#/owner/props', issues.length || '&#10003;', 'Properties and LLCs', issues.length ? 'Some need a look: who owns it, who signs' : 'Who owns each one, who signs, insurance', issues.length > 0)}
         </div>
-        <div class="ow-sec">Money and evictions</div>
+        <div class="ow-sec">Evictions</div>
         <div class="ow-grid">
-          ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Tap to see where each one is' : 'Nobody right now', cur.length > 0)}
-          ${tileO('#/evict', '$' + Math.round(owed).toLocaleString('en-US'), 'Owed in evictions', 'Rent on open notices', owed > 0)}
+          ${tileO('#/evict', cur.length, 'Current evictions', cur.length ? 'Where each one is, and what the notice says is owed' : 'Nobody right now', cur.length > 0)}
           ${tileO('#/evict/files', past.length, 'Past evictions', 'Ended, with dates and reasons', false, "window.__evTab='past';goHash('#/evict/files')")}
         </div>
         <div class="ow-sec">Leases</div>
