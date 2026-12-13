@@ -4727,7 +4727,7 @@
     .ow-sec::before,.ow-sec::after{content:'';flex:1;height:2px;max-width:5rem;background:linear-gradient(90deg,rgba(201,150,46,0),#C9962E);}
     .ow-sec::after{background:linear-gradient(90deg,#C9962E,rgba(201,150,46,0));}
     .ow-todo{display:block;text-decoration:none;color:var(--ink);background:#FFFDF9;border:1px solid #E9D6B8;border-left:6px solid #C9962E;border-radius:14px;padding:1rem 1.1rem;margin-bottom:0.65rem;box-shadow:0 2px 8px rgba(110,31,47,0.06);}
-    .ow-todo.now{border-left-color:#8F2B3D;} .ow-todo strong{display:block;font-size:1.2rem;line-height:1.3;}
+    .ow-todo.now{border-left-color:#8F2B3D;} .ow-addr{display:block;font-size:1.3rem;font-weight:700;color:#5E1626;line-height:1.3;margin:0.1rem 0 0.15rem;} .ow-addr + strong{font-size:1.05rem;font-weight:600;color:var(--ink-soft);} .ow-todo strong{display:block;font-size:1.2rem;line-height:1.3;}
     .ow-tag{display:inline-block;font-size:0.85rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#3E0F1A;background:linear-gradient(180deg,#F1D58E,#C9962E);border-radius:99px;padding:0.12rem 0.6rem;margin-bottom:0.35rem;}
     .ow-todo.now .ow-tag{background:#8F2B3D;color:#FFF3E6;} .ow-sub{display:block;font-size:1rem;color:var(--ink-soft);margin-top:0.15rem;}
     .ow-clear{background:linear-gradient(180deg,#FFFBF2,#FBF1DC);border:1px solid #E1C37E;color:#6E4E0E;border-radius:14px;padding:1.1rem;font-weight:600;font-size:1.15rem;text-align:center;}
@@ -4877,22 +4877,24 @@
     const rlN = leases.filter(i => i.platform === 'rocketlawyer').length, rlUn = leases.filter(i => i.source === 'upload' && !i.platform).length;
     const dls = ownerDeadlines(od, ren.items || []).filter(d => !d.done);
     const dlSoon = dls.filter(d => d.due <= addDaysISO(todayISO(), 60)).length, dlLate = dls.filter(d => d.due < todayISO()).length;
-    // ---- to-dos, most urgent first
+    // ---- to-dos, most urgent first (each shows the address, since not everyone knows every tenant's name)
+    const caseAddr = (c) => [c.propertyLine || c.street || '', c.city || ''].filter(Boolean).join(', ');
+    const itemAddr = (i) => [i.property || '', (i.cityZip || '').split(',')[0]].filter(Boolean).join(', ');
     const todo = [];
     const rank = { late: 0, today: 1, tomorrow: 2 };
-    cur.map(stepAlert).filter(Boolean).sort((a, b) => rank[a.when] - rank[b.when]).forEach(a => todo.push({ lvl: a.when === 'tomorrow' ? 'soon' : 'now', tag: a.when === 'late' ? 'Overdue' : a.when === 'today' ? 'Today' : 'Tomorrow', title: a.who + ': ' + a.cur.title, sub: a.msg, href: '#/evict/steps/' + a.c.id }));
+    cur.map(stepAlert).filter(Boolean).sort((a, b) => rank[a.when] - rank[b.when]).forEach(a => todo.push({ lvl: a.when === 'tomorrow' ? 'soon' : 'now', tag: a.when === 'late' ? 'Overdue' : a.when === 'today' ? 'Today' : 'Tomorrow', title: a.who + ': ' + a.cur.title, sub: a.msg, addr: caseAddr(a.c), href: '#/evict/steps/' + a.c.id }));
     cur.filter(c => !c.track || c.track.closed).forEach(c => { const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open'); const n = open[open.length - 1]; if (!n) return; const st = serviceStatus(c, n);
-      if (!st.complete) todo.push({ lvl: 'now', tag: 'To do', title: c.tenantName.split(' ')[0] + (c.tenantName2 ? ' and ' + c.tenantName2.split(' ')[0] : '') + ': deliver the notice', sub: 'Then log the delivery so the deadline is counted.', href: '#/evict/case/' + c.id, onclick: `openCase('${esc(c.id)}')` });
-      else { const dl = legalDeadline(st.date, n.days || 10); if (dl < todayISO()) todo.push({ lvl: 'now', tag: 'Ready', title: c.tenantName.split(' ')[0] + ': deadline passed ' + fmtDate(dl), sub: 'If they didn\'t pay or comply, start the eviction steps to file.', onclick: `openCase('${esc(c.id)}')` }); } });
-    pastDue.forEach(i => todo.push({ lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', href: '#/renewals/' + encodeURIComponent(i.key) }));
-    expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', href: '#/renewals/' + encodeURIComponent(i.key) }));
+      if (!st.complete) todo.push({ lvl: 'now', tag: 'To do', title: c.tenantName.split(' ')[0] + (c.tenantName2 ? ' and ' + c.tenantName2.split(' ')[0] : '') + ': deliver the notice', sub: 'Then log the delivery so the deadline is counted.', addr: caseAddr(c), href: '#/evict/case/' + c.id, onclick: `openCase('${esc(c.id)}')` });
+      else { const dl = legalDeadline(st.date, n.days || 10); if (dl < todayISO()) todo.push({ lvl: 'now', tag: 'Ready', title: c.tenantName.split(' ')[0] + ': deadline passed ' + fmtDate(dl), sub: 'If they didn\'t pay or comply, start the eviction steps to file.', addr: caseAddr(c), onclick: `openCase('${esc(c.id)}')` }); } });
+    pastDue.forEach(i => todo.push({ lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
+    expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
     waiting.forEach(a => todo.push({ lvl: 'soon', tag: 'Signatures', title: (a.title || 'Lease change') + ' is waiting on signatures', sub: 'Open it to see who still needs to sign. You sign last.', href: '#/addendum/' + a.id }));
     ownerDeadlines(od, ren.items || []).filter(d => !d.done && d.due <= addDaysISO(todayISO(), 30)).forEach(d => todo.push({ lvl: d.due < todayISO() ? 'now' : d.due <= addDaysISO(todayISO(), 7) ? 'now' : 'soon', tag: d.due < todayISO() ? 'Overdue' : d.due === todayISO() ? 'Today' : 'Due ' + fmtShort(d.due), title: d.title, sub: d.sub, href: '#/owner/deadlines' }));
     const issues = propIssues(od, ren.items || []);
     if (issues.length) todo.push({ lvl: 'soon', tag: 'Check', title: issues.length + ' propert' + (issues.length === 1 ? 'y needs' : 'ies need') + ' a look', sub: issues[0].msg + (issues.length > 1 ? ' and more.' : ''), href: '#/owner/props' });
     if (newInq.length) todo.push({ lvl: 'soon', tag: 'New', title: newInq.length + ' inquir' + (newInq.length === 1 ? 'y' : 'ies') + ' to answer', sub: 'People asking about renting or buying.', href: '#/inquiries' });
     const todoHtml = todo.length ? todo.map(t => `<a class="ow-todo ${t.lvl}" href="${t.href || '#/owner'}" onclick="${t.onclick ? t.onclick + ';' : `goHash('${t.href}');`}return false;">
-        <span class="ow-tag">${esc(t.tag)}</span><strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
+        <span class="ow-tag">${esc(t.tag)}</span>${t.addr ? `<span class="ow-addr">&#127968; ${esc(t.addr)}</span>` : ''}<strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
       : `<div class="ow-clear">&#10003; Nothing needs you today. You're all caught up.</div>`;
     const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
     app.innerHTML = owHeader() + `
