@@ -17,6 +17,13 @@ const okId = (v) => /^[a-z0-9-]{4,40}$/.test(String(v || ''));
 const money = (v) => { if (v === '' || v == null) return ''; const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isFinite(n) && n >= 0 && n < 1e8 ? Math.round(n * 100) / 100 : ''; };
 const slugOf = (p) => (p.street + ' ' + (p.unit || '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 
+// people who can get reminders; the starting list lives in the OWNER_PEOPLE setting on Netlify (not in this public code)
+export async function ownerPeople(store) {
+  const saved = await store.get('people', { type: 'json' }).catch(() => null);
+  if (Array.isArray(saved)) return saved;
+  const env = (typeof Netlify !== 'undefined' && Netlify.env && Netlify.env.get('OWNER_PEOPLE')) || process.env.OWNER_PEOPLE || '';
+  try { const l = JSON.parse(env); return Array.isArray(l) ? l.map(x => ({ id: String(x.id || ''), name: String(x.name || ''), phone: String(x.phone || ''), email: String(x.email || '') })) : []; } catch (e) { return []; }
+}
 async function getJ(store, key, dflt) { const v = await store.get(key, { type: 'json' }).catch(() => null); return v == null ? dflt : v; }
 
 function cleanProp(p) {
@@ -58,7 +65,7 @@ function cleanLlc(r) {
   };
 }
 function cleanTodo(t) {
-  const out = { id: okId(t.id) ? t.id : Math.random().toString(36).slice(2, 10), title: str(t.title, 140), due: iso(t.due), repeat: ['none', 'monthly', 'yearly'].includes(t.repeat) ? t.repeat : 'none', prop: okSlug(t.prop) ? t.prop : '', done: !!t.done, doneAt: iso(t.doneAt), createdAt: Number(t.createdAt) || Date.now() };
+  const out = { id: okId(t.id) ? t.id : Math.random().toString(36).slice(2, 10), title: str(t.title, 140), due: iso(t.due), repeat: ['none', 'monthly', 'quarterly', 'yearly'].includes(t.repeat) ? t.repeat : 'none', to: (Array.isArray(t.to) ? t.to : []).filter(x => /^[a-z0-9-]{2,20}$/.test(x)).slice(0, 6), how: ['text', 'email', 'both'].includes(t.how) ? t.how : 'text', sentFor: iso(t.sentFor), prop: okSlug(t.prop) ? t.prop : '', done: !!t.done, doneAt: iso(t.doneAt), createdAt: Number(t.createdAt) || Date.now() };
   return out.title && out.due ? out : null;
 }
 
@@ -78,7 +85,7 @@ export default async (req) => {
       return new Response(bytes, { headers: { 'Content-Type': meta.mime || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + String(meta.name || 'document').replace(/[^\w. -]/g, '_') + '"', 'Cache-Control': 'private, no-store' } });
     }
     const [props, recs, llcs, todos, marks, docs] = await Promise.all([getJ(store, 'props', { added: [], removed: [] }), getJ(store, 'recs', {}), getJ(store, 'llcs', {}), getJ(store, 'todos', []), getJ(store, 'marks', {}), getJ(store, 'docs', {})]);
-    return json({ props, recs, llcs, todos, marks, docs });
+    return json({ props, recs, llcs, todos, marks, docs, people: await ownerPeople(store) });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const raw = await req.text();
@@ -112,6 +119,11 @@ export default async (req) => {
     const name = str(b.name, 80); if (!name) return json({ error: 'name' }, 400);
     const llcs = await getJ(store, 'llcs', {}); llcs[name] = cleanLlc(b.llc || {});
     await store.setJSON('llcs', llcs); return json({ ok: true, llc: llcs[name] });
+  }
+  if (b.action === 'people-save') { // who reminders go to: name, cell phone, email
+    const list = (Array.isArray(b.people) ? b.people : []).slice(0, 8).map(x => ({ id: /^[a-z0-9-]{2,20}$/.test(x.id) ? x.id : str(x.name, 20).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || Math.random().toString(36).slice(2, 8),
+      name: str(x.name, 40), phone: str(x.phone, 20).replace(/[^\d+]/g, ''), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str(x.email, 120)) ? str(x.email, 120) : '' })).filter(x => x.name);
+    await store.setJSON('people', list); return json({ ok: true, people: list });
   }
   if (b.action === 'todo-save') {
     const t = cleanTodo(b.todo || {}); if (!t) return json({ error: 'A reminder needs what and when.' }, 400);

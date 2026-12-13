@@ -4891,12 +4891,12 @@
     pastDue.forEach(i => todo.push({ lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
     expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
     waiting.forEach(a => todo.push({ lvl: 'soon', tag: 'Signatures', title: (a.title || 'Lease change') + ' is waiting on signatures', sub: 'Open it to see who still needs to sign. You sign last.', href: '#/addendum/' + a.id }));
-    ownerDeadlines(od, ren.items || []).filter(d => !d.done && d.due <= addDaysISO(todayISO(), 30)).forEach(d => todo.push({ lvl: d.due < todayISO() ? 'now' : d.due <= addDaysISO(todayISO(), 7) ? 'now' : 'soon', tag: d.due < todayISO() ? 'Overdue' : d.due === todayISO() ? 'Today' : 'Due ' + fmtShort(d.due), title: d.title, sub: d.sub, href: '#/owner/deadlines' }));
+    ownerDeadlines(od, ren.items || []).filter(d => !d.done && d.due <= addDaysISO(todayISO(), 30)).forEach(d => todo.push({ lvl: d.due < todayISO() ? 'now' : d.due <= addDaysISO(todayISO(), 7) ? 'now' : 'soon', tag: d.due < todayISO() ? 'Overdue' : d.due === todayISO() ? 'Today' : 'Due ' + fmtShort(d.due), title: d.title, sub: d.sub, href: '#/owner/deadlines', extra: d.todo && d.due <= todayISO() ? remindSendBtns(d.todo, od.people) : '' }));
     const issues = propIssues(od, ren.items || []);
     if (issues.length) todo.push({ lvl: 'soon', tag: 'Check', title: issues.length + ' propert' + (issues.length === 1 ? 'y needs' : 'ies need') + ' a look', sub: issues[0].msg + (issues.length > 1 ? ' and more.' : ''), href: '#/owner/props' });
     if (newInq.length) todo.push({ lvl: 'soon', tag: 'New', title: newInq.length + ' inquir' + (newInq.length === 1 ? 'y' : 'ies') + ' to answer', sub: 'People asking about renting or buying.', href: '#/inquiries' });
     const todoHtml = todo.length ? todo.map(t => `<a class="ow-todo ${t.lvl}" href="${t.href || '#/owner'}" onclick="${t.onclick ? t.onclick + ';' : `goHash('${t.href}');`}return false;">
-        <span class="ow-tag">${esc(t.tag)}</span>${t.addr ? `<span class="ow-addr">&#127968; ${esc(t.addr)}</span>` : ''}<strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>`).join('')
+        <span class="ow-tag">${esc(t.tag)}</span>${t.addr ? `<span class="ow-addr">&#127968; ${esc(t.addr)}</span>` : ''}<strong>${esc(t.title)}</strong><span class="ow-sub">${esc(t.sub)}</span></a>${t.extra ? `<div class="btn-row" style="margin:-0.3rem 0 0.8rem 0.4rem;flex-wrap:wrap;gap:0.4rem;">${t.extra}</div>` : ''}`).join('')
       : `<div class="ow-clear">&#10003; Nothing needs you today. You're all caught up.</div>`;
     const tileO = (href, n, label, sub, warn, onclick) => `<a class="ow-tile${warn ? ' warn' : ''}" href="${href}" onclick="${onclick || `goHash('${href}')`};return false;"><span class="ow-n${String(n).startsWith('$') ? ' money' : ''}">${n}</span><span class="ow-l">${label}</span><span class="ow-s">${sub}</span></a>`;
     app.innerHTML = owHeader() + `
@@ -5019,7 +5019,7 @@
       [y, y + 1].forEach(yy => push({ id: 'llc-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + yy, due: lastDayOf(yy, l.reportMonth), title: 'LLC annual report: ' + name, sub: 'File the periodic report with the Colorado Secretary of State by the end of ' + OW_MONTHS[l.reportMonth - 1] + ' so it stays in good standing.', kind: 'llc', href: '#/owner/llc/' + encodeURIComponent(name) })); });
     // the owner's own reminders
     (od.todos || []).forEach(t => { if (t.done && t.repeat === 'none') { if (t.doneAt && t.doneAt < addDaysISO(today, -60)) return; }
-      out.push({ id: 'todo:' + t.id, todo: t, due: t.due, title: t.title, sub: (t.repeat !== 'none' ? 'Repeats every ' + (t.repeat === 'monthly' ? 'month' : 'year') + '. ' : '') + (t.prop ? (propHolders().find(h => h.slug === t.prop) || {}).name || '' : 'Your reminder'), kind: 'todo', done: t.done }); });
+      out.push({ id: 'todo:' + t.id, todo: t, due: t.due, title: t.title, sub: (t.repeat !== 'none' ? 'Repeats ' + ({ monthly: 'every month', quarterly: 'once a quarter (every 3 months)', yearly: 'every year' }[t.repeat] || '') + '. ' : '') + ((t.to || []).length ? 'For ' + t.to.map(id => ((od.people || []).find(x => x.id === id) || {}).name || id).join(', ') + '. ' : '') + (t.prop ? (propHolders().find(h => h.slug === t.prop) || {}).name || '' : 'Your reminder'), kind: 'todo', done: t.done }); });
     return out.sort((a, b) => a.due.localeCompare(b.due));
   }
   // Paperwork problems worth a look: who owns it vs. whose name is on the lease, missing basics
@@ -5083,6 +5083,7 @@
     if (path === 'rl') return owRocket(book);
     if (path === 'upload') return owUploadPick(book);
     if (path === 'remind-new') return owRemind(od, null);
+    if (path === 'people') return owPeople(od);
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
   }
@@ -5392,6 +5393,7 @@
         <span class="ow-tag" style="${d.due < today && !d.done ? 'background:#8F2B3D;color:#fff;' : ''}">${d.done ? '&#10003; Done' : esc(fmtDate(d.due))}</span>
         <strong>${esc(d.title)}</strong><span class="ow-sub">${esc(d.sub)}</span>
         <div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;">
+          ${d.todo && !d.done ? remindSendBtns(d.todo, od.people) : ''}
           ${d.todo ? `<button class="btn" style="font-size:1rem;border:1px solid #C9962E;" data-tdone="${d.todo.id}">${d.done ? 'Not done' : d.todo.repeat !== 'none' ? 'Done, set next' : 'Done'}</button><button class="btn" style="font-size:1rem;" onclick="goHash('#/owner/remind/${d.todo.id}')">Change</button><button class="btn" style="font-size:1rem;color:#8F2B3D;border-color:#D9A3AC;" data-tdel="${d.todo.id}">Delete</button>`
             : `<button class="btn" style="font-size:1rem;border:1px solid #C9962E;" data-mark="${esc(d.id)}" data-on="${d.done ? '0' : '1'}">${d.done ? 'Not done' : 'Mark done'}</button>${d.href ? `<button class="btn" style="font-size:1rem;" onclick="goHash('${d.href}')">Open</button>` : ''}`}
         </div></div>`;
@@ -5406,6 +5408,7 @@
       const next = { ...t };
       if (t.done) { next.done = false; next.doneAt = ''; }
       else if (t.repeat === 'monthly') next.due = isoOf(addMonths(parseISO(t.due), 1));
+      else if (t.repeat === 'quarterly') next.due = isoOf(addMonths(parseISO(t.due), 3));
       else if (t.repeat === 'yearly') next.due = isoOf(addMonths(parseISO(t.due), 12));
       else { next.done = true; next.doneAt = todayISO(); }
       try { await ownerPost({ action: 'todo-save', todo: next }); route(); } catch (e) { b.disabled = false; trToast(e.message, true); } }));
@@ -5824,13 +5827,58 @@
     });
   }
 
+  function fmtPhone(ph) { const d = String(ph || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : String(ph || ''); }
+  function remindText(t) {
+    const prop = t.prop ? ((propHolders().find(h => h.slug === t.prop) || {}).name || '') : '';
+    return 'Reminder: ' + t.title + (prop ? ' (' + prop + ')' : '') + '. Due ' + fmtDate(t.due) + '.' + (t.repeat && t.repeat !== 'none' ? ' This repeats ' + ({ monthly: 'every month', quarterly: 'once a quarter', yearly: 'every year' }[t.repeat]) + '.' : '') + ' - Lease Desk';
+  }
+  // one-tap Text / Email buttons for the people a reminder is for
+  function remindSendBtns(t, people) {
+    const who = (t.to || []).map(id => (people || []).find(x => x.id === id)).filter(Boolean); if (!who.length) return '';
+    const msg = encodeURIComponent(remindText(t)); const how = t.how || 'text';
+    return who.map(pp => (how !== 'email' && pp.phone ? `<a class="btn" style="font-size:1rem;background:#6E1F2F;color:#FFF3E6;border:none;" href="sms:${esc(pp.phone)}?&body=${msg}">&#128172; Text ${esc(pp.name.split(' ')[0])}</a>` : '')
+      + ((how !== 'text' || !pp.phone) && pp.email ? `<a class="btn" style="font-size:1rem;border:1px solid #6E1F2F;color:#6E1F2F;" href="mailto:${encodeURIComponent(pp.email)}?subject=${encodeURIComponent('Reminder: ' + t.title)}&body=${msg}">&#9993; Email ${esc(pp.name.split(' ')[0])}</a>` : '')).join('');
+  }
+  function remindSendNow(t, people) {
+    const who = (t.to || []).map(id => (people || []).find(x => x.id === id)).filter(Boolean);
+    const body = `<p style="font-size:1.15rem;margin-top:0;">Saved. Tap below to let them know now. Your phone opens with the message filled in.</p>
+      <div class="ow-card" style="margin-bottom:1rem;"><div class="hint" style="margin:0 0 0.3rem;">The message</div><div style="font-size:1.08rem;">${esc(remindText(t))}</div></div>
+      ${who.map(pp => `<div class="ow-row"><strong>${esc(pp.name)}</strong><span class="ow-sub">${esc(fmtPhone(pp.phone))}${pp.email ? ' &middot; ' + esc(pp.email) : ''}</span><div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;">${remindSendBtns({ ...t, to: [pp.id] }, people) || '<span class="hint">No phone or email on file.</span>'}</div></div>`).join('')}
+      <p class="hint" style="font-size:1rem;">On the due date, the reminder also shows on your dashboard and on Deadlines with these same buttons.</p>
+      <button class="btn ow-big ow-gold-btn" onclick="goHash('#/owner/deadlines')">Done</button>`;
+    app.innerHTML = owShell('Send the reminder', body, '#/owner/deadlines'); window.scrollTo(0, 0);
+  }
+  function owPeople(od) {
+    const list = (od.people || []).slice(); while (list.length < 3) list.push({ id: '', name: '', phone: '', email: '' });
+    const body = `<p style="font-size:1.1rem;margin-top:0;">The people reminders can go to. Each reminder lets you check who gets it.</p>
+      ${list.concat([{ id: '', name: '', phone: '', email: '' }]).map((pp, i) => `<div class="ow-card" style="margin-bottom:0.8rem;">
+        <div class="field"><label for="pe-n${i}">Name</label><input id="pe-n${i}" value="${esc(pp.name)}" placeholder="Name"></div><input type="hidden" id="pe-id${i}" value="${esc(pp.id)}">
+        <div class="grid"><div class="field"><label for="pe-p${i}">Cell phone</label><input id="pe-p${i}" type="tel" inputmode="tel" value="${esc(fmtPhone(pp.phone))}" placeholder="719-555-0123"></div>
+        <div class="field"><label for="pe-e${i}">Email</label><input id="pe-e${i}" type="email" value="${esc(pp.email)}" placeholder="name@example.com"></div></div></div>`).join('')}
+      <p class="hint">Clear a name to take that person off the list.</p>
+      <p class="error-text" id="pe-err" style="display:none;"></p>
+      <button class="btn ow-big ow-gold-btn" id="pe-save">Save</button>`;
+    app.innerHTML = owShell('People who get reminders', body, '#/owner/deadlines'); window.scrollTo(0, 0);
+    document.getElementById('pe-save').addEventListener('click', async function () {
+      const n = list.length + 1; const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('pe-err'); er.style.display = 'none';
+      const people = []; for (let i = 0; i < n; i++) { if (!v('pe-n' + i)) continue; const ph = v('pe-p' + i).replace(/\D/g, '');
+        if (ph && ph.length < 10) { const el = document.getElementById('pe-p' + i); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, 'Use the full 10-digit number.'); return; }
+        people.push({ id: v('pe-id' + i), name: v('pe-n' + i), phone: ph, email: v('pe-e' + i) }); }
+      this.disabled = true; this.textContent = 'Saving…';
+      try { await ownerPost({ action: 'people-save', people }); trToast('Saved.'); history.back(); } catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; }
+    });
+  }
   function owRemind(od, t) {
     t = t || { title: '', due: addDaysISO(todayISO(), 7), repeat: 'none', prop: '' };
     const body = `
       <div class="field"><label for="rm-title">What do you need to remember?</label><input id="rm-title" value="${esc(t.title)}" placeholder="Example: Call insurance about the roof claim"></div>
       <div class="field"><label for="rm-due">When</label><input id="rm-due" type="date" value="${esc(t.due)}"></div>
-      <div class="field"><label for="rm-rep">Repeat</label><select id="rm-rep"><option value="none">Just once</option><option value="monthly"${t.repeat === 'monthly' ? ' selected' : ''}>Every month</option><option value="yearly"${t.repeat === 'yearly' ? ' selected' : ''}>Every year</option></select></div>
+      <div class="field"><label for="rm-rep">Repeat</label><select id="rm-rep"><option value="none">Just once</option><option value="monthly"${t.repeat === 'monthly' ? ' selected' : ''}>Every month</option><option value="quarterly"${t.repeat === 'quarterly' ? ' selected' : ''}>Once a quarter (every 3 months)</option><option value="yearly"${t.repeat === 'yearly' ? ' selected' : ''}>Every year</option></select></div>
       <div class="field"><label for="rm-prop">For a property? (optional)</label><select id="rm-prop"><option value="">No particular property</option>${propHolders().map(h => `<option value="${h.slug}"${t.prop === h.slug ? ' selected' : ''}>${esc(h.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Who should get it?</label>
+        ${(od.people || []).map(pp => `<label style="display:flex;gap:0.65rem;align-items:center;font-weight:600;font-size:1.1rem;margin:0.45rem 0;"><input type="checkbox" class="rm-to" value="${esc(pp.id)}"${(t.to || []).includes(pp.id) ? ' checked' : ''} style="width:1.35rem;height:1.35rem;flex:none;"> ${esc(pp.name)}<span class="hint" style="margin:0;font-weight:400;">${esc(fmtPhone(pp.phone))}${pp.email ? ' &middot; ' + esc(pp.email) : ''}</span></label>`).join('') || '<p class="hint">No people set up yet.</p>'}
+        <a href="#/owner/people" onclick="goHash('#/owner/people');return false;" style="font-weight:600;color:#8F2B3D;">Change names, numbers, or emails</a></div>
+      <div class="field"><label for="rm-how">Send it by</label><select id="rm-how"><option value="text"${t.how === 'text' || !t.how ? ' selected' : ''}>Text</option><option value="email"${t.how === 'email' ? ' selected' : ''}>Email</option><option value="both"${t.how === 'both' ? ' selected' : ''}>Text and email</option></select></div>
       <p class="error-text" id="rm-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="rm-save">${t.id ? 'Save changes' : 'Add reminder'}</button>`;
     app.innerHTML = owShell(t.id ? 'Change reminder' : 'Add a reminder', body, '#/owner/deadlines'); window.scrollTo(0, 0);
@@ -5838,7 +5886,9 @@
       const v = (id) => document.getElementById(id).value.trim(); const er = document.getElementById('rm-err');
       if (!v('rm-title') || !v('rm-due')) { er.textContent = 'Fill in what and when.'; er.style.display = ''; return; }
       this.disabled = true; this.textContent = 'Saving…';
-      try { await ownerPost({ action: 'todo-save', todo: { ...t, title: v('rm-title'), due: v('rm-due'), repeat: v('rm-rep'), prop: v('rm-prop') } }); trToast('Reminder saved.'); goHash('#/owner/deadlines'); }
+      const to = Array.from(document.querySelectorAll('.rm-to:checked')).map(x => x.value);
+      try { const j = await ownerPost({ action: 'todo-save', todo: { ...t, title: v('rm-title'), due: v('rm-due'), repeat: v('rm-rep'), prop: v('rm-prop'), to, how: v('rm-how') } }); trToast('Reminder saved.');
+        if (to.length) remindSendNow(j.todo || { ...t, title: v('rm-title'), due: v('rm-due'), to, how: v('rm-how') }, od.people); else goHash('#/owner/deadlines'); }
       catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Try again'; }
     });
   }
