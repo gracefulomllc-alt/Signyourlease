@@ -6,7 +6,8 @@ import { buildBook, IMPORT_STORE, RENEW_STORE, getSettings, saveSettings } from 
 const STAFF_CODES = ['1208', '6040'];
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 const IMPORT_FIELDS = ['tenantName', 'tenantName2', 'tenantPhone', 'tenantEmail', 'tenantPhone2', 'tenantEmail2', 'propertyAddress', 'unitLabel', 'cityZip', 'entity', 'agent',
-  'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes'];
+  'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes', 'platform'];
+const PLATFORMS = ['rocketlawyer', 'innago', 'paper', 'other', ''];
 const clean = (d) => { const o = {}; IMPORT_FIELDS.forEach(k => { if (d[k] != null) o[k] = String(d[k]).slice(0, 400); }); return o; };
 
 export default async (req) => {
@@ -54,8 +55,13 @@ export default async (req) => {
     const bytes = Uint8Array.from(atob(b.pdfBase64), c => c.charCodeAt(0));
     if (bytes.length > 4.5e6) return json({ error: 'That PDF is over 4.5 MB.' }, 413);
     await imported.set('pdf:' + id, bytes);
-    await imported.setJSON(id, { ...prev, hasPdf: true, fileName: String(b.fileName || prev.fileName || '').slice(0, 200), pdfAt: Date.now() });
+    await imported.setJSON(id, { ...prev, hasPdf: true, fileName: String(b.fileName || prev.fileName || '').slice(0, 200), pdfAt: Date.now(), ...(PLATFORMS.includes(b.platform) && b.platform ? { platform: b.platform } : {}) });
     return json({ ok: true, id });
+  }
+  if (b.action === 'set-platform') { // where an uploaded lease was made: Rocket Lawyer, Innago, paper, other
+    const id = String(b.id || ''); if (!/^[a-z0-9-]{4,60}$/.test(id) || !PLATFORMS.includes(b.platform)) return json({ error: 'bad' }, 400);
+    const prev = await imported.get(id, { type: 'json' }).catch(() => null); if (!prev) return json({ error: 'not found' }, 404);
+    await imported.setJSON(id, { ...prev, platform: b.platform }); return json({ ok: true });
   }
   if (b.action === 'delete-import') {
     await imported.delete(String(b.id)).catch(() => {}); await imported.delete('pdf:' + b.id).catch(() => {}); await renewals.delete('i:' + b.id).catch(() => {});

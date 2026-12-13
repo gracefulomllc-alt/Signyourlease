@@ -3144,8 +3144,11 @@
   }
 
   // ---- upload: read each PDF, confirm, save
-  async function rnUpload(files) {
-    const box = document.getElementById('rn-up'); if (!files.length) return;
+  const PLATFORM_LABEL = { rocketlawyer: 'Rocket Lawyer', innago: 'Innago', leasedesk: 'Lease Desk', paper: 'Paper / other form', other: 'Somewhere else' };
+  const detectPlatform = (text) => /\b[sd]_Af_|rocket\s*lawyer|rocketlawyer/i.test(text || '') ? 'rocketlawyer' : /innago/i.test(text || '') ? 'innago' : '';
+  async function rnUpload(files, opts) {
+    let box = document.getElementById('rn-up'); if (!files.length) return;
+    if (!box) { app.innerHTML = header() + '<div class="wz"><div id="rn-up"></div></div>'; box = document.getElementById('rn-up'); }
     const queue = [];
     for (let k = 0; k < files.length; k++) {
       const f = files[k];
@@ -3153,9 +3156,12 @@
       try {
         const buf = await f.arrayBuffer();
         const text = window.__pdfTextOverride ? await window.__pdfTextOverride(f) : await pdfText(buf, (m) => { const el = document.getElementById('rn-st'); if (el) el.textContent = m; });
-        queue.push({ file: f, buf, guess: parseLeaseText(text) });
-      } catch (e) { queue.push({ file: f, buf: null, guess: {}, err: true }); }
+        const guess = parseLeaseText(text); guess.platform = detectPlatform(text);
+        if (opts && opts.propIndex != null) guess.propIndex = opts.propIndex;
+        queue.push({ file: f, buf, guess });
+      } catch (e) { queue.push({ file: f, buf: null, guess: opts && opts.propIndex != null ? { propIndex: opts.propIndex } : {}, err: true }); }
     }
+    if (opts && opts.returnTo) queue.returnTo = opts.returnTo;
     rnConfirm(queue, 0);
   }
   function rnB64(buf) { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
@@ -3166,7 +3172,7 @@
     return (rnCache.items || []).find(i => i.source === 'upload' && i.current && rnNorm(i.property) === want && String(i.tenant || '').toLowerCase().split(' and ').some(n => n.trim().split(/\s+/).pop() === last)) || null;
   }
   function rnConfirm(queue, k) {
-    if (k >= queue.length) { renderRenewals(); return; }
+    if (k >= queue.length) { if (queue.returnTo) { if (location.hash === queue.returnTo) route(); else goHash(queue.returnTo); } else renderRenewals(); return; }
     const q = queue[k]; const g = q.guess;
     const onFile = g.propIndex != null ? rnFindOnFile(PROPERTIES[g.propIndex], g.tenantName) : null;
     if (onFile && !q.forceNew) {
@@ -3187,7 +3193,7 @@
       document.getElementById('rc-new').addEventListener('click', () => { q.forceNew = true; rnConfirm(queue, k); });
       document.getElementById('rc-attach').addEventListener('click', async function () {
         this.disabled = true; this.textContent = 'Attaching…';
-        try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: onFile.key.slice(2), fileName: q.file.name, pdfBase64: rnB64(q.buf) }) }); if (!r.ok) throw 0; }
+        try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: onFile.key.slice(2), fileName: q.file.name, platform: g.platform || '', pdfBase64: rnB64(q.buf) }) }); if (!r.ok) throw 0; }
         catch (e) { const er = document.getElementById('rc-err'); er.textContent = 'Couldn\'t attach it. Check your connection and try again.'; er.style.display = ''; this.disabled = false; this.textContent = 'Attach the PDF to this lease'; return; }
         trToast('PDF attached.'); rnConfirm(queue, k + 1);
       });
@@ -3208,6 +3214,7 @@
             <div class="field"><label>Lease end</label><input type="date" id="rc-end" class="${g.endDate || g.termType === 'mtm' ? '' : 'rn-miss'}" value="${esc(g.endDate || '')}"></div>
           </div>
           <label class="checkbox-row"><input type="checkbox" id="rc-mtm" ${g.termType === 'mtm' ? 'checked' : ''}><span>Month-to-month (no end date)</span></label>
+          <div class="field"><label>Where was this lease made?</label><select id="rc-plat">${['rocketlawyer', 'innago', 'paper', 'other'].map(x => `<option value="${x}"${(g.platform || '') === x ? ' selected' : ''}>${PLATFORM_LABEL[x]}</option>`).join('')}<option value=""${g.platform ? '' : ' selected'}>Not sure</option></select>${g.platform === 'rocketlawyer' ? '<p class="hint" style="margin:0.2rem 0 0;">Looks like a Rocket Lawyer lease. Its renewal will be made in Lease Desk.</p>' : ''}</div>
           <div class="grid">
             <div class="field"><label>Monthly rent</label><input id="rc-rent" inputmode="decimal" class="${g.rent ? '' : 'rn-miss'}" value="${esc(g.rent || '')}"></div>
             <div class="field"><label>Security deposit</label><input id="rc-dep" inputmode="decimal" value="${esc(g.deposit || '')}"></div>
@@ -3229,7 +3236,7 @@
       const p = PROPERTIES[+pi];
       const lease = { tenantName: v('rc-t1'), tenantName2: v('rc-t2'), propertyAddress: p.street, unitLabel: p.unit || '', cityZip: p.cityZip, entity: p.entity,
         startDate: v('rc-start'), endDate: mtm ? '' : v('rc-end'), termType: mtm ? 'mtm' : 'fixed', rent: v('rc-rent').replace(/[^\d.]/g, ''), deposit: v('rc-dep').replace(/[^\d.]/g, ''),
-        tenancyStart: v('rc-movein') || v('rc-start'), fileName: q.file.name };
+        tenancyStart: v('rc-movein') || v('rc-start'), fileName: q.file.name, platform: v('rc-plat') };
       this.disabled = true; this.textContent = 'Saving…';
       const body = { key: staffKey(), action: 'import', lease };
       if (q.buf && q.buf.byteLength <= 4.2 * 1024 * 1024) body.pdfBase64 = rnB64(q.buf);
@@ -3449,6 +3456,9 @@
         </div>
         ${!stops.length ? `<button class="btn ${ctx.st.status === 'done' ? 'btn-ghost' : 'btn-primary'} wz-next" id="rn-done">${ctx.st.status === 'done' ? 'Reopen this lease' : 'Mark as handled'}</button>` : ''}
         <div id="ad-card" style="margin-top:1rem;"></div>
+        ${ctx.j.source === 'upload' ? `<div class="card" style="margin-top:1rem;">
+          ${ctx.j.lease.platform === 'rocketlawyer' ? '<div class="ask-warn" style="margin-top:0;">This tenant is on a <strong>Rocket Lawyer</strong> lease. When it\'s renewed, the new lease is made and signed here in Lease Desk.</div>' : ''}
+          <div class="field" style="margin:0;"><label for="rn-plat">Where was this lease made?</label><select id="rn-plat">${['rocketlawyer', 'innago', 'paper', 'other'].map(x => `<option value="${x}"${(ctx.j.lease.platform || '') === x ? ' selected' : ''}>${PLATFORM_LABEL[x]}</option>`).join('')}<option value=""${ctx.j.lease.platform ? '' : ' selected'}>Not marked yet</option></select></div></div>` : ''}
         ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the signed PDF</a> &middot; ` : `<label style="cursor:pointer;color:var(--brass-dark);text-decoration:underline;">Attach the signed PDF<input type="file" id="rn-attach" accept="application/pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label> &middot; `}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
       </div>`;
     window.scrollTo(0, 0);
@@ -3467,6 +3477,7 @@
     const dn = document.getElementById('rn-done'); if (dn) dn.addEventListener('click', async () => {
       if (ctx.st.status === 'done') { ctx.st.status = 'deciding'; await rnSaveState(ctx); rnReview(ctx); return; }
       ctx.st.status = 'done'; ctx.st.summary = head; await rnSaveState(ctx); goHash('#/renewals'); });
+    { const pl = document.getElementById('rn-plat'); if (pl) pl.addEventListener('change', async () => { try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'set-platform', id: ctx.j.lease.id, platform: pl.value }) }); if (!r.ok) throw 0; ctx.j.lease.platform = pl.value; trToast('Saved.'); } catch (e) { alert('Couldn\'t save. Try again.'); } }); }
     { const at = document.getElementById('rn-attach'); if (at) at.addEventListener('change', async () => { const f = at.files && at.files[0]; if (!f) return;
       if (f.size > 4.2 * 1024 * 1024) { alert('That PDF is over 4 MB. Save a smaller copy, then attach that.'); return; }
       try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: ctx.j.lease.id, fileName: f.name, pdfBase64: rnB64(await f.arrayBuffer()) }) }); if (!r.ok) throw 0; trToast('PDF attached.'); route(); }
@@ -4781,6 +4792,7 @@
     const waiting = (ads.items || []).filter(a => a.status === 'sent');
     const newInq = (inq.items || []).filter(i => !i.done);
     const props = propHolders().length;
+    const rlN = leases.filter(i => i.platform === 'rocketlawyer').length, rlUn = leases.filter(i => i.source === 'upload' && !i.platform).length;
     const dls = ownerDeadlines(od, ren.items || []).filter(d => !d.done);
     const dlSoon = dls.filter(d => d.due <= addDaysISO(todayISO(), 60)).length, dlLate = dls.filter(d => d.due < todayISO()).length;
     // ---- to-dos, most urgent first
@@ -4843,6 +4855,7 @@
           ${tileO('#/renewals', leases.length, 'All current leases', 'Including uploaded ones')}
           ${tileO('#/archive', waiting.length, 'Changes to sign', 'Add or remove a person, rent, pets', waiting.length > 0)}
           ${tileO('#/renewals', '&#8679;', 'Upload old leases', 'Add a PDF lease to the file')}
+          ${tileO('#/owner/rl', rlN, 'Rocket Lawyer leases', rlN ? 'Switch each to Lease Desk at renewal' + (rlUn ? ' · ' + rlUn + ' not marked' : '') : rlUn ? rlUn + ' leases not marked yet' : 'All on Lease Desk', rlN > 0)}
         </div>
         <div class="ow-sec">Properties</div>
         <div class="ow-grid">
@@ -4960,6 +4973,7 @@
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
     if (path === 'more') return owMore();
+    if (path === 'rl') return owRocket(book);
     if (path === 'remind-new') return owRemind(od, null);
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
@@ -5019,7 +5033,18 @@
       ${h.group ? `<details class="ow-card" style="margin-bottom:0.8rem;"><summary style="cursor:pointer;font-weight:700;font-size:1.05rem;color:#6E1F2F;">See the ${h.units.length} units</summary><ul style="margin:0.6rem 0 0;padding-left:1.2rem;line-height:1.7;color:var(--ink);">${unitList}</ul></details>` : ''}
       ${owReaderHtml('a deed, tax bill, insurance declarations page, or mortgage statement')}
       ${iss.map(i => `<div class="ask-warn" style="font-size:1.02rem;">&#9888; ${esc(i.msg)}. Leases, notices and court papers should be in the owner's name, or say the company is the owner's managing agent. A court objected to this at Deerfield.</div>`).join('')}
-      <div class="ow-sec" style="margin-top:0.8rem;">Who owns it and who signs</div>
+      <div class="ow-sec" style="margin-top:0.8rem;">Leases</div>
+      <div class="ow-card" id="ow-leases">
+        ${(() => { const ls = h.units.map(u => ({ u, l: curB.filter(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || ''))) })).filter(x => x.l.length);
+          return (ls.length ? ls.map(x => x.l.map(l => `<a class="ow-row" style="margin:0 0 0.5rem;" href="#/renewals/${encodeURIComponent(l.key)}" onclick="goHash('#/renewals/${encodeURIComponent(l.key)}');return false;">
+            <strong>${esc(l.tenant)}</strong><span class="ow-sub">${h.group ? esc(x.u.street + (x.u.unit ? ', ' + x.u.unit : '')) + ' &middot; ' : ''}${l.endDate ? (l.daysLeft < 0 ? 'Ended ' + esc(fmtDate(l.endDate)) + ', now month to month' : 'Ends ' + esc(fmtDate(l.endDate))) : 'Month to month'}${l.rent ? ' &middot; ' + esc(fmtMoney(l.rent)) + '/mo' : ''}</span>
+            <span class="ow-sub" style="margin-top:0.2rem;">${l.platform ? (l.platform === 'rocketlawyer' ? '<span style="color:#8F2B3D;font-weight:700;">Rocket Lawyer lease</span> &middot; switch to Lease Desk at renewal' : esc(PLATFORM_LABEL[l.platform] || '') + ' lease') : 'Where it was made: not marked'}${l.hasPdf || l.source === 'leasedesk' ? ' &middot; PDF on file' : ' &middot; <span style="color:#8F2B3D;">no PDF yet</span>'}</span></a>`).join('')).join('')
+            : '<p class="hint" style="margin:0.2rem 0 0.6rem;">No lease on file for this property yet.</p>'); })()}
+        ${h.group ? `<div class="field" style="margin:0.4rem 0 0;"><label for="pl-unit">Which unit is the lease for?</label><select id="pl-unit"><option value="">Pick the unit</option>${h.units.map(u => `<option value="${PROPERTIES.indexOf(u)}">${esc(u.street + (u.unit ? ', ' + u.unit : ''))}</option>`).join('')}</select></div>` : ''}
+        <label class="btn ow-gold-btn" style="display:block;text-align:center;font-size:1.1rem;padding:0.9rem;margin-top:0.6rem;cursor:pointer;">&#8679; Upload this property's lease (PDF)<input type="file" id="pl-file" accept="application/pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+        <p class="hint" style="margin:0.4rem 0 0;">It's read on this device and filed under this property. If the tenant's lease is already on file, the PDF is attached to it.</p>
+      </div>
+      <div class="ow-sec">Who owns it and who signs</div>
       ${f('pr-owner', 'Owner on the deed', r.recordOwner || p.entity, 'Exact name from county records', 'text', 'Check it on the county assessor site if you&rsquo;re not sure.')}
       ${f('pr-agent', 'Managing agent (if any)', r.agent, 'Example: Kairos Management Inc')}
       ${f('pr-signer', 'Who signs leases and notices', r.signer, 'Example: Bregitta Hughes')}
@@ -5058,6 +5083,10 @@
         trToast('Saved.'); route(); }
       catch (e) { const er = document.getElementById('pr-err'); er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; }
     });
+    { const pf = document.getElementById('pl-file'); if (pf) pf.addEventListener('change', () => { const f = pf.files && pf.files[0]; pf.value = ''; if (!f) return;
+        const pi = h.group ? document.getElementById('pl-unit').value : String(PROPERTIES.indexOf(h.units[0]));
+        if (pi === '' || pi === '-1') { alert('Pick the unit first.'); return; }
+        rnFetch().catch(() => {}).then(() => rnUpload([f], { propIndex: +pi, returnTo: '#/owner/prop/' + slug })); }); }
     wireOwnerReader('p:' + slug, (res) => { const out = []; const F = res.f || {};
       fillField('pr-owner', F.recordOwner, 'Owner on the deed', out); fillField('pr-county', F.county, 'County', out); fillField('pr-parcel', F.parcel, 'Parcel number', out);
       fillField('pr-carrier', F.insCarrier, 'Insurance company', out); fillField('pr-policy', F.insPolicy, 'Policy number', out); fillField('pr-renews', F.insRenews, 'Renews on', out); fillField('pr-prem', F.insPremium, 'Yearly cost', out);
@@ -5274,6 +5303,19 @@
     document.querySelectorAll('[data-tdel]').forEach(b => b.addEventListener('click', () => { const t = (od.todos || []).find(x => x.id === b.dataset.tdel); if (!t) return;
       ownerConfirm({ body: `This deletes the reminder <strong>${esc(t.title)}</strong>${t.repeat !== 'none' ? ' and all its repeats' : ''}.`, yes: 'Yes, delete it', onNo: () => owDeadlines(od, book),
         onYes: async () => { await ownerPost({ action: 'todo-delete', id: t.id }); trToast('Reminder deleted.'); goHash('#/owner/deadlines'); } }); }));
+  }
+  function owRocket(book) {
+    const cur = book.filter(i => i.current); const rl = cur.filter(i => i.platform === 'rocketlawyer').sort((a, b) => String(a.endDate || '9999').localeCompare(String(b.endDate || '9999')));
+    const un = cur.filter(i => i.source === 'upload' && !i.platform);
+    const row = (l, mark) => `<div class="ow-row" style="cursor:default;"><strong>${esc(l.tenant)}</strong><span class="ow-sub">${esc(l.property)} &middot; ${l.endDate ? (l.daysLeft < 0 ? 'ended ' + esc(fmtDate(l.endDate)) + ' (month to month now)' : 'renews ' + esc(fmtDate(l.endDate))) : 'month to month'}</span>
+      <div class="btn-row" style="margin-top:0.5rem;flex-wrap:wrap;">${mark ? `<button class="btn" style="font-size:1rem;border:1px solid #C9962E;" data-plat="${esc(l.key.slice(2))}" data-v="rocketlawyer">Rocket Lawyer</button><button class="btn" style="font-size:1rem;" data-plat="${esc(l.key.slice(2))}" data-v="innago">Innago</button><button class="btn" style="font-size:1rem;" data-plat="${esc(l.key.slice(2))}" data-v="paper">Other</button>`
+        : `<button class="btn ow-gold-btn" style="font-size:1rem;" onclick="goHash('#/renewals/${encodeURIComponent(l.key)}')">${l.endDate && l.daysLeft > 90 ? 'Open lease' : 'Renew in Lease Desk'}</button>`}</div></div>`;
+    const body = `<p style="font-size:1.1rem;margin-top:0;">Leases made in Rocket Lawyer. When each one comes up for renewal, the new lease is made and signed here in Lease Desk. Soonest first.</p>
+      ${rl.length ? rl.map(l => row(l, false)).join('') : '<div class="ow-clear">No Rocket Lawyer leases marked.</div>'}
+      ${un.length ? `<div class="ow-sec">Not marked yet (${un.length})</div><p style="margin-top:0;">Where was each of these made? Tap one.</p>${un.map(l => row(l, true)).join('')}` : ''}`;
+    app.innerHTML = owShell('Rocket Lawyer leases', body); window.scrollTo(0, 0);
+    document.querySelectorAll('[data-plat]').forEach(b => b.addEventListener('click', async () => { b.disabled = true;
+      try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'set-platform', id: b.dataset.plat, platform: b.dataset.v }) }); if (!r.ok) throw 0; route(); } catch (e) { b.disabled = false; trToast('Could not save.', true); } }));
   }
   function owMore() {
     const g = (title, items) => `<div class="ow-sec">${title}</div><div class="ow-grid">${items.map(([h, l, sub]) => `<a class="ow-tile" href="${h}" onclick="goHash('${h}');return false;"><span class="ow-n">${l[0]}</span><span class="ow-l">${l[1]}</span><span class="ow-s">${sub}</span></a>`).join('')}</div>`;
