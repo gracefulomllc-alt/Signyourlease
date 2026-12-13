@@ -6114,9 +6114,12 @@ ${steps(0, LL_STEPS)}
                 <option value="__manual__">Other / not listed — type it below</option>
               </select>
             </div>
-            <div class="field full"><label>Street address</label><input type="text" id="f-address" placeholder="Type the street address" required></div>
-            <div class="field"><label>Unit / apt (optional)</label><input type="text" id="f-unit" placeholder="Unit B"></div>
-            <div class="field"><label>City, state, ZIP</label><input type="text" id="f-cityzip" placeholder="Pueblo, Colorado 81001" required></div>
+            <div class="field full" id="f-addr-summary" style="display:none;"><div style="display:flex;justify-content:space-between;align-items:center;gap:0.8rem;padding:0.85rem 1rem;border:1.5px solid var(--brass);border-radius:10px;background:#FFFBF0;">
+              <div><strong id="f-addr-line" style="font-size:1.05rem;"></strong><div class="hint" id="f-addr-city" style="margin:0;"></div></div>
+              <button type="button" class="btn btn-ghost" id="f-addr-change" style="flex:none;">Change</button></div></div>
+            <div class="field full f-addr-in"><label>Street address</label><input type="text" id="f-address" placeholder="Type the street address" required></div>
+            <div class="field f-addr-in"><label>Unit / apt (optional)</label><input type="text" id="f-unit" placeholder="Unit B"></div>
+            <div class="field f-addr-in"><label>City, state, ZIP</label><input type="text" id="f-cityzip" placeholder="Pueblo, Colorado 81001" required></div>
           </div>
         </div>
         <div class="card">
@@ -6283,9 +6286,12 @@ ${steps(0, LL_STEPS)}
     document.getElementById('f-property-select').addEventListener('change', (e) => {
       const val = e.target.value;
       if (val === '' || val === '__manual__') {
+        if (val === '__manual__') { ['f-address', 'f-unit', 'f-cityzip'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); }
+        syncAddrUI();
         if (val === '__manual__') document.getElementById('f-address').focus();
         return;
       }
+      setTimeout(syncAddrUI, 0);
       let match = PROPERTIES[parseInt(val, 10)];
       if (!match) return;
       { const hh = propHolders().find(x => x.units.includes(match)); const rec = hh ? (window.__ownerRecs || {})[hh.slug] : null;
@@ -6303,6 +6309,7 @@ ${steps(0, LL_STEPS)}
         entityInput.value = match.entity;
       }
     });
+    syncAddrUI();
     document.querySelectorAll('input[name="f-termtype"]').forEach(r => r.addEventListener('change', () => {
       const mtm = document.querySelector('input[name="f-termtype"]:checked').value === 'mtm';
       document.getElementById('end-date-field').style.display = mtm ? 'none' : '';
@@ -6515,7 +6522,7 @@ ${steps(0, LL_STEPS)}
       e.preventDefault();
       const termType = document.querySelector('input[name="f-termtype"]:checked').value;
       const end = document.getElementById('f-end').value;
-      if (termType === 'fixed' && !end) { alert('Enter an end date, or switch to month-to-month.'); return; }
+      if (termType === 'fixed' && !end) { const fe = document.getElementById('f-end'); fe.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => fe.focus({ preventScroll: true }), 350); fe.classList.add('rn-miss'); showReqMsg(fe, 'Enter the lease end date, or switch to month-to-month.'); return; }
       landlordDraft = {
         entity: document.getElementById('f-entity').value.trim(),
         agent: document.getElementById('f-agent').value.trim(),
@@ -6655,6 +6662,9 @@ ${steps(0, LL_STEPS)}
     if (d.landlordPhone) setSelectOrOther('f-landlordphone-select', 'f-landlordphone', d.landlordPhone);
     ['agent','landlordaddr'].forEach(k => setVal('f-' + k, d[k === 'landlordaddr' ? 'landlordAddr' : k]));
     setVal('f-address', d.propertyAddress); setVal('f-unit', d.unitLabel); setVal('f-cityzip', d.cityZip);
+    { const ps = document.getElementById('f-property-select'); if (ps && d.propertyAddress) { const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const ix = PROPERTIES.findIndex(p => norm(p.street) === norm(d.propertyAddress) && norm(p.unit) === norm(d.unitLabel)); ps.value = ix >= 0 ? String(ix) : '__manual__'; }
+      setTimeout(() => syncAddrUI(), 0); }
     setVal('f-tenant', d.tenantName); setVal('f-phone', d.tenantPhone); setVal('f-email', d.tenantEmail);
     setVal('f-tenant2', d.tenantName2); setVal('f-phone2', d.tenantPhone2); setVal('f-email2', d.tenantEmail2);
     const tt = document.querySelector('input[name="f-termtype"][value="' + (d.termType || 'fixed') + '"]');
@@ -8082,6 +8092,38 @@ ${steps(3, TN_STEPS)}
   let receiptRows = [{ label: 'Rent (prorated)', amount: '' }];
   let receiptDraft = null;
 
+  // Property on the lease form: either the picked property shown as one line, or the typed address. Not both.
+  function syncAddrUI() {
+    const ps = document.getElementById('f-property-select'); if (!ps || !document.getElementById('f-addr-summary')) return;
+    const v = ps.value; const sum = document.getElementById('f-addr-summary'); const ins = document.querySelectorAll('.f-addr-in');
+    const picked = v !== '' && v !== '__manual__';
+    if (picked) {
+      const a = document.getElementById('f-address').value, u = document.getElementById('f-unit').value, c = document.getElementById('f-cityzip').value;
+      document.getElementById('f-addr-line').textContent = a + (u ? ', ' + u : ''); document.getElementById('f-addr-city').textContent = c;
+    }
+    sum.style.display = picked ? '' : 'none';
+    ins.forEach(el => { el.style.display = v === '__manual__' ? '' : 'none'; });
+    ps.closest('.field').style.display = picked ? 'none' : '';
+    const ch = document.getElementById('f-addr-change'); if (ch && !ch.__w) { ch.__w = true; ch.addEventListener('click', () => { ps.value = ''; syncAddrUI(); ps.focus(); }); }
+  }
+  // Any form: when a required box is empty, scroll to it, put the cursor in it, and say what's missing right there
+  document.addEventListener('invalid', (e) => {
+    const el = e.target; e.preventDefault();
+    const now = Date.now(); if (window.__invAt && now - window.__invAt < 400) return; window.__invAt = now;
+    // a required address hidden behind the property picker: show the picker instead
+    if (el.offsetParent === null && /^f-(address|cityzip)$/.test(el.id)) { const ps = document.getElementById('f-property-select'); if (ps) { ps.closest('.field').style.display = ''; ps.scrollIntoView({ behavior: 'smooth', block: 'center' }); ps.focus(); ps.classList.add('rn-miss'); showReqMsg(ps, 'Pick the property for this lease.'); } return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (x) {} }, 350);
+    el.classList.add('rn-miss');
+    const lab = (el.closest('.field') || {}).querySelector ? el.closest('.field').querySelector('label') : null;
+    showReqMsg(el, (lab ? lab.textContent.replace(/\(optional\)/i, '').trim() : 'This box') + ' is needed before you can go on.');
+  }, true);
+  function showReqMsg(el, msg) {
+    const host = el.closest('.field') || el.parentNode; let m = host.querySelector('.req-msg');
+    if (!m) { m = document.createElement('p'); m.className = 'req-msg error-text'; host.appendChild(m); }
+    m.textContent = msg;
+    const clear = () => { el.classList.remove('rn-miss'); if (m.parentNode) m.remove(); el.removeEventListener('input', clear); el.removeEventListener('change', clear); };
+    el.addEventListener('input', clear); el.addEventListener('change', clear);
+  }
   function renderReceiptForm(prefill) {
     const pre = prefill || {};
     app.innerHTML = header() + `
