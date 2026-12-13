@@ -3403,6 +3403,7 @@
           <button class="btn btn-primary" id="rn-rl-switch" style="width:100%;font-size:1.05rem;padding:0.85rem;">Update to the Lease Desk lease</button></div>` : ''}
         <div class="wz-bar"><div style="width:${Math.round(i / list.length * 100)}%;"></div></div>
         <p class="wz-step">${esc(ctx.L.tenants.join(' and '))} &middot; ${esc(ctx.L.propertyAddress + (ctx.L.unitLabel ? ', ' + ctx.L.unitLabel : ''))}</p>
+        ${rnViewBar(ctx)}
         <h1 class="wz-q">${esc(spec.title)}</h1>
         ${spec.help ? `<p class="wz-help">${esc(spec.help)}</p>` : ''}
         ${body}
@@ -3421,6 +3422,7 @@
     document.getElementById('rn-back').addEventListener('click', () => { if (i === 0) goHash('#/renewals'); else rnDraw(ctx, i - 1); });
     const live = liveCheck('rn-live', (v) => rnPreview(ctx, q, spec.otherType === 'money' ? String(num(v)) : v));
     ['rn-other', 'rn-date'].forEach(id => { const el = document.getElementById(id); if (el) { el.addEventListener('input', () => live(el.value.trim())); el.addEventListener('change', () => live(el.value.trim())); if (el.value) live(el.value.trim()); } });
+    wireRnView(ctx);
     const keep = document.getElementById('rn-keep'); if (keep) keep.addEventListener('click', () => rnDraw(ctx, i + 1));
     document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => go(opts[+b.dataset.k].v)));
     document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => go(b.dataset.d)));
@@ -3443,6 +3445,47 @@
   }
   const RN_FORM_NAMES = { LDOFFER: 'Renewal offer letter', LDRENT: 'Notice of rent increase', LDMTM: 'Month-to-month letter', JDF99C: 'JDF 99C Notice of No-Fault Eviction (court form)', JDF99B: 'JDF 99B Notice to Terminate Tenancy: nonrenewal (court form)' };
   // ---- text or email the tenant from the renewal summary
+  // "View the lease" on every renewal screen: the uploaded PDF, or the lease signed in Lease Desk
+  // a PDF shown right on the page, with open-in-new-tab and download for phones
+  function showPdfViewer(blob, name) {
+    const u = URL.createObjectURL(blob); const old = document.getElementById('pdf-viewer'); if (old) old.remove();
+    const phone = window.matchMedia('(max-width: 700px)').matches;
+    document.body.insertAdjacentHTML('beforeend', `<div id="pdf-viewer" style="position:fixed;inset:0;z-index:9999;background:rgba(20,10,12,0.78);display:flex;flex-direction:column;padding:0.8rem;">
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;margin-bottom:0.6rem;">
+        <a class="btn" href="${u}" target="_blank" rel="noopener" style="background:#fff;color:#6E1F2F;font-weight:700;font-size:1.05rem;text-decoration:none;">Open in a new tab</a>
+        <a class="btn" href="${u}" download="${esc(name.replace(/[\\/:*?"<>|#]/g, ''))}" style="background:#fff;color:#6E1F2F;font-weight:700;font-size:1.05rem;text-decoration:none;">Download</a>
+        <button class="btn" id="pdf-close" style="background:#C9962E;color:#3E0F1A;border:none;font-weight:700;font-size:1.05rem;">&#10005; Close</button></div>
+      ${phone ? '<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.15rem;text-align:center;padding:1rem;">Tap <strong style="margin:0 0.3rem;">Open in a new tab</strong> to read the lease.</div>' : `<iframe src="${u}" title="Lease PDF" style="flex:1;width:100%;border:none;border-radius:10px;background:#fff;"></iframe>`}</div>`);
+    const close = () => { const v = document.getElementById('pdf-viewer'); if (v) v.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); document.removeEventListener('keydown', esc1); };
+    const esc1 = (e) => { if (e.key === 'Escape') close(); };
+    document.getElementById('pdf-close').addEventListener('click', close); document.addEventListener('keydown', esc1);
+  }
+  window.showPdfViewer = showPdfViewer;
+  function rnViewBar(ctx) {
+    const j = ctx.j; const up = j.source === 'upload';
+    if (up && !j.lease.hasPdf) return `<div class="rn-viewbar" style="margin:0.4rem 0 0.9rem;"><label class="btn" style="font-size:1rem;border:1.5px solid var(--brass);background:#FFFBF0;color:#6E1F2F;font-weight:700;cursor:pointer;position:relative;">&#128206; No PDF yet &mdash; attach the signed lease<input type="file" accept="application/pdf" class="rn-vattach" style="position:absolute;width:1px;height:1px;opacity:0;"></label></div>`;
+    return `<div class="rn-viewbar" style="margin:0.4rem 0 0.9rem;"><button type="button" class="btn rn-view" style="font-size:1rem;border:1.5px solid var(--brass);background:#FFFBF0;color:#6E1F2F;font-weight:700;">&#128196; View the ${up ? 'signed lease (PDF)' : 'lease signed in Lease Desk'}</button></div>`;
+  }
+  function wireRnView(ctx) {
+    document.querySelectorAll('.rn-view').forEach(b => b.addEventListener('click', async () => {
+      const orig = b.innerHTML; b.disabled = true; b.textContent = 'Opening…';
+      try {
+        let blob;
+        if (ctx.j.source === 'upload') { const r = await fetch('/api/renewals?pdf=' + encodeURIComponent(ctx.j.lease.id) + '&key=' + encodeURIComponent(staffKey())); if (!r.ok) throw 0; blob = new Blob([await r.blob()], { type: 'application/pdf' }); }
+        else blob = await leasePdfBlob(ctx.j.lease);
+        showPdfViewer(blob, 'Lease - ' + ctx.L.tenants.join(' and ') + ' - ' + ctx.L.propertyAddress + '.pdf');
+      } catch (e) { trToast('Couldn\u2019t open the lease. Try again.', true); }
+      b.disabled = false; b.innerHTML = orig;
+    }));
+    document.querySelectorAll('.rn-vattach').forEach(inp => inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      if (f.size > 4.2 * 1024 * 1024) { trToast('That PDF is over 4 MB. Save a smaller copy, then attach that.', true); return; }
+      inp.parentElement.firstChild.textContent = '\u23F3 Attaching\u2026 ';
+      try { const r = await fetch('/api/renewals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'attach-pdf', id: ctx.j.lease.id, fileName: f.name, pdfBase64: rnB64(await f.arrayBuffer()) }) });
+        if (!r.ok) throw 0; ctx.j.lease.hasPdf = true; trToast('PDF attached.'); document.querySelectorAll('.rn-viewbar').forEach(x => { x.outerHTML = rnViewBar(ctx); }); wireRnView(ctx); }
+      catch (e) { inp.parentElement.firstChild.textContent = '\uD83D\uDCCE No PDF yet \u2014 attach the signed lease'; trToast('Couldn\u2019t attach it. Try again.', true); }
+    }));
+  }
   function rnMessageText(ctx, p, who) {
     const a = ctx.a, L = ctx.L; const first = String(who || L.tenants[0] || '').split(' ')[0];
     const addr = L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : '');
@@ -3518,6 +3561,7 @@
       <div class="wz" style="max-width:640px;">
         <div id="lease-alerts"></div>
         <p class="wz-step">${esc(L.tenants.join(' and '))} &middot; ${esc(L.propertyAddress + (L.unitLabel ? ', ' + L.unitLabel : ''))}</p>
+        ${rnViewBar(ctx)}
         <h1 class="wz-q">${stops.length ? 'Fix these first' : esc(head)}</h1>
         ${stops.map(s => `<div class="ask-stop">${esc(s)}</div>`).join('')}
         ${p.notes.map(n => `<div class="ask-warn">${esc(n)}</div>`).join('')}
@@ -3538,7 +3582,7 @@
           <div class="field" style="margin:0;"><label for="rn-plat">Where was this lease made?</label><select id="rn-plat">${['rocketlawyer', 'innago', 'paper', 'other'].map(x => `<option value="${x}"${(ctx.j.lease.platform || '') === x ? ' selected' : ''}>${PLATFORM_LABEL[x]}</option>`).join('')}<option value=""${ctx.j.lease.platform ? '' : ' selected'}>Not marked yet</option></select></div></div>` : ''}
         ${ctx.j.source === 'upload' ? `<p style="text-align:center;margin-top:1rem;">${ctx.j.lease.hasPdf ? `<a href="/api/renewals?pdf=${encodeURIComponent(ctx.j.lease.id)}&key=${encodeURIComponent(staffKey())}" target="_blank" rel="noopener">Open the signed PDF</a> &middot; ` : `<label style="cursor:pointer;color:var(--brass-dark);text-decoration:underline;">Attach the signed PDF<input type="file" id="rn-attach" accept="application/pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label> &middot; `}<a href="#" id="rn-del" style="color:#A8372D;">Remove this uploaded lease</a></p>` : ''}
       </div>`;
-    wireRnMessage(ctx);
+    wireRnMessage(ctx); wireRnView(ctx);
     window.scrollTo(0, 0);
     adLeaseCardHtml(ctx.key).then(h => { const el = document.getElementById('ad-card'); if (el) el.innerHTML = h; });
     fillStepAlerts('lease-alerts', ctx.key);
