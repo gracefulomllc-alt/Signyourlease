@@ -25,7 +25,7 @@ const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStrin
 const KINDS = ['notice', 'text', 'email', 'call', 'innago', 'letter', 'visit', 'note', 'contact', 'lease', 'eviction', 'receipt', 'change'];
 const MAX_FILE = 4.6e6;
 
-const normA = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+const normA = (s) => String(s || '').toLowerCase().replace(/\b(east|west|north|south)\b/g, (m) => m[0]).replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
 const lastNames = (s) => String(s || '').split(/\s+and\s+|,|&/i).map(n => { const w = n.trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase().replace(/[^a-z]/g, ''); }).filter(Boolean);
 async function getJ(store, key, dflt) { const v = await store.get(key, { type: 'json' }).catch(() => null); return v == null ? dflt : v; }
 

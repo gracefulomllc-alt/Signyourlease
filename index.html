@@ -5528,18 +5528,43 @@
     tpCss();
     const cur = list.filter(p => p.current), past = list.filter(p => !p.current);
     const row = (p) => { const names = tpNames(p); const open = (p.cases || []).some(c => c.open); const ph = (p.phones || []).filter(Boolean)[0];
-      return `<a class="ow-row tp-row" data-q="${esc((p.property + ' ' + p.tenant + ' ' + (p.cityZip || '') + ' ' + (p.phones || []).join(' ') + ' ' + (p.emails || []).join(' ')).toLowerCase())}" href="#/owner/tenant/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant/${encodeURIComponent(p.pid)}');return false;">
-        <span class="tp-addr">&#127968; ${esc(p.property || 'No address')}${tpCity(p) ? ', ' + esc(tpCity(p)) : ''}</span>
+      return `<a class="ow-row tp-row" data-pid="${esc(p.pid)}" data-q="${esc((p.property + ' ' + p.tenant + ' ' + (p.cityZip || '') + ' ' + (p.phones || []).join(' ') + ' ' + (p.emails || []).join(' ')).toLowerCase())}" href="#/owner/tenant/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant/${encodeURIComponent(p.pid)}');return false;">
+        <span class="tp-pick" style="display:none;float:right;"><input type="checkbox" tabindex="-1" style="width:1.6rem;height:1.6rem;pointer-events:none;"></span><span class="tp-addr">&#127968; ${esc(p.property || 'No address')}${tpCity(p) ? ', ' + esc(tpCity(p)) : ''}</span>
         <span class="tp-who">${esc(names.join(' and ') || 'No name')}</span>
         <span class="ow-sub">${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${ph ? '&#128222; ' + esc(ph) : '<span style="color:#8F2B3D;">No phone on file</span>'}${p.lastAt ? ' &middot; Last activity ' + esc(tpDay(p.lastAt)) : ''}</span></a>`; };
     const body = `<p style="font-size:1.1rem;margin-top:0;">Every tenant, listed by address. Tap one for their phone and email, to send a notice or message, and to see everything that's been sent.</p>
       <input class="tp-search" id="tp-q" type="search" placeholder="Search an address, name, or phone number" autocomplete="off">
-      <button class="btn ow-big ow-gold-btn" style="margin-top:0;" onclick="goHash('#/owner/tenant-new')">&#43; Add a tenant</button>
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:0.6rem;">
+        <button class="btn ow-big ow-gold-btn" style="margin-top:0;" onclick="goHash('#/owner/tenant-new')">&#43; Add a tenant</button>
+        <button class="btn ow-big" id="tp-sel" style="margin-top:0;background:#fff;border:1.5px solid #C9962E;color:#6E1F2F;font-weight:700;">&#9745; Select to delete</button></div>
+      <div id="tp-selbar" style="display:none;position:sticky;top:7.6rem;z-index:20;background:#FFF6DC;border:2px solid #C9962E;border-radius:14px;padding:0.7rem 0.9rem;margin:0.6rem 0;box-shadow:0 6px 16px rgba(0,0,0,0.12);">
+        <div style="font-size:1.1rem;font-weight:700;color:#5E1626;" id="tp-selcount">Tap tenants to pick them</div>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.5rem;">
+          <button class="btn" id="tp-seldel" disabled style="background:#8F2B3D;color:#fff;border:none;font-weight:700;font-size:1.05rem;">Delete selected</button>
+          <button class="btn" id="tp-selall" style="font-size:1.05rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;">Pick all shown</button>
+          <button class="btn" id="tp-selcancel" style="font-size:1.05rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;">Cancel</button></div></div>
       <div class="ow-sec">Current tenants (${cur.length})</div>
       <div id="tp-cur">${cur.map(row).join('') || '<p class="hint" style="text-align:center;">No current tenants yet. Leases you add show up here.</p>'}</div>
       ${past.length ? `<div class="ow-sec">Past tenants (${past.length})</div><div id="tp-past">${past.map(row).join('')}</div>` : ''}
       <p class="hint" id="tp-none" style="display:none;text-align:center;font-size:1.05rem;">No tenant matches that.</p>`;
     app.innerHTML = owShell('Tenants', body); window.scrollTo(0, 0);
+    // pick several and delete them together
+    let picking = false; const picked = new Set();
+    const syncPick = () => { document.querySelectorAll('.tp-row').forEach(r => { r.querySelector('.tp-pick').style.display = picking ? '' : 'none'; const on = picked.has(r.dataset.pid); r.querySelector('.tp-pick input').checked = on; r.style.borderColor = on ? '#8F2B3D' : ''; r.style.background = on ? '#FCEDEF' : ''; });
+      const sb = document.getElementById('tp-selbar'); sb.style.display = picking ? '' : 'none'; const ob = document.getElementById('ow-bar'); sb.style.top = ((ob && ob.offsetHeight) || 0) + 8 + 'px';
+      document.getElementById('tp-selcount').textContent = picked.size ? picked.size + ' tenant' + (picked.size === 1 ? '' : 's') + ' picked' : 'Tap tenants to pick them';
+      const d = document.getElementById('tp-seldel'); d.disabled = !picked.size; d.textContent = picked.size ? 'Delete ' + picked.size + ' tenant' + (picked.size === 1 ? '' : 's') : 'Delete selected'; };
+    document.getElementById('tp-sel').addEventListener('click', () => { picking = true; picked.clear(); syncPick(); });
+    document.getElementById('tp-selcancel').addEventListener('click', () => { picking = false; picked.clear(); syncPick(); });
+    document.getElementById('tp-selall').addEventListener('click', () => { document.querySelectorAll('.tp-row').forEach(r => { if (r.style.display !== 'none') picked.add(r.dataset.pid); }); syncPick(); });
+    document.querySelectorAll('.tp-row').forEach(r => r.addEventListener('click', (e) => { if (!picking) return; e.preventDefault(); e.stopImmediatePropagation(); if (picked.has(r.dataset.pid)) picked.delete(r.dataset.pid); else picked.add(r.dataset.pid); syncPick(); }, true));
+    document.getElementById('tp-seldel').addEventListener('click', () => {
+      const chosen = list.filter(p => picked.has(p.pid)); if (!chosen.length) return;
+      ownerConfirm({ body: 'This deletes <strong>' + chosen.length + ' tenant' + (chosen.length === 1 ? '' : 's') + '</strong> from the Tenants list, with their contact info, notes, messages, and attached photos. It can&rsquo;t be undone. Their leases, receipts, and eviction files are not deleted.<ul style="margin:0.7rem 0 0;padding-left:1.2rem;">' + chosen.map(p => '<li>' + esc(p.property) + ' &mdash; ' + esc(tpNames(p).join(' and ')) + '</li>').join('') + '</ul>',
+        yes: 'Yes, delete ' + chosen.length + ' tenant' + (chosen.length === 1 ? '' : 's'), onNo: () => route(),
+        onYes: async () => { let bad = 0; for (const p of chosen) { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete', pid: p.pid }) }).catch(() => null); if (!r || !r.ok) bad++; }
+          if (bad) throw new Error(bad + ' could not be deleted. Try again.'); trToast(chosen.length + ' deleted.'); goHash('#/owner/tenants'); } });
+    });
     const q = document.getElementById('tp-q');
     q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); let n = 0;
       document.querySelectorAll('.tp-row').forEach(r => { const show = !v || v.split(/\s+/).every(w => r.dataset.q.includes(w) || r.dataset.q.replace(/\D/g, '').includes(w.replace(/\D/g, '') || '§')); r.style.display = show ? '' : 'none'; if (show) n++; });
