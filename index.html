@@ -8428,19 +8428,19 @@ ${steps(1, LL_STEPS)}
     app.innerHTML = header() + `
       <button class="step-back" onclick="editDraft()">&larr; Edit details</button>
 ${steps(2, LL_STEPS)}
-      <div class="banner banner-brass">Last step: sign as landlord, then the lease goes into ${esc(d.tenantName || 'the tenant')}'s portal for her signature.</div>
+      <div class="banner banner-brass">Last step: sign as landlord, then the lease goes into ${esc(d.tenantName || 'the tenant')}'s portal for their signature.</div>
       <div class="paper">${leaseBody(d)}</div>
       <div id="publish-area">
         ${signPanelHtml('llpre', 'Sign as landlord', d.agent || '')}
         <div class="btn-row">
           <button class="btn btn-primary" id="btn-sign-publish">Sign &amp; send to tenant portal</button>
         </div>
-        <p class="hint" style="margin-top:0.5rem;">Once ${esc(d.tenantName || 'she')} signs in her portal, the lease is complete. No links to pass back and forth.</p>
+        <p class="hint" style="margin-top:0.5rem;">Once ${esc(d.tenantName || 'the tenant')} signs in their portal, the lease is complete. No links to pass back and forth.</p>
         <div class="card no-print" style="margin-top:1.25rem;">
           <div class="section-label">Other ways</div>
           <div class="btn-row" style="margin-top:0;flex-direction:column;align-items:stretch;gap:0.5rem;">
-            <button class="btn btn-ghost" id="btn-publish-nosign" style="text-align:left;">Send to portal without my signature (she signs first, I countersign later)</button>
-            <button class="btn btn-ghost" id="btn-go-direct-tenant" style="text-align:left;">Tenant is with me: hand her this device to sign now</button>
+            <button class="btn btn-ghost" id="btn-publish-nosign" style="text-align:left;">Send to portal without my signature (tenant signs first, I countersign later)</button>
+            <button class="btn btn-ghost" id="btn-go-direct-tenant" style="text-align:left;">Tenant is with me: hand them this device to sign now</button>
           </div>
         </div>
         <p class="error-text" id="publish-error" style="display:none;"></p>
@@ -8457,10 +8457,10 @@ ${steps(2, LL_STEPS)}
       area.innerHTML = `
         <div class="card" style="border-top-color:var(--success);">
           <div class="section-label" style="color:var(--success);">&#10003; In ${esc(d.tenantName || 'the tenant')}'s portal</div>
-          <p>${d.landlordSignerName ? 'You signed. ' : ''}She can sign now: <strong>lease-desk.netlify.app &rarr; Continue my lease</strong>, then her name and ${code ? 'access code <strong>' + code + '</strong> (last 4 of her cell)' : 'the last 4 of her cell'}.</p>
-          <p class="hint">${d.landlordSignerName ? 'When she signs, the lease is complete and you\'ll see it under Lease status.' : 'When she signs, it shows under Lease status for your countersignature.'}</p>
+          <p>${d.landlordSignerName ? 'You signed. ' : ''}They can sign now: <strong>lease-desk.netlify.app &rarr; Continue my lease</strong>, then their name and ${code ? 'access code <strong>' + code + '</strong> (last 4 of their cell)' : 'the last 4 of their cell'}.</p>
+          <p class="hint">${d.landlordSignerName ? 'When they sign, the lease is complete and you\'ll see it under Lease status.' : 'When they sign, it shows under Lease status for your countersignature.'}</p>
           <div class="btn-row" style="flex-wrap:wrap;">
-            ${sms ? '<a class="btn btn-primary" style="text-decoration:none;" href="' + sms + '">Text her</a>' : ''}
+            ${sms ? '<a class="btn btn-primary" style="text-decoration:none;" href="' + sms + '">Text them</a>' : ''}
             <button class="btn btn-ghost" id="btn-copy-msg">Copy message</button>
             <button class="btn btn-ghost" onclick="goHash('#/status')">Lease status</button>
             <button class="btn btn-ghost" onclick="goHash('#/new')">Start another lease</button>
