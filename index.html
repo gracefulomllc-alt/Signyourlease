@@ -5218,8 +5218,11 @@
       <div class="ow-sec">Insurance</div>
       ${f('pr-carrier', 'Insurance company', r.insCarrier, 'Example: State Farm')}${f('pr-policy', 'Policy number', r.insPolicy)}
       ${f('pr-renews', 'Renews on', r.insRenews, '', 'date', 'You&rsquo;ll get a reminder 30 days before.')}${f('pr-prem', 'Yearly cost ($)', String(r.insPremium ?? ''), '1,450')}
-      <div class="ow-sec">Mortgage</div>
-      ${(() => { const pm = pfrOf(od, h) || {}; const g = (id, label, val, ph, type) => f(id, label, val == null ? '' : String(val), ph, type); return `
+      <div class="ow-sec">Loans</div>
+      ${(() => { const pm = pfrOf(od, h) || {}; const g = (id, label, val, ph, type) => f(id, label, val == null ? '' : String(val), ph, type);
+        if (Array.isArray(pm.loans)) { const ls = pm.loans; return `<div class="ow-card">${ls.length ? ls.map(ln => { const c = pfLoan1(ln); return `<div style="padding:0.5rem 0;border-bottom:1px solid #EFE2CC;"><strong style="font-size:1.08rem;">${esc(loanKindName(ln.kind))}${ln.lender ? ' &middot; ' + esc(ln.lender) : ''}</strong><div class="hint" style="margin:0.1rem 0 0;">${ln.payment ? pfMoney0(ln.payment) + ' a month' : 'No payment entered'}${c ? ' &middot; about ' + pfMoney0(c.balance) + ' owed' : ''}${ln.rate != null ? ' &middot; ' + esc(String(ln.rate)) + '%' : ' &middot; <span style="color:#8F2B3D;">rate missing</span>'}${ln.kind === 'heloc' && ln.limit ? ' &middot; limit ' + pfMoney0(ln.limit) : ''}</div></div>`; }).join('') : '<p style="margin:0;">No loans &mdash; paid off.</p>'}
+          <button class="btn ow-big" style="margin-top:0.8rem;background:#fff;border:1.5px solid #C9962E;color:#6E1F2F;font-weight:700;" onclick="goHash('#/portfolio')">Change loans on the Portfolio</button></div>`; }
+        return `
         <label class="checkbox-row" style="margin:0 0 0.8rem;"><input type="checkbox" id="pm-none" ${pm.noMortgage ? 'checked' : ''}><span style="font-size:1.05rem;">No mortgage (paid off)</span></label>
         ${g('pm-lender', 'Lender / loan servicer', pm.lender, 'Example: Mr. Cooper')}${g('pm-pay', 'Monthly payment ($)', pm.payment, 'Full payment, with escrow')}
         ${g('pm-esc', 'Escrow part of it ($)', pm.escrow, 'Taxes and insurance')}${g('pm-bal', 'Loan balance ($)', pm.balance)}${g('pm-baldate', 'Balance as of', pm.balanceDate, '', 'date')}${g('pm-rate', 'Interest rate (%)', pm.rate, '6.25')}`; })()}
@@ -5242,8 +5245,8 @@
     document.getElementById('pr-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
       const unitBeds = {}; document.querySelectorAll('[data-ub]').forEach(x => { if (x.value !== '') unitBeds[x.dataset.ub] = x.value; });
-      const pmOld = pfrOf(od, h) || {}; const pmNew = { ...pmOld, lender: v('pm-lender'), payment: v('pm-pay'), escrow: v('pm-esc'), balance: v('pm-bal'), balanceDate: v('pm-baldate'), rate: v('pm-rate'), noMortgage: document.getElementById('pm-none').checked };
-      const pmChanged = ['lender', 'payment', 'escrow', 'balance', 'balanceDate', 'rate', 'noMortgage'].some(k2 => String(pmNew[k2] ?? '') !== String(pmOld[k2] ?? ''));
+      const pmOld = pfrOf(od, h) || {}; const pmNew = !document.getElementById('pm-lender') ? pmOld : { ...pmOld, lender: v('pm-lender'), payment: v('pm-pay'), escrow: v('pm-esc'), balance: v('pm-bal'), balanceDate: v('pm-baldate'), rate: v('pm-rate'), noMortgage: document.getElementById('pm-none').checked };
+      const pmChanged = !!document.getElementById('pm-lender') && ['lender', 'payment', 'escrow', 'balance', 'balanceDate', 'rate', 'noMortgage'].some(k2 => String(pmNew[k2] ?? '') !== String(pmOld[k2] ?? ''));
       if (pmChanged) { try { const r2 = await fetch('/api/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), slug, record: pmNew }) }); if (!r2.ok) throw 0; } catch (e) { const er = document.getElementById('pr-err'); er.textContent = 'Could not save the mortgage. Try again.'; er.style.display = ''; this.disabled = false; this.textContent = 'Save'; return; } }
       try { await ownerPost({ action: 'rec', slug, rec: { beds: h.group ? '' : v('pr-beds'), utilities: v('pr-util'), unitBeds, recordOwner: v('pr-owner'), agent: v('pr-agent'), signer: v('pr-signer'), county: v('pr-county'), parcel: v('pr-parcel'), insCarrier: v('pr-carrier'), insPolicy: v('pr-policy'), insRenews: v('pr-renews'), insPremium: v('pr-prem'), taxPaidVia: v('pr-tax'), hoa: v('pr-hoa'), hoaDue: v('pr-hoadue'), notes: v('pr-notes') } });
         trToast('Saved.'); route(); }
@@ -6230,14 +6233,31 @@
 
   // Walks the loan month by month. Returns where it stands today and when it
   // pays off. `null` back means there isn't enough entered to say anything.
+  // The loans on a property: the saved list, or the one loan typed in before properties could hold several.
+  function pfLoans(r) {
+    if (!r) return [];
+    if (Array.isArray(r.loans)) return r.loans;
+    if (r.noMortgage) return [];
+    return (r.lender || r.balance != null || r.payment != null) ? [{ kind: 'mortgage', lender: r.lender, balance: r.balance, balanceDate: r.balanceDate, rate: r.rate, payment: r.payment, escrow: r.escrow, extra: r.extra }] : [];
+  }
+  // All loans on a property together: what's owed now (each carried forward from its statement).
   function pfLoan(r) {
     if (!r || r.noMortgage) return null;
+    const parts = pfLoans(r).map(l => ({ l, c: pfLoan1(l) }));
+    const ok = parts.filter(x => x.c);
+    if (!ok.length) return null;
+    return { balance: ok.reduce((t, x) => t + x.c.balance, 0), parts, missing: parts.length - ok.length };
+  }
+  function pfLoan1(r) {
+    if (!r) return null;
     const bal0 = parseFloat(r.balance), rate = parseFloat(r.rate), pay = parseFloat(r.payment);
     if (!(bal0 > 0) || !(rate >= 0) || !(pay > 0) || !r.balanceDate) return null;
     const esc = parseFloat(r.escrow) || 0, extra = parseFloat(r.extra) || 0;
     const pi = pay - esc + extra;
     const mr = rate / 100 / 12;
     const out = { pi: pay - esc, escrow: esc, extra: extra, rate: rate, start: bal0 };
+    // HELOC payments are often interest-only: the balance holds steady
+    if (pi <= bal0 * mr * 1.05 && r.kind === 'heloc') { out.interestOnly = true; out.balance = bal0; return out; }
     if (pi <= bal0 * mr) { out.underwater = true; out.balance = bal0; return out; }
 
     let bal = bal0, paidInterest = 0;
@@ -6341,7 +6361,7 @@
       if (pay) figs.push(fig('Payment', pfMoney0(pay)));
       if (flow != null) figs.push(fig('Net', (flow < 0 ? '-' : '+') + pfMoney0(Math.abs(flow)), flow < 0 ? 'var(--danger)' : 'var(--success)'));
       if (r.rec && r.rec.noMortgage) figs.push(fig('Loan', 'Paid off', 'var(--success)'));
-      else if (l) figs.push(fig('Owed', pfMoney0(l.balance)));
+      else if (l) figs.push(fig(pfLoans(r.rec).length > 1 ? 'Owed (' + pfLoans(r.rec).length + ' loans)' : (pfLoans(r.rec)[0] || {}).kind === 'heloc' ? 'Owed (HELOC)' : 'Owed', pfMoney0(l.balance) + (l.missing ? '+' : '')));
       if (val) figs.push(fig('Equity', pfMoney0(val - (l ? l.balance : 0))));
       { const hh = propHolders().find(x => x.slug === r.slug); const s8 = hh ? sec8Of(hh, ((pfCache.od || {}).recs || {})[r.slug]) : { n: 0 };
         if (s8.n) figs.push(fig('Section 8', pfMoney0(s8.total) + (r.group && s8.n < r.units.length ? ' (' + s8.n + '/' + r.units.length + ' units)' : ''), 'var(--brass-dark)')); }
@@ -6423,7 +6443,8 @@
       const hh = propHolders().find(x => x.slug === r.slug); const s8 = hh ? sec8Of(hh, (od.recs || {})[r.slug]) : { n: 0 };
       const lines = [];
       if (inc.tenants) lines.push(r.group ? r.units.filter(x => x.lease).length + ' of ' + r.units.length + ' units rented' + (rent ? ', rent ' + m(rent) + '/mo' : '') : (r.lease ? 'Tenant: ' + r.lease.tenant + (rent ? ', rent ' + m(rent) + '/mo' : '') + (r.lease.endDate ? ', lease ends ' + fmtDate(r.lease.endDate) : ', month to month') : 'Vacant'));
-      if (inc.loan) lines.push(r.rec && r.rec.noMortgage ? 'No mortgage (paid off)' : (pay || l) ? 'Mortgage: ' + (pay ? m(pay) + '/mo' : '') + (l ? (pay ? ', ' : '') + 'about ' + m(l.balance) + ' owed' : '') + (r.rec && r.rec.lender ? ' (' + r.rec.lender + ')' : '') : 'Mortgage: not entered');
+      if (inc.loan) { const ls = pfLoans(r.rec); if (r.rec && r.rec.noMortgage && !ls.length) lines.push('No mortgage (paid off)'); else if (!ls.length) lines.push('Mortgage: not entered');
+        else ls.forEach(ln => { const c = pfLoan1(ln); const p = parseFloat(ln.payment) || 0; lines.push(loanKindName(ln.kind) + ': ' + (p ? m(p) + '/mo' : '') + (c ? (p ? ', ' : '') + 'about ' + m(c.balance) + ' owed' : '') + (ln.lender ? ' (' + ln.lender + ')' : '')); }); }
       if (inc.value && val) lines.push('Value: ' + m(val) + ', equity about ' + m(val - (l ? l.balance : 0)));
       if (inc.s8 && s8.n) lines.push('Section 8 (HUD ' + SAFMR_YEAR + '): ' + m(s8.total) + '/mo' + (r.group && s8.n < r.units.length ? ' for ' + s8.n + ' units' : ''));
       return { r, lines };
@@ -6460,6 +6481,8 @@
     });
   }
 
+  const LOAN_KINDS = [['mortgage', 'Mortgage'], ['heloc', 'HELOC (home equity line)'], ['second', 'Second mortgage'], ['other', 'Other loan']];
+  const loanKindName = (k) => (LOAN_KINDS.find(x => x[0] === k) || LOAN_KINDS[0])[1].replace(/ \(.*\)$/, '');
   function pfEdit(slug) {
     const r = pfRows().find(x => x.slug === slug);
     if (!r) return;
@@ -6468,33 +6491,51 @@
     if (box.style.display !== 'none') { box.style.display = 'none'; box.innerHTML = ''; return; }
     const d = r.rec || {};
     const v = (x) => (x === null || x === undefined ? '' : String(x));
+    let loans = pfLoans(d).map(l => ({ ...l }));
+    if (!loans.length && !d.noMortgage) loans.push({ kind: 'mortgage' });
     box.style.display = '';
-    box.innerHTML = `<div style="border-top:1px solid var(--line);margin-top:0.9rem;padding-top:0.9rem;">
-      <div style="border:2px solid #C9962E;border-radius:12px;padding:0.9rem 1rem;margin-bottom:1rem;background:#FFFBF0;">
-        <div style="font-weight:700;font-size:1.15rem;color:#6E1F2F;">Upload the mortgage statement</div>
-        <p class="hint" style="margin:0.2rem 0 0.7rem;">Lease Desk reads it on this device and fills in the lender, balance, date, rate, payment, and escrow. Check the gold boxes, then tap Save.</p>
-        <label class="btn btn-primary" style="display:block;text-align:center;font-size:1.1rem;padding:0.85rem;cursor:pointer;position:relative;">&#128196; Upload a PDF or photo of the statement<input type="file" id="pf-file-${slug}" accept="application/pdf,image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
-        <div id="pf-rd-${slug}" style="display:none;margin-top:0.7rem;font-size:1.02rem;"></div>
-      </div>
-      <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;margin-bottom:0.8rem;">
-        <input type="checkbox" style="width:auto;" id="pf-none-${slug}" ${d.noMortgage ? 'checked' : ''}> No mortgage &mdash; this one is paid off
-      </label>
-      <div id="pf-loan-${slug}" style="${d.noMortgage ? 'display:none;' : ''}">
-        <div class="field-grid">
-          <div class="field"><label>Lender</label><input type="text" id="pf-lender-${slug}" value="${esc(v(d.lender))}" placeholder="Who you pay"></div>
-          <div class="field"><label>Interest rate</label><input type="text" inputmode="decimal" id="pf-rate-${slug}" value="${esc(v(d.rate))}" placeholder="6.375"></div>
-          <div class="field"><label>Balance owed</label><input type="text" inputmode="decimal" id="pf-bal-${slug}" value="${esc(v(d.balance))}" placeholder="183,400"></div>
-          <div class="field"><label>As of what date</label><input type="date" id="pf-baldate-${slug}" value="${esc(v(d.balanceDate))}">
-            <p class="hint" style="margin:4px 0 0;">The date on the statement you took that balance from.</p></div>
-          <div class="field"><label>Full monthly payment</label><input type="text" inputmode="decimal" id="pf-pay-${slug}" value="${esc(v(d.payment))}" placeholder="1,480">
-            <p class="hint" style="margin:4px 0 0;">What leaves your account, taxes and insurance included.</p></div>
-          <div class="field"><label>Escrow portion</label><input type="text" inputmode="decimal" id="pf-esc-${slug}" value="${esc(v(d.escrow))}" placeholder="320">
-            <p class="hint" style="margin:4px 0 0;">Taxes and insurance inside that payment. Leave blank if there's no escrow.</p></div>
-          <div class="field"><label>Extra principal each month</label><input type="text" inputmode="decimal" id="pf-extra-${slug}" value="${esc(v(d.extra))}" placeholder="0"></div>
-          <div class="field"><label>What it's worth</label><input type="text" inputmode="decimal" id="pf-val-${slug}" value="${esc(v(d.value))}" placeholder="315,000"></div>
+    const loanCard = (l, i) => {
+      const id = (n) => `pf-l${i}-${n}-${slug}`;
+      const heloc = l.kind === 'heloc';
+      return `<div class="pf-loan" data-i="${i}" style="border:1.5px solid var(--line);border-radius:12px;padding:0.9rem 1rem;margin-bottom:0.9rem;background:#fff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+          <div style="font-weight:700;font-size:1.1rem;color:#6E1F2F;">Loan ${i + 1}</div>
+          <select id="${id('kind')}" style="flex:1 1 12rem;max-width:20rem;">${LOAN_KINDS.map(([k, n]) => `<option value="${k}"${(l.kind || 'mortgage') === k ? ' selected' : ''}>${n}</option>`).join('')}</select>
+          ${loans.length > 1 || r.rec ? `<button type="button" class="btn btn-ghost pf-lrm" data-i="${i}" style="color:var(--danger);padding:0.35rem 0.7rem;font-size:0.9rem;">Remove this loan</button>` : ''}
         </div>
+        <div style="border:2px solid #C9962E;border-radius:10px;padding:0.7rem 0.85rem;margin-bottom:0.8rem;background:#FFFBF0;">
+          <label class="btn btn-primary" style="display:block;text-align:center;font-size:1.02rem;padding:0.7rem;cursor:pointer;position:relative;">&#128196; Upload this loan&rsquo;s statement (PDF or photo)<input type="file" class="pf-lfile" data-i="${i}" accept="application/pdf,image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+          <div id="${id('rd')}" style="display:none;margin-top:0.6rem;font-size:1rem;"></div>
+        </div>
+        <div class="field-grid">
+          <div class="field"><label>Lender</label><input type="text" id="${id('lender')}" value="${esc(v(l.lender))}" placeholder="Who you pay"></div>
+          <div class="field"><label>Interest rate</label><input type="text" inputmode="decimal" id="${id('rate')}" value="${esc(v(l.rate))}" placeholder="6.375"></div>
+          <div class="field"><label>Balance owed</label><input type="text" inputmode="decimal" id="${id('bal')}" value="${esc(v(l.balance))}" placeholder="183,400"></div>
+          <div class="field"><label>As of what date</label><input type="date" id="${id('baldate')}" value="${esc(v(l.balanceDate))}">
+            <p class="hint" style="margin:4px 0 0;">The date on the statement you took that balance from.</p></div>
+          <div class="field"><label>Monthly payment</label><input type="text" inputmode="decimal" id="${id('pay')}" value="${esc(v(l.payment))}" placeholder="1,480">
+            <p class="hint" style="margin:4px 0 0;">What leaves your account for this loan${heloc ? '' : ', taxes and insurance included'}.</p></div>
+          <div class="field"><label>Escrow portion</label><input type="text" inputmode="decimal" id="${id('esc')}" value="${esc(v(l.escrow))}" placeholder="${heloc ? '0' : '320'}">
+            <p class="hint" style="margin:4px 0 0;">Taxes and insurance inside that payment. Blank if none${heloc ? ' (HELOCs usually have none)' : ''}.</p></div>
+          <div class="field"><label>Extra principal each month</label><input type="text" inputmode="decimal" id="${id('extra')}" value="${esc(v(l.extra))}" placeholder="0"></div>
+          <div class="field" id="${id('limw')}" style="${heloc ? '' : 'display:none;'}"><label>Credit limit</label><input type="text" inputmode="decimal" id="${id('limit')}" value="${esc(v(l.limit))}" placeholder="125,000"></div>
+          <div class="field"><label>Account ending in</label><input type="text" id="${id('acct')}" value="${esc(v(l.account))}" placeholder="4705"></div>
+          <div class="field"><label>Due on day</label><input type="text" inputmode="numeric" id="${id('due')}" value="${esc(v(l.dueDay))}" placeholder="1"></div>
+        </div>
+        <div id="${id('calc')}" style="margin-top:0.5rem;"></div>
+      </div>`;
+    };
+    const draw = () => {
+      box.innerHTML = `<div style="border-top:1px solid var(--line);margin-top:0.9rem;padding-top:0.9rem;">
+      <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;margin-bottom:0.8rem;">
+        <input type="checkbox" style="width:auto;" id="pf-none-${slug}" ${d.noMortgage && !loans.length ? 'checked' : ''}> No loans &mdash; this one is paid off
+      </label>
+      <div id="pf-loan-${slug}">
+        ${loans.map(loanCard).join('')}
+        <button type="button" class="btn btn-ghost" id="pf-addloan-${slug}" style="width:100%;border:1.5px dashed #C9962E;color:#6E1F2F;font-weight:700;margin-bottom:0.9rem;">&#43; Add another loan (HELOC, second mortgage)</button>
       </div>
-      <div class="field full" style="margin-top:0.5rem;"><label>Notes on this property</label><textarea id="pf-notes-${slug}" rows="2" placeholder="Anything you want to remember about it">${esc(v(d.notes))}</textarea></div>
+      <div class="field"><label>What it's worth</label><input type="text" inputmode="decimal" id="pf-val-${slug}" value="${esc(v(d.value))}" placeholder="315,000"></div>
+      <div class="field full" style="margin-top:0.5rem;"><label>Notes on this property</label><textarea id="pf-notes-${slug}" rows="3" placeholder="Anything you want to remember about it">${esc(v(d.notes))}</textarea></div>
       <div id="pf-calc-${slug}" style="margin:0.9rem 0;"></div>
       <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
         <button class="btn btn-primary" id="pf-save-${slug}">Save</button>
@@ -6502,54 +6543,76 @@
         ${r.rec ? `<button class="btn btn-ghost" style="color:var(--danger);" id="pf-del-${slug}">Clear this property</button>` : ''}
         <span class="hint" id="pf-st-${slug}"></span>
       </div></div>`;
-
+      wire();
+    };
     const g = (n) => document.getElementById('pf-' + n + '-' + slug);
-    const read = () => ({
-      lender: g('lender').value.trim(), rate: g('rate').value.trim(), balance: g('bal').value.trim(),
-      balanceDate: g('baldate').value, payment: g('pay').value.trim(), escrow: g('esc').value.trim(),
-      extra: g('extra').value.trim(), value: g('val').value.trim(), notes: g('notes').value.trim(),
-      noMortgage: g('none').checked,
-    });
+    const gl = (i, n) => document.getElementById(`pf-l${i}-${n}-${slug}`);
+    const clean$ = (x) => String(x || '').replace(/[$,%\s]/g, '');
+    const readLoans = () => loans.map((_, i) => ({
+      kind: gl(i, 'kind').value, lender: gl(i, 'lender').value.trim(), rate: clean$(gl(i, 'rate').value), balance: clean$(gl(i, 'bal').value),
+      balanceDate: gl(i, 'baldate').value, payment: clean$(gl(i, 'pay').value), escrow: clean$(gl(i, 'esc').value), extra: clean$(gl(i, 'extra').value),
+      limit: clean$(gl(i, 'limit').value), account: gl(i, 'acct').value.trim(), dueDay: clean$(gl(i, 'due').value) }));
+    const read = () => { const none = g('none').checked; return { loans: none ? [] : readLoans(), value: g('val').value.trim(), notes: g('notes').value.trim(), noMortgage: none }; };
     const refresh = () => {
       const cur = read();
       g('loan').style.display = cur.noMortgage ? 'none' : '';
-      const out = g('calc');
-      if (cur.noMortgage) {
-        const val = parseFloat(String(cur.value).replace(/[$,\s]/g, '')) || 0;
-        out.innerHTML = val ? `<p class="hint" style="margin:0;">Paid off. Equity is the full <strong>${pfMoney0(val)}</strong>.</p>` : '';
-        return;
-      }
-      const l = pfLoan({ ...cur, balance: String(cur.balance).replace(/[$,\s]/g, ''), payment: String(cur.payment).replace(/[$,\s]/g, ''),
-        escrow: String(cur.escrow).replace(/[$,\s]/g, ''), extra: String(cur.extra).replace(/[$,\s]/g, ''), rate: String(cur.rate).replace(/[%\s]/g, '') });
-      if (!l) { out.innerHTML = `<p class="hint" style="margin:0;">Fill in the balance, the date it's from, the rate, and the payment to see where the loan stands.</p>`; return; }
-      if (l.underwater) {
-        out.innerHTML = `<p class="hint" style="margin:0;color:var(--danger);"><strong>That payment doesn't cover the interest.</strong> At ${l.rate}% the interest alone is about ${pfMoney0(l.start * l.rate / 100 / 12)} a month, more than the ${pfMoney0(l.pi)} going to principal and interest. Check the escrow figure &mdash; it may be too high.</p>`;
-        return;
-      }
-      const rent = parseFloat(r.lease && r.lease.rent) || 0;
-      const val = parseFloat(String(cur.value).replace(/[$,\s]/g, '')) || 0;
-      const pay = parseFloat(String(cur.payment).replace(/[$,\s]/g, '')) || 0;
-      const yrs = Math.floor(l.monthsLeft / 12), mos = l.monthsLeft % 12;
-      out.innerHTML = `<div style="background:#FAF7F2;border:1px solid var(--line);border-radius:6px;padding:0.8rem 0.95rem;font-size:0.9rem;line-height:1.65;">
-        <div><strong>About ${pfMoney0(l.balance)} owed today.</strong>${l.monthsElapsed ? ` That's ${l.monthsElapsed} payment${l.monthsElapsed === 1 ? '' : 's'} on from the ${pfMoney0(l.start)} you entered &mdash; roughly ${pfMoney0(l.principalSince)} off the principal and ${pfMoney0(l.interestSince)} paid in interest since then.` : ''}</div>
-        <div>This month's payment splits about <strong>${pfMoney0(l.thisMonthPrincipal)} to principal</strong> and ${pfMoney0(l.thisMonthInterest)} to interest${l.escrow ? `, plus ${pfMoney0(l.escrow)} escrow` : ''}.</div>
-        <div>Paid off in about <strong>${yrs ? yrs + ' year' + (yrs === 1 ? '' : 's') : ''}${yrs && mos ? ' ' : ''}${mos ? mos + ' month' + (mos === 1 ? '' : 's') : (yrs ? '' : 'under a month')}</strong>${l.payoffDate ? ` &mdash; around ${new Date(+l.payoffDate.slice(0, 4), +l.payoffDate.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}, with ${pfMoney0(l.interestLeft)} of interest still to pay.</div>
-        ${val ? `<div>Worth ${pfMoney0(val)}, so about <strong>${pfMoney0(val - l.balance)} of equity</strong>.</div>` : ''}
-        ${rent && pay ? `<div>Rent of ${pfMoney0(rent)} ${rent >= pay ? 'covers' : 'does not cover'} the ${pfMoney0(pay)} payment &mdash; <strong style="color:${rent >= pay ? 'var(--success)' : 'var(--danger)'};">${rent >= pay ? '+' : '-'}${pfMoney0(Math.abs(rent - pay))} a month</strong> before repairs, management, and vacancy.</div>` : ''}
-      </div>`;
+      const val = parseFloat(clean$(cur.value)) || 0;
+      if (cur.noMortgage) { g('calc').innerHTML = val ? `<p class="hint" style="margin:0;">Paid off. Equity is the full <strong>${pfMoney0(val)}</strong>.</p>` : ''; return; }
+      let owed = 0, pay = 0, known = 0;
+      cur.loans.forEach((l, i) => {
+        const out = gl(i, 'calc'); gl(i, 'limw').style.display = l.kind === 'heloc' ? '' : 'none';
+        const c = pfLoan1(l); pay += parseFloat(l.payment) || 0;
+        if (!c) { out.innerHTML = `<p class="hint" style="margin:0;">Fill in the balance, its date, the rate, and the payment to see where this loan stands.</p>`; return; }
+        owed += c.balance; known++;
+        const lim = parseFloat(l.limit) || 0;
+        const limTxt = l.kind === 'heloc' && lim ? ` About ${pfMoney0(Math.max(0, lim - c.balance))} of the ${pfMoney0(lim)} line is still available.` : '';
+        if (c.interestOnly) { out.innerHTML = `<div style="background:#FAF7F2;border:1px solid var(--line);border-radius:6px;padding:0.7rem 0.9rem;font-size:0.92rem;line-height:1.6;"><strong>About ${pfMoney0(c.balance)} owed.</strong> The payment about covers the interest (${pfMoney0(c.start * c.rate / 100 / 12)} a month), so the balance won&rsquo;t go down much unless you pay extra.${limTxt}</div>`; return; }
+        if (c.underwater) { out.innerHTML = `<p class="hint" style="margin:0;color:var(--danger);"><strong>That payment doesn't cover the interest.</strong> At ${c.rate}% the interest alone is about ${pfMoney0(c.start * c.rate / 100 / 12)} a month. Check the payment and escrow figures.</p>`; return; }
+        const yrs = Math.floor(c.monthsLeft / 12), mos = c.monthsLeft % 12;
+        out.innerHTML = `<div style="background:#FAF7F2;border:1px solid var(--line);border-radius:6px;padding:0.7rem 0.9rem;font-size:0.92rem;line-height:1.6;">
+          <div><strong>About ${pfMoney0(c.balance)} owed today.</strong>${c.monthsElapsed ? ` That's ${c.monthsElapsed} payment${c.monthsElapsed === 1 ? '' : 's'} on from the ${pfMoney0(c.start)} you entered.` : ''}${limTxt}</div>
+          <div>This month: about <strong>${pfMoney0(c.thisMonthPrincipal)} to principal</strong> and ${pfMoney0(c.thisMonthInterest)} to interest${c.escrow ? `, plus ${pfMoney0(c.escrow)} escrow` : ''}.</div>
+          <div>Paid off in about <strong>${yrs ? yrs + ' year' + (yrs === 1 ? '' : 's') : ''}${yrs && mos ? ' ' : ''}${mos ? mos + ' month' + (mos === 1 ? '' : 's') : (yrs ? '' : 'under a month')}</strong>${c.payoffDate ? ` &mdash; around ${new Date(+c.payoffDate.slice(0, 4), +c.payoffDate.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}.</div></div>`;
+      });
+      const rent = r.units.reduce((t, x) => t + (parseFloat(x.lease && x.lease.rent) || 0), 0);
+      g('calc').innerHTML = (known || val || (rent && pay)) ? `<div style="background:#FFF6DC;border:1.5px solid #C9962E;border-radius:8px;padding:0.8rem 0.95rem;font-size:0.95rem;line-height:1.65;">
+        ${cur.loans.length > 1 ? `<div><strong>All ${cur.loans.length} loans:</strong> about ${pfMoney0(owed)} owed, ${pfMoney0(pay)} a month.</div>` : ''}
+        ${val ? `<div>Worth ${pfMoney0(val)}, so about <strong>${pfMoney0(val - owed)} of equity</strong>${known < cur.loans.length ? ' (not counting loans missing numbers)' : ''}.</div>` : ''}
+        ${rent && pay ? `<div>Rent of ${pfMoney0(rent)} ${rent >= pay ? 'covers' : 'does not cover'} the ${pfMoney0(pay)} in loan payments &mdash; <strong style="color:${rent >= pay ? 'var(--success)' : 'var(--danger)'};">${rent >= pay ? '+' : '-'}${pfMoney0(Math.abs(rent - pay))} a month</strong>.</div>` : ''}</div>` : '';
     };
-    ['lender', 'rate', 'bal', 'baldate', 'pay', 'esc', 'extra', 'val'].forEach(n => { const el = g(n); if (el) el.addEventListener('input', refresh); });
-    g('none').addEventListener('change', refresh);
-    refresh();
-
-    // read a mortgage statement and fill the loan boxes
-    g('file').addEventListener('change', async () => {
-      const inp = g('file'); const file = inp.files && inp.files[0]; if (!file) return; inp.value = '';
-      const st = g('rd'); const say = (h, bad) => { st.style.display = ''; st.innerHTML = h; st.style.color = bad ? 'var(--danger)' : ''; };
+    const keep = () => { if (g('none') && !g('none').checked) { const cur = readLoans(); loans = cur; } };
+    const wire = () => {
+      box.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'date' ? 'change' : 'input', refresh));
+      g('addloan').addEventListener('click', () => { keep(); loans.push({ kind: loans.length ? 'heloc' : 'mortgage' }); draw(); const last = box.querySelectorAll('.pf-loan'); last[last.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+      box.querySelectorAll('.pf-lrm').forEach(b => b.addEventListener('click', () => { keep(); loans.splice(+b.dataset.i, 1); draw(); }));
+      box.querySelectorAll('.pf-lfile').forEach(inp => inp.addEventListener('change', () => readStatement(+inp.dataset.i, inp)));
+      g('cancel').addEventListener('click', () => { box.style.display = 'none'; box.innerHTML = ''; });
+      g('save').addEventListener('click', async function () {
+        const rec = read();
+        const badRate = rec.loans.findIndex(l => (l.balance || l.payment) && l.rate === '');
+        this.disabled = true; g('st').textContent = 'Saving…';
+        const ok = await pfSave(slug, rec);
+        if (!ok) { g('st').textContent = "Didn't save — try again."; this.disabled = false; return; }
+        if (badRate >= 0) trToast('Saved. Add the interest rate for loan ' + (badRate + 1) + ' to see what’s owed.');
+        pfDraw();
+      });
+      const del = g('del');
+      if (del) del.addEventListener('click', async function () {
+        this.disabled = true; g('st').textContent = 'Clearing…';
+        const ok = await pfSave(slug, null);
+        if (!ok) { g('st').textContent = "Didn't clear — try again."; this.disabled = false; return; }
+        pfDraw();
+      });
+      refresh();
+    };
+    // read a statement into one loan's boxes
+    const readStatement = async (i, inp) => {
+      const file = inp.files && inp.files[0]; if (!file) return; inp.value = '';
+      const st = gl(i, 'rd'); const say = (h, bad) => { st.style.display = ''; st.innerHTML = h; st.style.color = bad ? 'var(--danger)' : ''; };
       let res = { kind: '', f: {} };
-      try { const text = await readOwnerFile(file, m => say('&#8987; ' + esc(m))); res = readOwnerDoc(text, 'mortgage'); } catch (e) { say('Could not read that file on this device. Type the numbers in instead.', true); return; }
+      try { const text = await readOwnerFile(file, m => say('&#8987; ' + esc(m))); res = readOwnerDoc(text, 'mortgage'); if (/home\s*equity|heloc|line of credit|credit limit/i.test(text) && gl(i, 'kind').value === 'mortgage') { gl(i, 'kind').value = 'heloc'; } } catch (e) { say('Could not read that file on this device. Type the numbers in instead.', true); return; }
       const F = res.f || {}; const filled = [];
-      const put = (n, val, label) => { const el = g(n); if (!el || val === '' || val == null) return; el.value = val; el.classList.add('ow-filled'); el.style.border = '2.5px solid #C9962E'; el.style.background = '#FFF6DC'; filled.push(label); };
+      const put = (n, val, label) => { const el = gl(i, n); if (!el || val === '' || val == null) return; el.value = val; el.classList.add('ow-filled'); el.style.border = '2.5px solid #C9962E'; el.style.background = '#FFF6DC'; filled.push(label); };
       if (res.kind === 'mortgage') {
         g('none').checked = false;
         const n2 = (x) => x ? Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
@@ -6558,27 +6621,13 @@
       refresh();
       const normA2 = (x) => String(x || '').toLowerCase().replace(/\b(road|rd|street|st|avenue|ave|drive|dr|court|ct|lane|ln|circle|cir)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
       const mismatch = F.propertyAddress && !normA2(r.p.street + ' ' + (r.p.unit || '')).startsWith(normA2(F.propertyAddress).slice(0, 8)) && !r.units.some(u => normA2(u.street).startsWith(normA2(F.propertyAddress).slice(0, 8)));
-      if (mismatch) setTimeout(() => st.insertAdjacentHTML('afterbegin', '<div style="color:var(--danger);font-weight:700;margin-bottom:0.4rem;">&#9888; This statement is for ' + esc(F.propertyAddress) + ', not this property. Check you picked the right one before saving.</div>'), 0);
-      say(res.kind === 'mortgage' ? (filled.length ? '<strong>Read it.</strong> Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes' + (filled.length < 6 ? ' and type in anything it missed' : '') + ', then tap <strong>Save</strong>.' : 'This looks like a mortgage statement, but I couldn&rsquo;t find the numbers in it. Type them in, then tap Save.')
-        : 'That doesn&rsquo;t look like a mortgage statement, so nothing was filled in. Try a clearer photo or the PDF from the lender&rsquo;s website.', res.kind !== 'mortgage' || !filled.length);
-      // keep a copy with the property's papers (owner dashboard > Properties > Documents)
-      if (res.kind === 'mortgage' && ownerCode()) { try { const pl = await docPayload(file); await ownerPost({ action: 'doc-add', scope: 'p:' + slug, name: file.name || 'Mortgage statement', kind: 'Mortgage statement', mime: pl.mime, data: pl.data }); st.insertAdjacentHTML('beforeend', '<div class="hint" style="margin-top:0.3rem;">A copy is saved with this property&rsquo;s documents.</div>'); } catch (e) {} }
+      say(res.kind === 'mortgage' ? (filled.length ? '<strong>Read it.</strong> Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes' + (filled.length < 6 ? ' and type in anything it missed' : '') + ', then tap <strong>Save</strong>.' : 'This looks like a loan statement, but I couldn&rsquo;t find the numbers in it. Type them in, then tap Save.')
+        : 'That doesn&rsquo;t look like a loan statement, so nothing was filled in. Try a clearer photo or the PDF from the lender&rsquo;s website.', res.kind !== 'mortgage' || !filled.length);
+      if (mismatch) st.insertAdjacentHTML('afterbegin', '<div style="color:var(--danger);font-weight:700;margin-bottom:0.4rem;">&#9888; This statement is for ' + esc(F.propertyAddress) + ', not this property. Check you picked the right one before saving.</div>');
+      if (res.kind === 'mortgage' && ownerCode()) { try { const pl = await docPayload(file); await ownerPost({ action: 'doc-add', scope: 'p:' + slug, name: file.name || 'Loan statement', kind: 'Mortgage statement', mime: pl.mime, data: pl.data }); st.insertAdjacentHTML('beforeend', '<div class="hint" style="margin-top:0.3rem;">A copy is saved with this property&rsquo;s documents.</div>'); } catch (e) {} }
       const first = box.querySelector('.ow-filled'); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-    g('cancel').addEventListener('click', () => { box.style.display = 'none'; box.innerHTML = ''; });
-    g('save').addEventListener('click', async function () {
-      this.disabled = true; g('st').textContent = 'Saving…';
-      const ok = await pfSave(slug, read());
-      if (!ok) { g('st').textContent = "Didn't save — try again."; this.disabled = false; return; }
-      pfDraw();
-    });
-    const del = g('del');
-    if (del) del.addEventListener('click', async function () {
-      this.disabled = true; g('st').textContent = 'Clearing…';
-      const ok = await pfSave(slug, null);
-      if (!ok) { g('st').textContent = "Didn't clear — try again."; this.disabled = false; return; }
-      pfDraw();
-    });
+    };
+    draw();
   }
 
   async function pfSave(slug, record) {

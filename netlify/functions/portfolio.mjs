@@ -26,8 +26,29 @@ function num(v, max) {
 const str = (v, cap) => String(v == null ? '' : v).slice(0, cap);
 const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
 
+// One loan on a property. A property can carry several (a first mortgage plus a HELOC, say).
+const KINDS = ['mortgage', 'heloc', 'second', 'other'];
+function cleanLoan(l) {
+  if (!l || typeof l !== 'object') return null;
+  const out = {
+    kind: KINDS.includes(l.kind) ? l.kind : 'mortgage',
+    lender: str(l.lender, 80),
+    account: str(l.account, 24),
+    balance: num(l.balance, 50000000),
+    balanceDate: isoDate(l.balanceDate),
+    rate: num(l.rate, 30),
+    payment: num(l.payment, 200000),
+    escrow: num(l.escrow, 200000),
+    extra: num(l.extra, 200000),
+    limit: num(l.limit, 50000000),          // HELOC credit limit
+    dueDay: num(l.dueDay, 31),
+    notes: str(l.notes, 600),
+  };
+  return (out.lender || out.balance != null || out.payment != null) ? out : null;
+}
 function clean(r) {
   if (!r || typeof r !== 'object') return null;
+  const loans = Array.isArray(r.loans) ? r.loans.slice(0, 6).map(cleanLoan).filter(Boolean) : null;
   const out = {
     lender: str(r.lender, 80),
     balance: num(r.balance, 50000000),       // as of balanceDate
@@ -42,8 +63,35 @@ function clean(r) {
     notes: str(r.notes, 1200),
     updatedAt: Date.now(),
   };
+  if (loans) {
+    // The list is the truth; the single-loan fields carry the totals so older screens still add up.
+    out.loans = loans;
+    const sum = (k) => { const v = loans.reduce((t, l) => t + (l[k] || 0), 0); return loans.some(l => l[k] != null) ? Math.round(v * 100) / 100 : null; };
+    out.payment = sum('payment'); out.escrow = sum('escrow');
+    out.lender = loans.map(l => l.lender).filter(Boolean).join(' + ').slice(0, 160);
+    out.balance = null; out.balanceDate = ''; out.rate = null; out.extra = null;
+    if (loans.length) out.noMortgage = false;
+  }
   const touched = Object.keys(out).some((k) => k !== 'updatedAt' && out[k] !== null && out[k] !== '' && out[k] !== false);
   return touched ? out : null;
+}
+
+// One-time loan fixes typed in for the owner, kept in the PF_MIGRATE setting on Netlify (not in this public code).
+// Each entry replaces that property's loan list, keeping its value and notes. Runs once per migration id.
+async function runMigration(store) {
+  let m; try { m = JSON.parse((typeof Netlify !== 'undefined' && Netlify.env && Netlify.env.get('PF_MIGRATE')) || process.env.PF_MIGRATE || 'null'); } catch (e) { return; }
+  if (!m || !m.id || !m.items) return;
+  const done = (await store.get('migrations', { type: 'json' }).catch(() => null)) || {};
+  if (done[m.id]) return;
+  const index = (await store.get('index', { type: 'json' }).catch(() => null)) || {};
+  for (const [slug, patch] of Object.entries(m.items)) {
+    if (!okSlug(slug)) continue;
+    const cur = (await store.get(slug, { type: 'json' }).catch(() => null)) || {};
+    const next = clean({ ...cur, ...patch, notes: patch.notes != null ? patch.notes : cur.notes });
+    if (next) { await store.setJSON(slug, next); index[slug] = 1; }
+  }
+  await store.setJSON('index', index);
+  done[m.id] = Date.now(); await store.setJSON('migrations', done);
 }
 
 export default async (req) => {
@@ -53,6 +101,7 @@ export default async (req) => {
 
   if (req.method === 'GET') {
     if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
+    await runMigration(store);
     const index = (await store.get('index', { type: 'json' }).catch(() => null)) || {};
     const slugs = Object.keys(index);
     const items = {};
