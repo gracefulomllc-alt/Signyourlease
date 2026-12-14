@@ -6,7 +6,7 @@ import { buildBook, IMPORT_STORE, RENEW_STORE, getSettings, saveSettings } from 
 const STAFF_CODES = ['1208', '6040'];
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 const IMPORT_FIELDS = ['tenantName', 'tenantName2', 'tenantPhone', 'tenantEmail', 'tenantPhone2', 'tenantEmail2', 'propertyAddress', 'unitLabel', 'cityZip', 'entity', 'agent',
-  'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes', 'platform'];
+  'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes', 'platform', 'storageUnit', 'storageFee'];
 const PLATFORMS = ['rocketlawyer', 'innago', 'paper', 'other', ''];
 const clean = (d) => { const o = {}; IMPORT_FIELDS.forEach(k => { if (d[k] != null) o[k] = String(d[k]).slice(0, 400); }); return o; };
 

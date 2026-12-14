@@ -28,14 +28,14 @@ export async function buildBook({ today = denverToday() } = {}) {
   for (const b of (await archive.list()).blobs) {
     const m = (await archive.getMetadata(b.key).catch(() => null) || {}).metadata || {};
     all.push({ key: 'a:' + b.key, source: 'leasedesk', tenant: m.tenant || '', property: m.property || '', cityZip: m.cityZip || '', entity: m.entity || '',
-      termType: m.termType || '', startDate: m.startDate || '', endDate: m.termType === 'mtm' ? '' : (m.endDate || ''), rent: m.rent || '', completedAt: m.completedAt || 0, platform: 'leasedesk' });
+      termType: m.termType || '', startDate: m.startDate || '', endDate: m.termType === 'mtm' ? '' : (m.endDate || ''), rent: m.rent || '', completedAt: m.completedAt || 0, platform: 'leasedesk', storageUnit: m.storageUnit || '' });
   }
   for (const b of (await imported.list()).blobs) {
     if (b.key.startsWith('pdf:')) continue;
     const d = await imported.get(b.key, { type: 'json' }).catch(() => null); if (!d) continue;
     all.push({ key: 'i:' + b.key, source: 'upload', tenant: [d.tenantName, d.tenantName2].filter(Boolean).join(' and '), property: (d.propertyAddress || '') + (d.unitLabel ? ', ' + d.unitLabel : ''),
       cityZip: d.cityZip || '', entity: d.entity || '', termType: d.termType || (d.endDate ? 'fixed' : 'mtm'), startDate: d.startDate || '', endDate: d.endDate || '', rent: d.rent || '',
-      fileName: d.fileName || '', hasPdf: !!d.hasPdf, completedAt: d.uploadedAt || 0, platform: d.platform || '' });
+      fileName: d.fileName || '', hasPdf: !!d.hasPdf, completedAt: d.uploadedAt || 0, platform: d.platform || '', storageUnit: d.storageUnit || '' });
   }
   const states = {};
   for (const b of (await renewals.list()).blobs) states[b.key] = await renewals.get(b.key, { type: 'json' }).catch(() => null);

@@ -33,6 +33,7 @@ export function summaryOf(d) {
     startDate: d.startDate || '',
     endDate: d.endDate || '',
     rent: d.rent || '',
+    storageUnit: d.storageUnit || '',
     completedAt: Math.max(d.tenantSignedAt || 0, d.landlordSignedAt || 0),
   };
 }

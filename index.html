@@ -3617,7 +3617,7 @@
     const d = ctx.j.source === 'leasedesk' ? JSON.parse(JSON.stringify(ctx.j.lease)) : {};
     const L = ctx.L; const mtm = ctx.a.decision === 'mtm';
     const keep = ['entity', 'landlordEmail', 'landlordPhone', 'agent', 'landlordAddr', 'propertyAddress', 'unitLabel', 'cityZip', 'tenantName', 'tenantPhone', 'tenantEmail', 'tenantName2', 'tenantPhone2', 'tenantEmail2',
-      'dueDay', 'hasPetRent', 'petRentAmount', 'petCount', 'lateFee', 'pets', 'hasSharedUtilities', 'utilMode', 'pre1978', 'radonKnown', 'radonInfo', 'additional', 'occupants', 'deposits',
+      'dueDay', 'hasPetRent', 'petRentAmount', 'petCount', 'lateFee', 'pets', 'hasSharedUtilities', 'utilMode', 'pre1978', 'radonKnown', 'radonInfo', 'additional', 'occupants', 'deposits', 'storageUnit', 'storageFee',
       'isVoucher', 'phaName', 'tenantPortion', 'hapPortion'];
     const draft = {}; keep.forEach(k => { if (d[k] != null) draft[k] = d[k]; });
     Object.assign(draft, { entity: draft.entity || L.entity, propertyAddress: draft.propertyAddress || L.propertyAddress, unitLabel: draft.unitLabel || L.unitLabel, cityZip: draft.cityZip || L.cityZip,
@@ -6873,6 +6873,15 @@ ${steps(0, LL_STEPS)}
           </div>
           <p class="hint" id="petrent-total-hint" style="display:none;margin-top:0.5rem;"></p>
         </div>
+        <div class="card" id="storage-card" style="display:none;">
+          <div class="section-label">Storage unit (Pueblo)</div>
+          <p class="hint" style="margin-bottom:0.75rem;">Renting one of the 4 storage units with this lease adds a Storage Unit section the tenant signs with the lease. The fee is billed with rent each month.</p>
+          <div class="field-grid">
+            <div class="field"><label for="f-storage">Storage unit</label><select id="f-storage"><option value="">No storage unit</option><option value="1">Storage unit 1</option><option value="2">Storage unit 2</option><option value="3">Storage unit 3</option><option value="4">Storage unit 4</option></select></div>
+            <div class="field" id="storage-fee-wrap" style="display:none;"><label for="f-storagefee">Monthly storage fee ($)</label><input type="number" id="f-storagefee" min="0" step="1" inputmode="decimal"></div>
+          </div>
+          <p class="hint" id="storage-taken" style="display:none;color:var(--danger);font-weight:600;"></p>
+        </div>
         <div class="card">
           <div class="section-label">Deposits and fees</div>
           <p class="hint" style="margin-bottom:0.75rem;">Add a line for each deposit or fee — security deposit, pet deposit, pet fee, key fee, and so on.</p>
@@ -6999,7 +7008,10 @@ ${steps(0, LL_STEPS)}
         entityInput.value = match.entity;
       }
     });
-    syncAddrUI();
+    syncAddrUI(); syncStorageUI();
+    ['f-storage'].forEach(id => document.getElementById(id).addEventListener('change', syncStorageUI));
+    document.getElementById('f-address').addEventListener('input', syncStorageUI);
+    document.getElementById('f-property-select').addEventListener('change', () => setTimeout(syncStorageUI, 0));
     document.querySelectorAll('input[name="f-termtype"]').forEach(r => r.addEventListener('change', () => {
       const mtm = document.querySelector('input[name="f-termtype"]:checked').value === 'mtm';
       document.getElementById('end-date-field').style.display = mtm ? 'none' : '';
@@ -7212,6 +7224,7 @@ ${steps(0, LL_STEPS)}
       e.preventDefault();
       const termType = document.querySelector('input[name="f-termtype"]:checked').value;
       const end = document.getElementById('f-end').value;
+      if (storageOn() && document.getElementById('f-storage').value && !(parseFloat(document.getElementById('f-storagefee').value) >= 0 && document.getElementById('f-storagefee').value !== '')) { const fe = document.getElementById('f-storagefee'); fe.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => fe.focus({ preventScroll: true }), 350); fe.classList.add('rn-miss'); showReqMsg(fe, 'Type the monthly storage fee (0 if it\u2019s free).'); return; }
       if (termType === 'fixed' && !end) { const fe = document.getElementById('f-end'); fe.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => fe.focus({ preventScroll: true }), 350); fe.classList.add('rn-miss'); showReqMsg(fe, 'Enter the lease end date, or switch to month-to-month.'); return; }
       landlordDraft = {
         entity: document.getElementById('f-entity').value.trim(),
@@ -7243,6 +7256,8 @@ ${steps(0, LL_STEPS)}
         hasPetRent: document.getElementById('f-haspetrent').checked,
         petRentAmount: document.getElementById('f-petrentamount').value || '0',
         petCount: document.getElementById('f-petcount').value || '1',
+        storageUnit: storageOn() ? document.getElementById('f-storage').value : '',
+        storageFee: storageOn() && document.getElementById('f-storage').value ? (document.getElementById('f-storagefee').value || '') : '',
         deposits: depositRows.filter(r => r.label.trim() !== '' || parseFloat(r.amount) > 0).map(r => ({ label: r.label.trim() || 'Deposit', amount: r.amount || '0', status: r.status, down: r.status==='plan' ? (r.down || '0') : undefined, plan: r.status==='plan' ? (r.plan||[]).filter(p => p.date && parseFloat(p.amount) > 0) : undefined })),
         lateFee: document.getElementById('f-latefee').value.trim(),
         pets: document.getElementById('f-pets').value.trim(),
@@ -7336,6 +7351,7 @@ ${steps(0, LL_STEPS)}
   window.editDraft = editDraft;
 
   function restoreFormFrom(d) {
+    setTimeout(() => { const s1 = document.getElementById('f-storage'); if (s1 && d.storageUnit) { s1.value = d.storageUnit; const f1 = document.getElementById('f-storagefee'); if (f1) f1.value = d.storageFee || ''; } if (typeof syncStorageUI === 'function') syncStorageUI(); }, 0);
     const byId = (id) => document.getElementById(id);
     const setVal = (id, v) => { const el = byId(id); if (el && v != null) el.value = v; };
     const setChk = (id, v) => { const el = byId(id); if (el) { el.checked = !!v; el.dispatchEvent(new Event('change')); } };
@@ -7478,7 +7494,8 @@ ${steps(0, LL_STEPS)}
     const { errors, warns, notes } = checkLease(d);
     const rent = parseFloat(d.rent) || 0;
     const petTotal = d.hasPetRent ? (parseFloat(d.petRentAmount) || 0) * (parseInt(d.petCount, 10) || 0) : 0;
-    const firstMonth = (d.prorateFirst && d.prorate && d.prorate.amount) ? d.prorate.amount : rent + petTotal;
+    const storTotal = d.storageUnit ? (parseFloat(d.storageFee) || 0) : 0;
+    const firstMonth = (d.prorateFirst && d.prorate && d.prorate.amount) ? d.prorate.amount + storTotal : rent + petTotal + storTotal;
     const depAtSigning = (d.deposits || []).reduce((s, dep) => s + (dep.status === 'plan' ? (parseFloat(dep.down) || 0) : dep.status === 'carried' ? 0 : (parseFloat(dep.amount) || 0)), 0);
     const digits = String(d.tenantPhone || '').replace(/\D/g, '');
     const row = (k, v) => `<div class="confirm-row"><span class="clabel">${k}</span><span class="cval">${v}</span></div>`;
@@ -7507,6 +7524,7 @@ ${steps(1, LL_STEPS)}
         ${row('Landlord', esc(d.entity || '—'))}
         ${row('Term', d.termType === 'mtm' ? 'Month-to-month from ' + fmtDate(d.startDate) : fmtDate(d.startDate) + ' to ' + fmtDate(d.endDate))}
         ${row('Monthly rent', fmtMoney(rent) + ', due the ' + (parseInt(d.dueDay, 10) || 1) + ordinalSuffix(parseInt(d.dueDay, 10) || 1) + (petTotal ? ' &middot; plus ' + fmtMoney(petTotal) + ' pet rent (a separate charge)' : ''))}
+        ${d.storageUnit ? row('Storage unit', 'Unit ' + esc(String(d.storageUnit)) + ' &middot; ' + (parseFloat(d.storageFee) > 0 ? fmtMoney(d.storageFee) + ' a month, billed with rent (not Rent)' : 'no charge')) : ''}
         ${row('First month', fmtMoney(firstMonth) + (d.prorateFirst && d.prorate && d.prorate.amount ? (d.prorate.custom ? ' (prorated, your price; calculated was ' + fmtMoney(d.prorate.calcAmount) + ')' : ' (prorated, ' + d.prorate.remaining + (d.prorate.basis === '30' ? ' days on a 30-day month)' : ' of ' + d.prorate.daysInMonth + ' days)')) : ''))}
         ${row('Deposits', deposits)}
         ${row('Deposit due at signing', fmtMoney(depAtSigning))}
@@ -7575,6 +7593,17 @@ ${steps(1, LL_STEPS)}
       petChargeClause = H('Pet Rent') + P(`In addition to Rent, the Tenant shall pay pet rent of ${fmtMoney(per)} per approved pet per month for ${count} approved pet${count === 1 ? '' : 's'} (${fmtMoney(per * count)} per month), due on the same day as Rent. Pet rent is a separate charge and is not Rent for purposes of a demand for rent. Pet rent and any pet security deposit are limited to the maximum amounts permitted by C.R.S. &sect; 38-12-106, and pet rent adjusts only if the number of approved pets changes.`);
     }
 
+    // ----- Storage unit (Pueblo) -----
+    let storageClause = '';
+    if (d.storageUnit) {
+      const fee = parseFloat(d.storageFee) || 0;
+      storageClause = H('Storage Unit') + P(`The Landlord also grants the Tenant the use of Storage Unit ${esc(String(d.storageUnit))} at the property for the term of this Lease${fee > 0 ? `, for a storage fee of ${fmtMoney(fee)} per month, due on the same day and paid the same way as Rent. The storage fee is a separate charge for the storage unit and is not Rent` : ', at no additional charge'}.`)
+        + P(`The storage unit may be used only to store the Tenant's personal belongings. It may not be used to store gasoline, propane, fuel, chemicals, explosives, fireworks, or other flammable or hazardous materials; food or anything perishable; or any animal or living thing. No one may sleep, live, or work in it, and it may not be used for any business or unlawful purpose.`)
+        + P(`The Tenant shall provide and keep a lock on the storage unit. The Tenant stores all items at the Tenant's own risk. The Landlord is not responsible for any loss, theft, or damage to anything stored, including from weather, water, pests, or break-in, except as caused by the Landlord's own negligence, and the Tenant is encouraged to carry renter's insurance that covers stored items.`)
+        + P(`The Landlord or the Landlord's agents may enter the storage unit after giving at least twenty-four (24) hours' notice for inspection, repairs, or pest control, and without notice in an emergency. If the Landlord must open the unit because the Tenant does not provide access, the Landlord may remove the lock and will replace it with a new lock and give the Tenant the key.`)
+        + P(`The right to use the storage unit ends when this Lease ends or the Tenant moves out, whichever comes first, and the Tenant shall empty the unit and leave it clean by that time. ${fee > 0 ? 'If the storage fee goes unpaid for thirty (30) days, the Landlord may end the Tenant\'s use of the storage unit by giving ten (10) days\' written notice, without ending the rest of this Lease. ' : ''}Anything left in the storage unit after the Tenant's right to use it ends will be treated the same as personal property left in the Leased Property after the tenancy ends, as allowed by Colorado law.`);
+    }
+
     // ----- Security deposit -----
     let depositParagraph;
     if (deposits.length === 0) {
@@ -7624,6 +7653,7 @@ ${steps(1, LL_STEPS)}
       ${H('Rent')}${P(rentClause)}
       ${H('Rent Changes')}${P(`Rent will not change during the fixed term. During any month-to-month continuation, the Landlord may increase Rent only by giving the Tenant at least sixty (60) days' written notice, no more than once in any twelve-month period, and not for a discriminatory or retaliatory purpose, as provided in C.R.S. &sect;&sect; 38-12-701, 38-12-702, and 38-12-1307.`)}
       ${petChargeClause}
+      ${storageClause}
       ${H('Late Fee')}${P(esc(d.lateFee))}
       ${H('How Payments Are Applied')}${P(`Each payment the Tenant makes is applied first to Rent then due, and only after all Rent is paid to other lawful charges owed under this Lease. Late fees and other charges are not Rent, and the Landlord will not take them out of a Rent payment.`)}
       ${H('Partial Payments')}${P(`Before any eviction case is filed, the Landlord may accept or refuse a payment of less than the full amount due. If the Landlord accepts a partial payment, it will be credited to the Tenant's account, the unpaid balance remains due, and acceptance does not waive the Landlord's right to serve a demand for, or to seek possession for, the unpaid balance, as permitted by Colorado law. Writing "paid in full" or similar words on a payment does not change this. After the Landlord files an eviction case for nonpayment, the Landlord will accept payment of all amounts due as required by C.R.S. &sect; 13-40-115, and the Landlord will offer or accept any repayment plan required by law.`)}
@@ -8446,6 +8476,7 @@ ${steps(1, TN_STEPS)}
       const total = (parseFloat(d.rent) || 0) + (parseFloat(d.petRentAmount) || 0) * (parseInt(d.petCount) || 0);
       rentLine = fmtMoney(total) + '/mo (incl. pet rent)';
     }
+    if (d.storageUnit) rentLine += ' + storage unit ' + d.storageUnit + (parseFloat(d.storageFee) > 0 ? ' ' + fmtMoney(d.storageFee) + '/mo' : ' (no charge)');
     const deposits = Array.isArray(d.deposits) ? d.deposits : [];
     const depositLine = deposits.length ? deposits.map(dep => dep.label + ': ' + fmtMoney(dep.amount)).join(', ') : 'None';
 
@@ -8782,6 +8813,22 @@ ${steps(3, TN_STEPS)}
   let receiptRows = [{ label: 'Rent (prorated)', amount: '' }];
   let receiptDraft = null;
 
+  // Pueblo storage units 1-4: offered only on Pueblo leases
+  const isPuebloAddr = (a) => /^(2043 East 4th Street|2045 East 4th Street|411 Thunderwolf Dr)/i.test(String(a || '').trim());
+  function storageOn() { const a = document.getElementById('f-address'); return !!(a && isPuebloAddr(a.value)); }
+  function syncStorageUI() {
+    const card = document.getElementById('storage-card'); if (!card) return;
+    const on = storageOn(); card.style.display = on ? '' : 'none';
+    const unit = document.getElementById('f-storage').value; document.getElementById('storage-fee-wrap').style.display = on && unit ? '' : 'none';
+    const tk = document.getElementById('storage-taken'); tk.style.display = 'none';
+    if (on && unit) {
+      const check = (items) => { const me = (document.getElementById('f-tenant').value || '').trim().toLowerCase().split(/\s+/).pop();
+        const hit = (items || []).find(i => i.current && String(i.storageUnit || '') === unit && !(me && String(i.tenant || '').toLowerCase().includes(me)));
+        if (hit) { tk.textContent = 'Storage unit ' + unit + ' is already on ' + hit.tenant + '\u2019s lease (' + hit.property + '). Pick another, or end theirs first.'; tk.style.display = ''; } };
+      if (window.__bookForStorage) check(window.__bookForStorage);
+      else fetch('/api/renewals?key=' + encodeURIComponent(staffKey())).then(r => r.ok ? r.json() : {}).then(j => { window.__bookForStorage = j.items || []; check(window.__bookForStorage); }).catch(() => {});
+    }
+  }
   // Property on the lease form: either the picked property shown as one line, or the typed address. Not both.
   function syncAddrUI() {
     const ps = document.getElementById('f-property-select'); if (!ps || !document.getElementById('f-addr-summary')) return;
