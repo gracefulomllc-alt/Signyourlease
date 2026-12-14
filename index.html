@@ -2287,8 +2287,26 @@
     const due = cur ? cur.due(c, t) : null;
     const openSet = new Set(Array.from(document.querySelectorAll('.tr-step[open]')).map(d => d.dataset.step));
     const keepScroll = window.__trKeep ? window.scrollY : 0;
+    const trSettingsHtml = `        <div class="card" style="padding:1.1rem 1.25rem;">
+          <div class="section-label" style="margin-top:0;">&#9993; Email reminders</div>
+          <p class="hint" style="margin-top:0;">Turn on reminders step by step with the &#9993; box inside each step. They go out around 7 a.m. on the day shown.</p>
+          <div class="field"><label>Send reminders to</label><input type="text" id="tr-to" value="${esc(t.reminders.to || '')}" placeholder="you@example.com, partner@example.com"></div>
+          <div class="btn-row" style="margin-top:0.4rem;flex-wrap:wrap;"><button class="btn btn-ghost" id="tr-test">Send a test email</button></div>
+          <div id="tr-test-out"></div>
+          <label class="checkbox-row" style="margin-top:0.8rem;"><input type="checkbox" id="tr-garnish" ${t.garnish ? 'checked' : ''}><span><strong>Add the money step:</strong> collect what they owe by garnishing wages<br><span class="hint">Only works if the judgment includes money.</span></span></label>
+        </div>
+`;
+    const trEndHtml = `        <div class="card" style="margin-top:1rem;">
+          <div class="section-label" style="margin-top:0;${t.closed ? '' : 'color:#A8372D;'}">${t.closed ? 'Case closed' : 'No longer evicting?'}</div>
+          <p class="hint" style="margin-top:0;">${t.closed ? 'This case is in <strong>Past</strong> evictions with its dates and case number.' : 'When it\'s over (paid, moved out, sheriff move-out, worked it out, or started by mistake), cancel it here. It moves to <strong>Past</strong> evictions with its dates and case number, and reminders stop.'}</p>
+          ${t.closed ? '' : `<button class="btn" style="color:#A8372D;border-color:#E9B8B2;width:100%;" onclick="endEviction('${esc(c.id)}')">Cancel this eviction</button>`}
+          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-ghost" style="color:#A8372D;font-size:0.85rem;" id="tr-remove">Remove this checklist</button></div>
+        </div>
+`;
+    if (!window.__trAll) return renderTrackFocus(c, { all, cur, doneN, trSettingsHtml, trEndHtml });
     app.innerHTML = header() + `
       <button class="step-back" onclick="openCase('${esc(c.id)}')">&larr; ${esc(c.tenantName)}'s file</button>
+      <div class="btn-row" style="justify-content:flex-end;margin:0 0 0.4rem;"><button class="btn btn-ghost" onclick="window.__trAll=false;renderTrack(window.__case)">&#9654; One step at a time</button></div>
       <div style="max-width:720px;margin:0 auto;">
         <h1 style="margin-bottom:0.2rem;">Eviction steps</h1>
         <p class="subhead" style="margin-bottom:0.8rem;">${esc(trWho(c))} &middot; ${esc(c.propertyLine || '')}${trF(t, 'caseNumber') ? ' &middot; Case ' + esc(trF(t, 'caseNumber')) : ''}</p>
@@ -2298,26 +2316,76 @@
           : cur ? `<div class="tr-next"><span class="tr-tag">Up next &middot; step ${all.indexOf(cur) + 1} of ${all.length}</span><strong style="display:block;font-size:1.25rem;margin-top:0.35rem;">${esc(cur.title)}</strong>${due ? `<p style="margin:0.25rem 0 0;">${esc(due.label)}: <strong>${esc(trDate(due.iso))}</strong></p>` : ''}
               ${TR_PHASE[cur.id] ? `<button class="btn btn-primary" style="margin-top:0.7rem;" onclick="askStart('${TR_PHASE[cur.id]}')">Answer the questions for this step</button>` : ''}</div>`
           : `<div class="tr-next" style="border-color:#256B45;background:#E7F4EC;"><strong>Every step is checked off.</strong> Close the case when you're done.</div>`}
-        <div class="card" style="padding:1.1rem 1.25rem;">
-          <div class="section-label" style="margin-top:0;">&#9993; Email reminders</div>
-          <p class="hint" style="margin-top:0;">Turn on reminders step by step with the &#9993; box inside each step. They go out around 7 a.m. on the day shown.</p>
-          <div class="field"><label>Send reminders to</label><input type="text" id="tr-to" value="${esc(t.reminders.to || '')}" placeholder="you@example.com, partner@example.com"></div>
-          <div class="btn-row" style="margin-top:0.4rem;flex-wrap:wrap;"><button class="btn btn-ghost" id="tr-test">Send a test email</button></div>
-          <div id="tr-test-out"></div>
-          <label class="checkbox-row" style="margin-top:0.8rem;"><input type="checkbox" id="tr-garnish" ${t.garnish ? 'checked' : ''}><span><strong>Add the money step:</strong> collect what they owe by garnishing wages<br><span class="hint">Only works if the judgment includes money.</span></span></label>
-        </div>
+        ${trSettingsHtml}
         ${all.map((s, i) => trStepHtml(c, s, i, cur)).join('')}
-        <div class="card" style="margin-top:1rem;">
-          <div class="section-label" style="margin-top:0;${t.closed ? '' : 'color:#A8372D;'}">${t.closed ? 'Case closed' : 'No longer evicting?'}</div>
-          <p class="hint" style="margin-top:0;">${t.closed ? 'This case is in <strong>Past</strong> evictions with its dates and case number.' : 'When it\'s over (paid, moved out, sheriff move-out, worked it out, or started by mistake), cancel it here. It moves to <strong>Past</strong> evictions with its dates and case number, and reminders stop.'}</p>
-          ${t.closed ? '' : `<button class="btn" style="color:#A8372D;border-color:#E9B8B2;width:100%;" onclick="endEviction('${esc(c.id)}')">Cancel this eviction</button>`}
-          <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-ghost" style="color:#A8372D;font-size:0.85rem;" id="tr-remove">Remove this checklist</button></div>
-        </div>
+        ${trEndHtml}
         <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control. Talk to a Colorado eviction attorney if anything is unclear.</p>
       </div>`;
     if (openSet.size) document.querySelectorAll('.tr-step').forEach(d => { if (openSet.has(d.dataset.step) && !d.classList.contains('done')) d.open = true; });
     if (window.__trKeep) { window.scrollTo(0, keepScroll); window.__trKeep = false; } else window.scrollTo(0, 0);
     bindTrack(c);
+  }
+  // One step per screen: what to do now, why, the papers, then "I did it" moves on to the next step.
+  function renderTrackFocus(c, o) {
+    const t = c.track; const all = o.all; const cur = o.cur;
+    if (window.__trFor !== c.id) { window.__trFor = c.id; window.__trIdx = null; }
+    let idx = window.__trIdx != null ? window.__trIdx : (cur ? all.indexOf(cur) : all.length - 1);
+    if (window.__trWasCur != null && cur && window.__trIdx === window.__trWasCur && trStepDone(c, all[window.__trWasCur]) && all.indexOf(cur) > window.__trWasCur) {
+      idx = all.indexOf(cur); trToast('Step done. Next: ' + cur.title);
+    }
+    idx = Math.max(0, Math.min(all.length - 1, idx)); window.__trIdx = idx; window.__trWasCur = cur ? all.indexOf(cur) : null;
+    const s = all[idx]; const done = trStepDone(c, s); const isCur = s === cur; const due = s.due(c, t); const items = trItems(c, s);
+    const late = due && !done && due.iso < todayISO() && s.id !== 'wait';
+    const waitOver = s.id === 'wait' && due && due.iso < todayISO() && !done;
+    const dots = all.map((x, i) => `<button type="button" class="trf-dot${trStepDone(c, x) ? ' ok' : ''}${i === idx ? ' on' : ''}" data-trf-go="${i}" title="${esc(x.title)}" aria-label="Step ${i + 1}: ${esc(x.title)}">${trStepDone(c, x) ? '&#10003;' : i + 1}</button>`).join('');
+    const stepHtml = trStepHtml(c, s, idx, s).replace('<details class="tr-step', '<details open class="tr-step trf-step');
+    app.innerHTML = header() + `
+      <style>.trf-dots{display:flex;flex-wrap:wrap;gap:0.35rem;margin:0.6rem 0 1rem;} .trf-dot{width:2.2rem;height:2.2rem;border-radius:50%;border:2px solid var(--line);background:#fff;font-weight:700;color:var(--ink-soft);cursor:pointer;font-size:0.95rem;}
+        .trf-dot.ok{background:#E7F4EC;border-color:#256B45;color:#256B45;} .trf-dot.on{border-color:var(--brass);box-shadow:0 0 0 3px rgba(201,150,46,0.35);color:var(--ink);}
+        .trf-step > summary{pointer-events:none;} .trf-step > summary .tr-tag{display:none;}
+        .trf-do{background:#FFF8EA;border:2px solid var(--brass);border-radius:14px;padding:1rem 1.15rem;margin-bottom:0.9rem;}
+        .trf-nav{display:grid;grid-template-columns:1fr 2fr;gap:0.6rem;margin:1rem 0;} .trf-nav .btn{font-size:1.05rem;padding:0.85rem;}</style>
+      <button class="step-back" onclick="openCase('${esc(c.id)}')">&larr; ${esc(c.tenantName)}'s file</button>
+      <div style="max-width:720px;margin:0 auto;">
+        <h1 style="margin-bottom:0.15rem;">Eviction: step ${idx + 1} of ${all.length}</h1>
+        <p class="subhead" style="margin-bottom:0.2rem;">${esc(trWho(c))} &middot; ${esc(c.propertyLine || '')}${trF(t, 'caseNumber') ? ' &middot; Case ' + esc(trF(t, 'caseNumber')) : ''}</p>
+        <div class="trf-dots">${dots}</div>
+        ${t.closed ? `<div class="tr-next" style="border-color:#256B45;background:#E7F4EC;"><strong style="font-size:1.15rem;">Case closed</strong><p style="margin:0.3rem 0 0;">${esc(t.closed.why)} &middot; ${esc(trDate(t.closed.date))}.</p></div>` : ''}
+        <div class="trf-do">
+          <div style="font-size:0.85rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${done ? '#256B45' : isCur ? '#8A5A00' : 'var(--slate)'};">${done ? '&#10003; Done' : isCur ? 'Do this now' : 'Coming up later'}</div>
+          <div style="font-size:1.45rem;font-weight:800;line-height:1.25;margin:0.2rem 0;">${esc(s.title)}</div>
+          ${due ? `<div style="font-size:1.1rem;${late ? 'color:var(--danger);font-weight:700;' : ''}">&#128197; ${esc(due.label)}: <strong>${esc(trDate(due.iso))}</strong>${late ? ' &mdash; this date has passed' : ''}</div>${waitOver ? '<div style="color:#256B45;font-weight:700;margin-top:0.3rem;">The deadline has passed. If they didn&rsquo;t pay or move out, check the box below and go to the next step.</div>' : ''}` : ''}
+          ${items.length ? `<div class="hint" style="margin:0.35rem 0 0;">${items.filter(it => (t.checks || {})[s.id + '.' + it.id]).length} of ${items.length} things checked off below</div>` : ''}
+          ${isCur && TR_PHASE[s.id] ? `<button class="btn btn-primary" style="margin-top:0.7rem;width:100%;font-size:1.05rem;" onclick="askStart('${TR_PHASE[s.id]}')">Answer the questions and fill the court papers</button>` : ''}
+        </div>
+        ${stepHtml}
+        ${!t.closed && !done && items.length ? `<button class="btn btn-primary" id="trf-done" style="width:100%;font-size:1.15rem;padding:1rem;margin-top:0.4rem;">&#10003; I did this step &mdash; go to the next one</button>` : ''}
+        <div class="trf-nav">
+          <button class="btn btn-ghost" id="trf-prev" ${idx === 0 ? 'disabled' : ''}>&larr; Back a step</button>
+          <button class="btn ${done ? 'btn-primary' : 'btn-ghost'}" id="trf-next" ${idx === all.length - 1 ? 'disabled' : ''}>${done ? 'Next step' : 'Look at the next step'} &rarr;</button>
+        </div>
+        <div class="btn-row" style="justify-content:center;flex-wrap:wrap;"><button class="btn btn-ghost" onclick="window.__trAll=true;renderTrack(window.__case)">See all steps on one page</button></div>
+        <details style="margin-top:1rem;"><summary style="cursor:pointer;font-weight:600;padding:0.6rem 0;">More: email reminders, collecting the money, ending this eviction</summary>
+          ${o.trSettingsHtml}${o.trEndHtml}</details>
+        <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control.</p>
+      </div>`;
+    window.scrollTo(0, 0);
+    bindTrack(c);
+    const go = (i) => { window.__trIdx = i; window.__trWasCur = null; renderTrack(c); };
+    document.querySelectorAll('[data-trf-go]').forEach(b => b.addEventListener('click', () => go(+b.dataset.trfGo)));
+    document.getElementById('trf-prev').addEventListener('click', () => go(idx - 1));
+    document.getElementById('trf-next').addEventListener('click', () => go(idx + 1));
+    const dn = document.getElementById('trf-done');
+    if (dn) dn.addEventListener('click', () => {
+      // must-fill boxes (dates, case number) stay with the person; checkboxes get ticked
+      if (s.outcome && !t.outcome) { const oc = document.querySelector('.trf-step [data-tr-out]'); if (oc) { oc.scrollIntoView({ behavior: 'smooth', block: 'center' }); } trToast('Pick what happened in court first.', true); return; }
+      const empty = Array.from(document.querySelectorAll('.trf-step [data-tr-f]')).filter(x => x.type !== 'checkbox' && x.required && !x.value.trim());
+      if (empty.length) { empty[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); empty[0].focus(); empty[0].classList.add('rn-miss'); showReqMsg(empty[0], 'Fill this in first.'); return; }
+      items.forEach(it => { if (!(t.checks || {})[s.id + '.' + it.id]) t.checks[s.id + '.' + it.id] = todayISO(); });
+      trSave(c);
+      const nxt = trCurrent(c); window.__trIdx = nxt ? all.indexOf(nxt) : idx; window.__trWasCur = null;
+      trToast(nxt ? 'Step done. Next: ' + nxt.title : 'Every step is done.'); renderTrack(c);
+    });
   }
   window.renderTrack = renderTrack;
   function trRedraw(c) { window.__trKeep = true; renderTrack(c); }
