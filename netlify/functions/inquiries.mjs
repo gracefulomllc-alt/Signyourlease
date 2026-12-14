@@ -1,5 +1,6 @@
 import { getStore } from '@netlify/blobs';
 import { randomBytes } from 'node:crypto';
+import { addNotice } from '../lib/notices.mjs';
 
 // Rent / buy inquiries from the website's property map.
 // POST (public): save one inquiry. GET ?key: list (staff). POST {key, action:'delete'|'done', id}: staff.
@@ -47,6 +48,7 @@ export default async (req) => {
     if (!d.name || (!d.phone && !d.email)) return json({ error: 'Please give your name and a phone number or email.' }, 400);
     if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return json({ error: 'That email address doesn\'t look right.' }, 400);
     await store.setJSON(d.id, d);
+    await addNotice({ kind: 'inquiry', title: 'New inquiry from ' + d.name + (d.interest === 'buy' ? ' (to buy)' : ''), detail: (d.property ? d.property + ' \u00b7 ' : '') + [d.phone, d.email].filter(Boolean).join(' \u00b7 ') + (d.message ? ' \u00b7 \u201c' + d.message.slice(0, 140) + '\u201d' : ''), link: '#/inquiries' });
     return json({ ok: true });
   }
   return json({ error: 'method not allowed' }, 405);

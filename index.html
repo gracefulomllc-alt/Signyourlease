@@ -602,7 +602,7 @@
   async function loadShortLease(id) {
     app.innerHTML = header(true) + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading your lease&hellip;</p>`;
     try {
-      const resp = await fetch('/api/lease?id=' + encodeURIComponent(id));
+      const resp = await fetch('/api/lease?id=' + encodeURIComponent(id) + (landlordAuthed() ? '&who=staff' : ''));
       if (resp.status === 410) {
         app.innerHTML = header(true) + `<div class="banner banner-brass">This lease link has expired. Please ask your landlord to send a new one.</div>`;
         return;
@@ -4678,7 +4678,7 @@
     document.querySelectorAll('.ap-item').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; b.querySelector('span').textContent = 'Opening…';
       try {
-        const r = await fetch('/api/lease?id=' + encodeURIComponent(b.dataset.id));
+        const r = await fetch('/api/lease?id=' + encodeURIComponent(b.dataset.id) + '&who=staff');
         if (!r.ok) throw 0;
         const d = JSON.parse(await r.text());
         if (d.tenantSignerName) { alert('This tenant already signed.'); b.disabled = false; return; }
@@ -4927,11 +4927,59 @@
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
           <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>Dashboard</small></span></a>
-          ${authed ? `<a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a>` : '<span></span>'}
+          ${authed ? `<span style="display:flex;justify-content:flex-end;align-items:center;gap:0.9rem;"><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
     bar.style.display = '';
+    if (authed) refreshBell();
+  }
+  // ---- notifications (lease signed, link opened, inquiry, lease change)
+  let __notices = { at: 0, items: [] };
+  async function loadNotices(force) {
+    if (!force && Date.now() - __notices.at < 30000) return __notices.items;
+    try { const r = await fetch('/api/notices?key=' + encodeURIComponent(staffKey())); if (r.ok) __notices = { at: Date.now(), items: (await r.json()).items || [] }; } catch (e) {}
+    return __notices.items;
+  }
+  async function refreshBell(force) {
+    const items = await loadNotices(force); const n = items.filter(x => !x.read).length; const b = document.getElementById('ow-bell-n');
+    if (b) { b.style.display = n ? '' : 'none'; b.textContent = n > 99 ? '99+' : String(n); }
+    const card = document.getElementById('ow-notecard'); if (card) { card.innerHTML = noticeCardHtml(items); wireNotices(card); }
+  }
+  window.refreshBell = refreshBell;
+  setInterval(() => { if (document.getElementById('ow-bell-n') && document.visibilityState === 'visible') refreshBell(true); }, 60000);
+  const NOTE_IC = { signed: '&#9997;&#65039;', change: '&#9998;', inquiry: '&#128233;', opened: '&#128065;' };
+  const noteAgo = (t) => { const m = Math.round((Date.now() - t) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' hour' + (h === 1 ? '' : 's') + ' ago'; return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' at ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+  function noticeRow(n) {
+    return `<div class="ow-row" style="display:flex;gap:0.8rem;align-items:flex-start;${n.read ? 'opacity:0.65;' : 'border-left:6px solid #C9962E;'}">
+      <span style="font-size:1.5rem;line-height:1.2;flex:none;">${NOTE_IC[n.kind] || '&#128276;'}</span>
+      <span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.12rem;">${esc(n.title)}</strong>${n.detail ? `<span class="ow-sub">${esc(n.detail)}</span>` : ''}<span class="ow-sub" style="font-size:0.9rem;">${esc(noteAgo(n.at))}</span>
+        <span style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.45rem;">${n.link ? `<button class="btn" data-nt-open="${esc(n.id)}" data-nt-link="${esc(n.link)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Open</button>` : ''}
+        ${n.read ? '' : `<button class="btn" data-nt-clear="${esc(n.id)}" style="font-size:0.95rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:700;">&#10003; Clear</button>`}</span></span></div>`;
+  }
+  function noticeCardHtml(items) {
+    const un = items.filter(x => !x.read);
+    if (!un.length) return '';
+    return `<div class="ow-sec">&#128276; New for you (${un.length})</div>${un.slice(0, 4).map(noticeRow).join('')}
+      ${un.length > 4 ? `<button class="btn ow-big" style="background:#fff;border:1.5px solid #C9962E;color:#6E1F2F;font-weight:700;" onclick="goHash('#/owner/notices')">See all ${un.length}</button>` : ''}`;
+  }
+  function wireNotices(root) {
+    (root || document).querySelectorAll('[data-nt-clear]').forEach(b => b.addEventListener('click', async (e) => { e.preventDefault(); b.disabled = true;
+      await fetch('/api/notices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'clear', id: b.dataset.ntClear }) }).catch(() => {});
+      await refreshBell(true); if (location.hash === '#/owner/notices') owNotices(); }));
+    (root || document).querySelectorAll('[data-nt-open]').forEach(b => b.addEventListener('click', async (e) => { e.preventDefault();
+      fetch('/api/notices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'clear', id: b.dataset.ntOpen }) }).catch(() => {}); __notices.at = 0; goHash(b.dataset.ntLink); }));
+  }
+  async function owNotices() {
+    const items = await loadNotices(true); const un = items.filter(x => !x.read), rd = items.filter(x => x.read);
+    const body = `<p style="font-size:1.1rem;margin-top:0;">Leases signed, lease changes signed, signing links opened, and website inquiries. Tap <strong>Clear</strong> when you&rsquo;ve seen one.</p>
+      ${un.length ? `<button class="btn ow-big ow-gold-btn" id="nt-all">&#10003; Clear all ${un.length}</button>` : ''}
+      <div class="ow-sec">New (${un.length})</div>${un.map(noticeRow).join('') || '<p class="hint" style="text-align:center;font-size:1.05rem;">Nothing new. You&rsquo;re all caught up.</p>'}
+      ${rd.length ? `<div class="ow-sec">Cleared</div>${rd.slice(0, 40).map(noticeRow).join('')}` : ''}`;
+    app.innerHTML = owShell('Notifications', body); window.scrollTo(0, 0);
+    wireNotices();
+    const all = document.getElementById('nt-all'); if (all) all.addEventListener('click', async () => { all.disabled = true; await fetch('/api/notices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'clear-all' }) }).catch(() => {}); await refreshBell(true); owNotices(); });
+    refreshBell();
   }
   const OW_CREST_BIG = `<svg width="64" height="64" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="21.5" stroke="#E8C478" stroke-width="1.6"/><circle cx="24" cy="24" r="18" stroke="#E8C478" stroke-width="0.8" opacity="0.6"/><path d="M14 30l3-12 7 7 7-7 3 12z" stroke="#F1D58E" stroke-width="1.8" stroke-linejoin="round" fill="rgba(232,196,120,0.15)"/><circle cx="17" cy="16" r="1.8" fill="#F1D58E"/><circle cx="24" cy="23" r="1.8" fill="#F1D58E"/><circle cx="31" cy="16" r="1.8" fill="#F1D58E"/><path d="M14 33h20" stroke="#F1D58E" stroke-width="1.8" stroke-linecap="round"/></svg>`;
   setTimeout(() => { if (!document.getElementById('ow-css')) document.head.insertAdjacentHTML('beforeend', OW_CSS); }, 0);
@@ -5036,6 +5084,7 @@
           <span class="ow-lb-s">Every tenant's lease: who's renting, rent, when it ends, and the signed PDF</span>
           <span class="ow-lb-row"><span><b>${leases.length}</b>current</span><span><b>${expiring.length}</b>ending soon</span><span><b>${pastDue.length}</b>month to month</span>${noPdf ? `<span><b>${noPdf}</b>need PDF</span>` : ''}</span>
           <span class="ow-lb-go">Open the leases page &rarr;</span></a>
+        <div id="ow-notecard">${noticeCardHtml(__notices.items)}</div>
         <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
         <div class="ow-sec">Add something</div>
@@ -5088,6 +5137,7 @@
           <div class="btn-row" style="flex-wrap:wrap;"><button class="btn ow-gold-btn" id="ow-change">Change code</button><button class="btn btn-ghost" id="ow-lock">Lock dashboard on this device</button></div>
         </div>
       </div>`;
+    wireNotices(document.getElementById('ow-notecard')); refreshBell(true);
     window.scrollTo(0, 0);
     document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); setOwnerMode(false); goHash(''); });
     document.getElementById('ow-change').addEventListener('click', async function () {
@@ -5205,6 +5255,7 @@
     if (path === 'upload') return owUploadPick(book);
     if (path === 'remind-new') return owRemind(od, null);
     if (path === 'people') return owPeople(od);
+    if (path === 'notices') return owNotices();
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
   }

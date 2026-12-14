@@ -2,6 +2,7 @@ import { getStore } from '@netlify/blobs';
 import { randomBytes } from 'node:crypto';
 import { ARCHIVE_STORE, archiveIfComplete } from '../lib/archive-lib.mjs';
 import { fixFields } from '../lib/rename.mjs';
+import { addNotice } from '../lib/notices.mjs';
 
 const EXPIRY_DAYS = 30;
 const MAX_BYTES = 6 * 1024 * 1024; // 6 MB ceiling to keep photos sane
@@ -48,6 +49,14 @@ export default async (req, context) => {
     }
     // Fully signed leases are also kept permanently in the archive (without ID photos / pay stubs)
     try { await archiveIfComplete(getStore({ name: ARCHIVE_STORE, consistency: 'strong' }), JSON.parse(body)); } catch (e) { /* archive is best-effort */ }
+    // Owner notifications: the tenant signed, the lease is fully signed
+    try {
+      const d = JSON.parse(body); const who = [d.tenantName, d.tenantName2].filter(Boolean).join(' and ') || 'The tenant';
+      const where = (d.propertyAddress || '') + (d.unitLabel ? ', ' + d.unitLabel : '');
+      const ref = String(d.propertyAddress || '') + '|' + String(d.unitLabel || '') + '|' + String(d.tenantName || '') + '|' + String(d.startDate || '');
+      if (d.tenantSignerName && d.landlordSignerName) await addNotice({ kind: 'signed', title: 'Lease fully signed: ' + who, detail: where + (d.startDate ? ' \u00b7 starts ' + (() => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.startDate); return m ? ['January','February','March','April','May','June','July','August','September','October','November','December'][+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d.startDate; })() : ''), link: '#/archive', once: 'done|' + ref });
+      else if (d.tenantSignerName) await addNotice({ kind: 'signed', title: who + ' signed the lease', detail: where + ' \u00b7 now it needs the landlord\u2019s signature', link: '#/status/' + id, once: 'tenant|' + ref });
+    } catch (e) { /* best-effort */ }
     return new Response(JSON.stringify({ id, expiresAt }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 
@@ -73,6 +82,8 @@ export default async (req, context) => {
       return new Response(JSON.stringify({ error: 'expired' }), { status: 410, headers: { ...cors, 'Content-Type': 'application/json' } });
     }
     let text = entry.data;
+    // First time a tenant's signing link is opened (unsigned leases only)
+    try { if (url.searchParams.get('who') !== 'staff') { const d0 = JSON.parse(text); if (!d0.tenantSignerName) await addNotice({ kind: 'opened', title: ([d0.tenantName, d0.tenantName2].filter(Boolean).join(' and ') || 'A tenant') + ' opened the lease link', detail: (d0.propertyAddress || '') + (d0.unitLabel ? ', ' + d0.unitLabel : '') + ' \u00b7 not signed yet', link: '', once: 'open|' + id }); } } catch (e) {}
     // Street renamed (Troy Ave -> Thunderwolf Dr): update leases nobody has signed yet. Signed ones stay as signed.
     try {
       const d = JSON.parse(text);

@@ -5,6 +5,7 @@ import { getStore } from '@netlify/blobs';
 import { randomBytes } from 'node:crypto';
 import { ARCHIVE_STORE, ID_STORE } from '../lib/archive-lib.mjs';
 import { IMPORT_STORE } from '../lib/lease-book.mjs';
+import { addNotice } from '../lib/notices.mjs';
 
 const STAFF_CODES = ['1208', '6040'];
 const STORE = 'addenda';
@@ -58,6 +59,7 @@ export default async (req) => {
     if (t) {
       const f = await findByToken(t); if (!f) return json({ error: 'not found' }, 404);
       if (f.ad.status === 'canceled') return json({ error: 'canceled' }, 410);
+      if (!f.me.signedAt && f.me.role !== 'landlord') await addNotice({ kind: 'opened', title: (f.me.name || 'A tenant') + ' opened the lease change link', detail: (f.ad.title || 'Lease change') + (f.ad.property ? ' \u00b7 ' + f.ad.property : '') + ' \u00b7 not signed yet', link: '#/addendum/' + f.ad.id, once: 'addo|' + t });
       return json(publicView(f.ad, f.me));
     }
     if (!STAFF_CODES.includes(url.searchParams.get('key') || '')) return json({ error: 'unauthorized' }, 401);
@@ -103,6 +105,7 @@ export default async (req) => {
       if (!s(sig.name) || !sig.agree) return json({ error: 'name and agreement are required' }, 400);
       me.sig = { name: s(sig.name, 120), image: /^data:image\//.test(sig.image || '') && sig.image.length < 400000 ? sig.image : '', attest: !!sig.attest };
       me.signedAt = Date.now(); me.ua = s(req.headers.get('user-agent'), 200);
+      await addNotice({ kind: 'change', title: (me.name || 'A tenant') + ' signed the lease change: ' + (ad.title || 'change'), detail: ad.property || '', link: '#/addendum/' + ad.id, once: 'adds|' + ad.id + '|' + me.token });
       await finishIfDone(ad);
       await store.setJSON('a:' + ad.id, ad);
       return json({ ok: true, status: ad.status });
@@ -159,7 +162,8 @@ export default async (req) => {
   return json({ error: 'unknown action' }, 400);
 
   async function finishIfDone(a) {
-    if (a.signers.every(x => x.signedAt)) { a.status = 'complete'; a.completedAt = Date.now(); await applyToLease(a).catch(() => {}); }
+    if (a.signers.every(x => x.signedAt)) { a.status = 'complete'; a.completedAt = Date.now(); await applyToLease(a).catch(() => {});
+      await addNotice({ kind: 'change', title: 'Lease change signed by everyone: ' + (a.title || 'change'), detail: a.property || '', link: '#/addendum/' + a.id, once: 'addc|' + a.id }); }
   }
 };
 export const config = { path: '/api/addenda' };
