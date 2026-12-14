@@ -5825,6 +5825,7 @@
         <a class="tp-act gold" href="#/owner/tenant-notice/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant-notice/${encodeURIComponent(p.pid)}');return false;"><span>&#128220;</span>Make a notice</a>
         <a class="tp-act" href="#/owner/tenant-log/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant-log/${encodeURIComponent(p.pid)}');return false;"><span>&#43;</span>Add to history</a>
       </div>
+      <button class="btn ow-big tp-noprint" style="margin-top:0.6rem;background:#fff;border:1.5px solid #C9962E;color:#6E1F2F;font-weight:700;" onclick="leaseForTenant('${esc(p.pid)}')">&#128196; Start a lease for ${esc(tpFirst(names[0]))} &mdash; name, phone, email, and address filled in</button>
       <div class="ow-card tp-noprint" id="tp-compose" style="display:none;margin-top:0.8rem;">
         <div style="font-size:1.25rem;font-weight:700;color:#5E1626;" id="tp-c-title">Send a message</div>
         ${n > 1 ? `<div class="field"><label for="tp-c-who">To</label><select id="tp-c-who">${names.map((x, i) => `<option value="${i}">${esc(x)}</option>`).join('')}</select></div>` : ''}
@@ -6953,6 +6954,7 @@ ${steps(0, LL_STEPS)}
         </div>
         <div class="card">
           <div class="section-label">Tenant</div>
+          <div id="tp-fillnote" style="display:none;background:#EEF7F0;border:1px solid #A9D3B6;border-radius:8px;padding:0.55rem 0.8rem;margin-bottom:0.75rem;font-size:0.95rem;"></div>
           <div class="field-grid">
             <div class="field"><label>Full name</label><input type="text" id="f-tenant" placeholder="Kevin Copeland" required></div>
             <div class="field"><label>Phone</label><input type="tel" id="f-phone" placeholder="(719) 555-0100"></div>
@@ -7148,6 +7150,12 @@ ${steps(0, LL_STEPS)}
       }
     });
     syncAddrUI(); syncStorageUI();
+    // Contact info on file follows the tenant into the lease (only fills empty boxes)
+    const tpFill = () => fillLeaseFromProfile();
+    document.getElementById('f-property-select').addEventListener('change', () => setTimeout(tpFill, 0));
+    document.getElementById('f-address').addEventListener('change', tpFill);
+    document.getElementById('f-tenant').addEventListener('change', tpFill);
+    setTimeout(() => { if (window.__leaseFromTenant) startLeaseFromProfile(window.__leaseFromTenant); else tpFill(); }, 0);
     ['f-storage'].forEach(id => document.getElementById(id).addEventListener('change', syncStorageUI));
     document.getElementById('f-address').addEventListener('input', syncStorageUI);
     document.getElementById('f-property-select').addEventListener('change', () => setTimeout(syncStorageUI, 0));
@@ -8952,6 +8960,36 @@ ${steps(3, TN_STEPS)}
   let receiptRows = [{ label: 'Rent (prorated)', amount: '' }];
   let receiptDraft = null;
 
+  // ---- tenant profile -> lease form
+  let __tpCache = null;
+  async function tpProfiles() { if (__tpCache && Date.now() - __tpCache.at < 60000) return __tpCache.list; try { const l = await tpLoad(); __tpCache = { at: Date.now(), list: l }; return l; } catch (e) { return []; } }
+  async function fillLeaseFromProfile(forced) {
+    const g = (id) => document.getElementById(id); if (!g('f-tenant')) return;
+    const addr = (g('f-address').value || '') + ' ' + (g('f-unit').value || ''); const typed = g('f-tenant').value.trim();
+    if (!forced && !addr.trim()) return;
+    const list = await tpProfiles(); const nA = tpNorm(addr); const last = tpLast(typed);
+    let p = forced || null;
+    if (!p) { const here = list.filter(x => { const a = tpNorm(x.property); return a && (a === nA || a.replace(/unit/g, '') === nA.replace(/unit/g, '')); });
+      p = (last ? here.find(x => tpNames(x).some(n => tpLast(n) === last)) : null) || (!typed ? (here.find(x => x.current) || here[0]) : null); }
+    if (!p) return;
+    const names = tpNames(p), ph = (p.phones || []), em = (p.emails || []); const filled = [];
+    const put = (id, v, label) => { const el = g(id); if (el && !el.value.trim() && v) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); filled.push(label); } };
+    put('f-tenant', names[0], 'name'); put('f-phone', ph[0], 'phone'); put('f-email', em[0], 'email');
+    if (names[1] || ph[1] || em[1]) { const t2 = g('tenant2-fields'); if (t2) { t2.style.display = ''; const b = g('toggle-tenant2'); if (b) b.textContent = '\u2212 Remove second tenant'; }
+      put('f-tenant2', names[1], 'second tenant'); put('f-phone2', ph[1], 'second phone'); put('f-email2', em[1], 'second email'); }
+    const note = g('tp-fillnote');
+    if (filled.length && note) { note.style.display = ''; note.innerHTML = '&#10003; Filled in from ' + esc(names.join(' and ')) + '&rsquo;s tenant profile: ' + filled.map(esc).join(', ') + '. Change anything that&rsquo;s different for this lease.'; }
+  }
+  // "Start a lease" from a tenant profile: pick their property, then fill their info
+  function startLeaseFromProfile(p) {
+    window.__leaseFromTenant = null;
+    const ps = document.getElementById('f-property-select'); const nA = tpNorm(p.property);
+    const ix = PROPERTIES.findIndex(x => !x.home && tpNorm(x.street + ' ' + (x.unit || '')) === nA);
+    if (ps && ix >= 0) { ps.value = String(ix); ps.dispatchEvent(new Event('change', { bubbles: true })); }
+    else if (ps) { ps.value = '__manual__'; ps.dispatchEvent(new Event('change', { bubbles: true })); const parts = String(p.property).split(','); document.getElementById('f-address').value = parts[0].trim(); document.getElementById('f-unit').value = (parts[1] || '').trim(); document.getElementById('f-cityzip').value = p.cityZip || ''; syncAddrUI(); }
+    setTimeout(() => fillLeaseFromProfile(p), 50);
+  }
+  window.leaseForTenant = (pid) => { tpProfiles().then(list => { const p = list.find(x => x.pid === pid); if (!p) return; window.__leaseFromTenant = p; landlordDraft = null; goHash('#/new'); }); };
   // Pueblo storage units 1-4: offered only on Pueblo leases
   const isPuebloAddr = (a) => /^(2043 East 4th Street|2045 East 4th Street|411 Thunderwolf Dr)/i.test(String(a || '').trim());
   function storageOn() { const a = document.getElementById('f-address'); return !!(a && isPuebloAddr(a.value)); }
