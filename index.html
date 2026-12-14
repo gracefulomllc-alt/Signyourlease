@@ -5213,18 +5213,29 @@
     const groups = {}; propHolders().forEach(h => { const o = (recs[h.slug] || {}).recordOwner || h.p.entity || 'No owner set'; (groups[o] = groups[o] || []).push(h); });
     const removed = (od.props && od.props.removed) || [];
     const body = `
-      <p style="font-size:1.1rem;margin-top:0;">Every property, grouped by who owns it. Tap one to see or change its records.</p>
+      <p style="font-size:1.1rem;margin-top:0;">Every property, grouped by who owns it. Tap one to see its photos and records.</p>
+      <input class="tp-search" id="op-q" type="search" placeholder="Search an address, owner, city, or tenant" autocomplete="off" style="width:100%;font-size:1.15rem;padding:0.85rem 1rem;border:1.5px solid #E1C37E;border-radius:12px;background:#fff;margin-bottom:0.8rem;">
       <button class="btn ow-big ow-gold-btn" onclick="goHash('#/owner/prop-new')">&#43; Add a property</button>
       ${Object.keys(groups).sort().map(o => `
         <div class="ow-llc"><strong>${esc(o)}</strong>${owIsCo(o) ? `<button class="btn" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;" onclick="goHash('#/owner/llc/${encodeURIComponent(o)}')">LLC details</button>` : ''}</div>
         ${groups[o].map(h => { const p = h.p; const sl = h.slug; const r = recs[sl] || {}; const iss = issues.filter(i => i.slug === sl);
           const cur = book.filter(i => i.current); const ls = h.units.map(u => cur.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || '')))).filter(Boolean);
-          return `<a class="ow-row" href="#/owner/prop/${sl}" onclick="goHash('#/owner/prop/${sl}');return false;"><strong>${esc(h.name)}</strong>
+          const cov = propCover(od.docs, ['p:' + sl].concat(h.group ? h.units.map(u => 'p:' + propSlug(u)) : []));
+          const q = (h.name + ' ' + (h.detail || '') + ' ' + propCity(p) + ' ' + o + ' ' + ls.map(x => x.tenant).join(' ')).toLowerCase();
+          return `<a class="ow-row op-row" data-q="${esc(q)}" href="#/owner/prop/${sl}" onclick="goHash('#/owner/prop/${sl}');return false;" style="display:flex;flex-direction:row;gap:0.85rem;align-items:flex-start;">
+            ${cov ? `<img src="${photoUrl(cov.id)}" alt="" loading="lazy" style="flex:none;width:96px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #E6CFA5;">` : `<span style="flex:none;width:96px;height:72px;border-radius:8px;background:#F4EDE2;display:flex;align-items:center;justify-content:center;font-size:1.6rem;color:#C9B48F;">&#127968;</span>`}
+            <span style="min-width:0;flex:1;display:block;"><strong>${esc(h.name)}</strong>
             <span class="ow-sub">${h.group ? esc(h.detail) + ' &middot; ' + ls.length + ' of ' + h.units.length + ' units rented' : esc(propCity(p)) + (ls[0] ? ' &middot; ' + esc(ls[0].tenant) : ' &middot; No lease on file')}</span>
             ${iss.map(i => `<span class="ow-flag">&#9888; ${esc(i.msg)}</span>`).join('')}
-            ${r.insRenews ? `<span class="ow-ok">Insurance renews ${esc(fmtDate(r.insRenews))}</span>` : `<span class="ow-sub" style="margin-top:0.3rem;">No insurance date yet</span>`}</a>`; }).join('')}`).join('')}
+            ${r.insRenews ? `<span class="ow-ok">Insurance renews ${esc(fmtDate(r.insRenews))}</span>` : `<span class="ow-sub" style="margin-top:0.3rem;">No insurance date yet</span>`}</span></a>`; }).join('')}`).join('')}
+      <p class="hint" id="op-none" style="display:none;text-align:center;font-size:1.05rem;">No property matches that.</p>
       ${removed.length ? `<div class="ow-sec">Removed properties</div>${removed.map(sl => { const p = BASE_PROPERTIES.find(x => propSlug(x) === sl); return p ? `<div class="ow-row" style="opacity:0.8;"><strong>${esc(p.street)}${p.unit ? ', ' + esc(p.unit) : ''}</strong><button class="btn" style="margin-top:0.5rem;font-size:1rem;border:1px solid #C9962E;" data-restore="${sl}">Put it back</button></div>` : ''; }).join('')}` : ''}`;
     app.innerHTML = owShell('Properties and LLCs', body); window.scrollTo(0, 0);
+    const oq = document.getElementById('op-q');
+    oq.addEventListener('input', () => { const v = oq.value.trim().toLowerCase(); let n = 0;
+      document.querySelectorAll('.op-row').forEach(r => { const show = !v || v.split(/\s+/).every(w => r.dataset.q.includes(w)); r.style.display = show ? 'flex' : 'none'; if (show) n++; });
+      document.querySelectorAll('.ow-llc').forEach(g => { let el = g.nextElementSibling, any = false; while (el && el.classList.contains('op-row')) { if (el.style.display !== 'none') any = true; el = el.nextElementSibling; } g.style.display = any ? '' : 'none'; });
+      document.getElementById('op-none').style.display = n ? 'none' : ''; });
     document.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; b.textContent = 'Putting back…';
       try { const j = await ownerPost({ action: 'prop-restore', slug: b.dataset.restore }); applyOwnerProps(j.props); trToast('Property put back.'); route(); } catch (e) { b.disabled = false; b.textContent = 'Try again'; } }));
   }
@@ -5305,6 +5316,7 @@
       ${owMoneyBox(h, r, pfrOf(od, h), curB)}
       <p class="error-text" id="pr-err" style="display:none;"></p>
       <button class="btn ow-big ow-gold-btn" id="pr-save">Save</button>
+      ${owPhotosHtml('p:' + slug, propPhotos(od.docs, ['p:' + slug].concat(h.group ? h.units.map(u => 'p:' + propSlug(u)) : [])))}
       <div id="ow-docs-wrap">${owDocsHtml('p:' + slug, h.group ? { ...od.docs, ['p:' + slug]: [...((od.docs || {})['p:' + slug] || []), ...h.units.flatMap(u => (od.docs || {})['p:' + propSlug(u)] || [])] } : od.docs)}</div>
       <div class="ow-sec">Remove</div>
       <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
@@ -5331,6 +5343,7 @@
       if (res.kind === 'mortgage') { const nm = document.getElementById('pm-none'); if (nm) nm.checked = false; if (F.escrow) { const t2 = document.getElementById('pr-tax'); if (t2 && !t2.value) { t2.value = 'escrow'; t2.classList.add('ow-filled'); out.push('Taxes paid by escrow'); } } }
       return out; }, (docs) => { od.docs = od.docs || {}; od.docs['p:' + slug] = docs; document.getElementById('ow-docs-wrap').innerHTML = owDocsHtml('p:' + slug, od.docs); wireDocDeletes('p:' + slug, () => route()); });
     wireDocDeletes('p:' + slug, () => route());
+    wireOwPhotos('p:' + slug, () => route());
     document.querySelectorAll('[data-beds]').forEach(b => b.addEventListener('click', () => { document.getElementById('pr-beds').value = b.dataset.beds; document.querySelectorAll('[data-beds]').forEach(x => x.classList.toggle('on', x === b)); }));
     document.getElementById('pr-del').addEventListener('click', () => ownerConfirm({ body: `This removes <strong>${esc(h.name)}</strong>${h.group ? ' and all ' + h.units.length + ' of its units' : ''} from the property lists. Its leases, receipts and eviction files stay. You can put it back later from Properties and LLCs.`, yes: 'Yes, remove it',
       onNo: () => owProp(od, book, slug), onYes: async () => { let j; for (const u of h.units) j = await ownerPost({ action: 'prop-remove', slug: propSlug(u) }); applyOwnerProps(j.props); trToast('Property removed.'); goHash('#/owner/props'); } }));
@@ -5429,8 +5442,45 @@
     return { mime: 'image/jpeg', data: cv.toDataURL('image/jpeg', 0.82).split(',')[1] };
   }
   const DOC_KIND = { insurance: 'Insurance', mortgage: 'Mortgage statement', tax: 'Tax bill', deed: 'Deed', llc: 'Secretary of State record' };
+  // ---- property photos (stored with the property's papers, shown as a gallery; one is the main photo)
+  const photoUrl = (id) => '/api/ownerdata?key=' + encodeURIComponent(staffKey()) + '&doc=' + encodeURIComponent(id);
+  function propPhotos(docs, scopes) { const out = []; (scopes || []).forEach(sc => ((docs || {})[sc] || []).forEach(d => { if (d.kind === 'Photo') out.push(d); })); return out.sort((a, b) => (b.cover ? 1 : 0) - (a.cover ? 1 : 0) || a.at - b.at); }
+  window.propCover = (docs, scopes) => (propPhotos(docs, scopes)[0] || null);
+  function owPhotosHtml(scope, photos) {
+    return `<div class="ow-sec">Photos</div><div class="ow-card" id="ow-photos" data-scope="${esc(scope)}">
+      ${photos.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0.6rem;margin-bottom:0.8rem;">
+        ${photos.map((d, i) => `<div style="position:relative;border-radius:10px;overflow:hidden;border:${i === 0 ? '3px solid #C9962E' : '1px solid #E6CFA5'};background:#F4EDE2;">
+          <img src="${photoUrl(d.id)}" alt="${esc(d.name)}" loading="lazy" data-ph-view="${esc(d.id)}" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;cursor:zoom-in;">
+          ${i === 0 ? '<span style="position:absolute;top:6px;left:6px;background:#C9962E;color:#3E0F1A;font-weight:700;font-size:0.8rem;padding:2px 8px;border-radius:999px;">Main photo</span>' : ''}
+          <div style="display:flex;gap:0.3rem;padding:0.35rem;">
+            ${i === 0 ? '' : `<button class="btn" data-ph-cover="${esc(d.id)}" style="flex:1;font-size:0.85rem;padding:0.35rem;border:1px solid #C9962E;background:#fff;">Make main</button>`}
+            <button class="btn" data-ph-del="${esc(d.id)}" data-ph-name="${esc(d.name)}" style="flex:1;font-size:0.85rem;padding:0.35rem;border:1px solid #E9B8B2;background:#fff;color:#8F2B3D;">Remove</button></div></div>`).join('')}</div>`
+        : '<p style="margin-top:0;font-size:1.05rem;">No photos yet. Add the outside of the house first &mdash; it becomes the main photo on the property list and the Portfolio.</p>'}
+      <label class="btn ow-gold-btn" style="display:block;text-align:center;font-size:1.1rem;padding:0.9rem;cursor:pointer;position:relative;">&#128247; Add photos<input type="file" id="ow-phfile" accept="image/*" multiple style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+      <div id="ow-phstat" class="hint" style="display:none;margin-top:0.6rem;font-size:1.02rem;"></div></div>`;
+  }
+  function showPhoto(id, name) {
+    const v = document.createElement('div'); v.id = 'ph-viewer';
+    v.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,8,10,0.9);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0.8rem;';
+    v.innerHTML = `<button class="btn" style="position:absolute;top:0.8rem;right:0.8rem;background:#C9962E;color:#3E0F1A;border:none;font-weight:700;">&#10005; Close</button><img src="${photoUrl(id)}" alt="${esc(name || '')}" style="max-width:100%;max-height:88vh;border-radius:10px;">`;
+    v.addEventListener('click', () => v.remove()); document.body.appendChild(v);
+  }
+  window.showPhoto = showPhoto;
+  function wireOwPhotos(scope, refresh) {
+    const inp = document.getElementById('ow-phfile'); if (!inp) return;
+    document.querySelectorAll('[data-ph-view]').forEach(im => im.addEventListener('click', () => showPhoto(im.dataset.phView, im.alt)));
+    inp.addEventListener('change', async () => {
+      const files = Array.from(inp.files || []); if (!files.length) return; const st = document.getElementById('ow-phstat'); st.style.display = ''; let ok = 0;
+      for (let i = 0; i < files.length; i++) { st.textContent = 'Adding photo ' + (i + 1) + ' of ' + files.length + '…';
+        try { const pl = await docPayload(files[i]); await ownerPost({ action: 'doc-add', scope, name: files[i].name.replace(/\.(heic|png|webp)$/i, '.jpg') || 'Photo', kind: 'Photo', mime: pl.mime, data: pl.data }); ok++; } catch (e) {} }
+      trToast(ok === files.length ? (ok === 1 ? 'Photo added.' : ok + ' photos added.') : ok + ' of ' + files.length + ' added. Try the rest again.', ok !== files.length); refresh();
+    });
+    document.querySelectorAll('[data-ph-cover]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; try { await ownerPost({ action: 'doc-cover', scope, id: b.dataset.phCover }); trToast('Main photo set.'); refresh(); } catch (e) { b.disabled = false; } }));
+    document.querySelectorAll('[data-ph-del]').forEach(b => b.addEventListener('click', () => ownerConfirm({ body: 'Remove the photo &ldquo;' + esc(b.dataset.phName) + '&rdquo;? It can&rsquo;t be undone.', yes: 'Yes, remove it', onNo: () => route(),
+      onYes: async () => { await ownerPost({ action: 'doc-delete', scope, id: b.dataset.phDel }); trToast('Photo removed.'); route(); } })));
+  }
   function owDocsHtml(scope, docs) {
-    const list = (docs || {})[scope] || [];
+    const list = ((docs || {})[scope] || []).filter(d => d.kind !== 'Photo');
     return `<div class="ow-sec">Documents</div><div class="ow-card" id="ow-docs">
       ${list.length ? list.slice().reverse().map(d => `<div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.65rem 0;border-bottom:1px solid #EFE2CC;">
         <div style="min-width:0;"><strong style="display:block;font-size:1.05rem;word-break:break-word;">${esc(d.name)}</strong><span class="hint" style="margin:0;">${esc(d.kind || 'Document')} &middot; added ${esc(fmtDate(isoOf(new Date(d.at))))}</span></div>
@@ -6475,6 +6525,7 @@
 
       return `<div class="card" style="padding:0.85rem 1rem;${r.lease && r.lease.endDate && r.lease.daysLeft < 0 ? 'border-left:3px solid var(--danger);' : ''}">
         <div style="display:flex;gap:0.75rem;align-items:flex-start;">
+          ${(() => { const cv = propCover((pfCache.od || {}).docs, ['p:' + r.slug].concat(r.group ? r.units.map(x => 'p:' + propSlug(x.u)) : [])); return cv ? `<img src="${photoUrl(cv.id)}" alt="" loading="lazy" onclick="showPhoto('${esc(cv.id)}')" style="flex:none;width:88px;height:66px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;">` : ''; })()}
           <div style="flex:1 1 auto;min-width:0;">
             <div style="font-weight:700;">${esc(r.p.street)}${r.p.unit ? ' · ' + esc(r.p.unit) : ''}</div>
             <div class="hint" style="margin:0;">${r.group ? esc(r.detail) : esc(propCity(r.p))} · ${r.p.entity ? esc(r.p.entity) : '<span style="color:var(--danger);">Owner not set yet</span>'}</div>

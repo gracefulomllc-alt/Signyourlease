@@ -151,8 +151,14 @@ export default async (req) => {
     const id = Math.random().toString(36).slice(2, 12);
     await store.set('file:' + id, bytes);
     const docs = await getJ(store, 'docs', {});
-    docs[scope] = (docs[scope] || []).concat({ id, name: str(b.name, 120) || 'document', mime, size: bytes.length, kind: str(b.kind, 60), at: Date.now() }).slice(-60);
+    docs[scope] = (docs[scope] || []).concat({ id, name: str(b.name, 120) || 'document', mime, size: bytes.length, kind: str(b.kind, 60), at: Date.now() }).slice(-120);
     await store.setJSON('docs', docs); return json({ ok: true, id, docs: docs[scope] });
+  }
+  if (b.action === 'doc-cover') { // the property's main photo
+    const docs = await getJ(store, 'docs', {}); let hit = false;
+    for (const sc of Object.keys(docs)) for (const d of docs[sc] || []) { if (d.kind === 'Photo' && (sc === b.scope || (docs[sc] || []).some(x => x.id === b.id))) { if (d.id === b.id) { d.cover = true; hit = true; } else delete d.cover; } }
+    if (!hit) return json({ error: 'not found' }, 404);
+    await store.setJSON('docs', docs); return json({ ok: true, docs });
   }
   if (b.action === 'doc-delete') {
     const scope = str(b.scope, 90); const id = String(b.id || ''); if (!okId(id)) return json({ error: 'bad id' }, 400);
