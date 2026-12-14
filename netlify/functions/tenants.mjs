@@ -47,6 +47,7 @@ export default async (req) => {
       const m = r.metadata || {};
       return new Response(r.data, { headers: { 'Content-Type': m.mime || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + String(m.name || 'file').replace(/[^\w. -]/g, '_') + '"', 'Cache-Control': 'private, no-store' } });
     }
+    await runMigration(store);
     return json({ profiles: await buildProfiles(store) });
   }
 
@@ -135,6 +136,25 @@ export default async (req) => {
   }
   return json({ error: 'unknown action' }, 400);
 };
+
+// One-time tenant list from the owner (kept in the TENANTS_MIGRATE setting on Netlify, not in this public code).
+// Adds a profile for each unit unless a current lease or profile already covers that address.
+async function runMigration(store) {
+  let m; try { m = JSON.parse((typeof Netlify !== 'undefined' && Netlify.env && Netlify.env.get('TENANTS_MIGRATE')) || process.env.TENANTS_MIGRATE || 'null'); } catch (e) { return; }
+  if (!m || !m.id || !Array.isArray(m.add)) return;
+  const done = await getJ(store, 'migrations', {}); if (done[m.id]) return;
+  const book = await buildBook().catch(() => []);
+  const extra = await getJ(store, 'extra', {}); const contacts = await getJ(store, 'contacts', {});
+  const have = new Set(book.filter(i => i.current).map(i => normA(i.property)).concat(Object.values(extra).map(x => normA(x.property))));
+  for (const t of m.add) {
+    const tenant = str(t.tenant, 160), property = str(t.property, 160); if (!tenant || !property || have.has(normA(property))) continue;
+    const pid = tenancyKey({ property, tenant }); extra[pid] = { tenant, property, cityZip: str(t.cityZip, 80), addedAt: Date.now(), source: 'innago' };
+    if (t.phone || t.email) contacts[pid] = { phones: [str(t.phone, 30)], emails: [str(t.email, 120)], names: [], updatedAt: Date.now() };
+    have.add(normA(property));
+  }
+  await store.setJSON('extra', extra); await store.setJSON('contacts', contacts);
+  done[m.id] = Date.now(); await store.setJSON('migrations', done);
+}
 
 async function buildProfiles(store) {
   const [book, contacts, log, extra, ov, hidden] = await Promise.all([buildBook().catch(() => []), getJ(store, 'contacts', {}), getJ(store, 'log', []), getJ(store, 'extra', {}), getJ(store, 'overrides', {}), getJ(store, 'hidden', {})]);
