@@ -6305,7 +6305,7 @@
     let tRent = 0, tPay = 0, tBal = 0, tVal = 0, occupied = 0;
     let totalUnits = 0;
     rows.forEach(r => {
-      totalUnits += r.units.filter(u => !u.home).length;
+      if (!r.p.home) totalUnits += r.units.length; // a primary home is not a rental unit
       r.units.forEach(x => { if (x.lease) { occupied++; tRent += parseFloat(x.lease.rent) || 0; } });
       const l = pfLoan(r.rec);
       if (r.rec && r.rec.payment) tPay += parseFloat(r.rec.payment) || 0;
