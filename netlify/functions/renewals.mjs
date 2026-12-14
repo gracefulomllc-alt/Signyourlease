@@ -10,6 +10,31 @@ const IMPORT_FIELDS = ['tenantName', 'tenantName2', 'tenantPhone', 'tenantEmail'
 const PLATFORMS = ['rocketlawyer', 'innago', 'paper', 'other', ''];
 const clean = (d) => { const o = {}; IMPORT_FIELDS.forEach(k => { if (d[k] != null) o[k] = String(d[k]).slice(0, 400); }); return o; };
 
+// One-time lease terms from the owner's rent roll (kept in the LEASES_MIGRATE setting on Netlify, not in this public code).
+// Per unit: a lease signed in Lease Desk is left alone; an uploaded lease for the same tenant gets the rent and dates;
+// anything else becomes a new lease record.
+async function runLeaseMigration(imported) {
+  let m; try { m = JSON.parse((typeof Netlify !== 'undefined' && Netlify.env && Netlify.env.get('LEASES_MIGRATE')) || process.env.LEASES_MIGRATE || 'null'); } catch (e) { return; }
+  if (!m || !m.id || !Array.isArray(m.leases)) return;
+  const marks = getStore({ name: 'migrations', consistency: 'strong' });
+  const done = (await marks.get('leases', { type: 'json' }).catch(() => null)) || {};
+  if (done[m.id]) return;
+  const nm = (x) => String(x || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  const last = (x) => { const w = String(x || '').split(/\s+and\s+/i)[0].trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
+  const book = await buildBook().catch(() => []);
+  for (const raw of m.leases) {
+    const L = clean(raw); if (!L.tenantName || !L.propertyAddress) continue;
+    const prop = nm(L.propertyAddress + ' ' + (L.unitLabel || ''));
+    const here = book.filter(i => i.current && nm(i.property) === prop);
+    if (here.some(i => i.source === 'leasedesk')) continue;
+    const same = here.find(i => i.key.startsWith('i:') && last(i.tenant) === last(L.tenantName));
+    const id = same ? same.key.slice(2) : 'innago-' + prop.slice(0, 30);
+    const prev = await imported.get(id, { type: 'json' }).catch(() => null);
+    await imported.setJSON(id, { ...(prev || {}), ...L, id, hasPdf: !!(prev && prev.hasPdf), uploadedAt: (prev && prev.uploadedAt) || Date.now() });
+  }
+  done[m.id] = Date.now(); await marks.setJSON('leases', done);
+}
+
 export default async (req) => {
   const url = new URL(req.url);
   const imported = getStore({ name: IMPORT_STORE, consistency: 'strong' });
@@ -22,6 +47,7 @@ export default async (req) => {
       if (!buf) return json({ error: 'not found' }, 404);
       return new Response(buf, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="lease.pdf"' } });
     }
+    await runLeaseMigration(imported);
     const id = url.searchParams.get('id');
     if (id) {
       const [src, raw] = [id.slice(0, 1), id.slice(2)];
