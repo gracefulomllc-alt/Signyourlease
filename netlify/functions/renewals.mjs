@@ -19,7 +19,7 @@ async function runLeaseMigration(imported) {
   const marks = getStore({ name: 'migrations', consistency: 'strong' });
   const done = (await marks.get('leases', { type: 'json' }).catch(() => null)) || {};
   if (done[m.id]) return;
-  const nm = (x) => String(x || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  const nm = (x) => String(x || '').toLowerCase().replace(/\btroy\s+ave(nue)?\b\.?/g, 'thunderwolf dr').replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
   const last = (x) => { const w = String(x || '').split(/\s+and\s+/i)[0].trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
   const book = await buildBook().catch(() => []);
   for (const raw of m.leases) {

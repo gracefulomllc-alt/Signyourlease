@@ -5697,7 +5697,7 @@
   }
   // ======================= TENANT PROFILES (owner dashboard) =======================
   // One profile per tenancy: who they are, how to reach them, and everything sent or done, newest first.
-  const tpNorm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  const tpNorm = (s) => String(s || '').toLowerCase().replace(/\btroy\s+ave(nue)?\b\.?/g, 'thunderwolf dr').replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
   const tpLast = (s) => { const w = String(s || '').trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
   function tenantPid(property, tenant) { return tpNorm(property) + '|' + tpLast(String(tenant || '').split(' and ')[0]); }
   window.tenantPid = tenantPid;
@@ -6430,7 +6430,7 @@
   // the last statement you typed in.
   const pfCache = { recs: null, book: null };
   const pfSlug = (p) => (p.street + ' ' + (p.unit || '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-  const pfNorm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+  const pfNorm = (s) => String(s || '').toLowerCase().replace(/\btroy\s+ave(nue)?\b\.?/g, 'thunderwolf dr').replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
 
   function pfMonthsBetween(fromISO, toISO) {
     if (!fromISO || !toISO) return 0;
@@ -6829,7 +6829,7 @@
         put('lender', F.lender, 'lender'); put('bal', n2(F.balance), 'balance'); put('baldate', F.balanceDate, 'statement date'); put('rate', F.rate, 'interest rate'); put('pay', n2(F.payment), 'monthly payment'); put('esc', n2(F.escrow), 'escrow'); put('extra', n2(F.extra), 'extra principal');
       }
       refresh();
-      const normA2 = (x) => String(x || '').toLowerCase().replace(/\b(road|rd|street|st|avenue|ave|drive|dr|court|ct|lane|ln|circle|cir)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+      const normA2 = (x) => String(x || '').toLowerCase().replace(/\btroy\s+ave(nue)?\b\.?/g, 'thunderwolf dr').replace(/\b(road|rd|street|st|avenue|ave|drive|dr|court|ct|lane|ln|circle|cir)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
       const mismatch = F.propertyAddress && !normA2(r.p.street + ' ' + (r.p.unit || '')).startsWith(normA2(F.propertyAddress).slice(0, 8)) && !r.units.some(u => normA2(u.street).startsWith(normA2(F.propertyAddress).slice(0, 8)));
       say(res.kind === 'mortgage' ? (filled.length ? '<strong>Read it.</strong> Filled in: ' + filled.map(esc).join(', ') + '. Check the gold boxes' + (filled.length < 6 ? ' and type in anything it missed' : '') + ', then tap <strong>Save</strong>.' : 'This looks like a loan statement, but I couldn&rsquo;t find the numbers in it. Type them in, then tap Save.')
         : 'That doesn&rsquo;t look like a loan statement, so nothing was filled in. Try a clearer photo or the PDF from the lender&rsquo;s website.', res.kind !== 'mortgage' || !filled.length);

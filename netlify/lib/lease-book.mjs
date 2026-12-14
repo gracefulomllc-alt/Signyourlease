@@ -7,7 +7,7 @@ export const IMPORT_STORE = 'imported-leases';
 export const RENEW_STORE = 'renewals';
 export const SETTINGS_STORE = 'settings';
 
-const norm = (s) => String(s || '').toLowerCase().replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+const norm = (s) => String(s || '').toLowerCase().replace(/\btroy\s+ave(nue)?\b\.?/g, 'thunderwolf dr').replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|court|ct|circle|cir|road|rd|boulevard|blvd)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
 const lastName = (s) => { const w = String(s || '').trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
 export const tenancyKey = (it) => norm(it.property) + '|' + lastName((it.tenant || '').split(' and ')[0]);
 
