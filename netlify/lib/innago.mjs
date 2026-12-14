@@ -1,0 +1,142 @@
+// Innago Open API (read only). Keys live in the INNAGO_KEYS env var (never in code):
+//   [{"name":"Graceful Om","clientId":"...","clientSecret":"...","apiKey":"..."}, ...]
+// One entry per Innago login. Pulls properties, units + their tenants, this month's and last month's
+// payments, and open maintenance tickets into one snapshot in Blobs.
+import { getStore } from '@netlify/blobs';
+
+const ID = 'https://api-my.innago.com/identity/connect/token';
+const API = 'https://api-my.innago.com/openapi';
+const store = () => getStore('innago');
+
+export function innagoAccounts() {
+  try { const a = JSON.parse(process.env.INNAGO_KEYS || '[]'); return Array.isArray(a) ? a.filter(x => x && x.clientId && x.clientSecret && x.apiKey) : []; } catch (e) { return []; }
+}
+const slug = (s) => String(s || 'acct').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+async function tokenFor(acct) {
+  const st = store(); const k = 'token:' + slug(acct.name || acct.clientId);
+  const cur = await st.get(k, { type: 'json' }).catch(() => null);
+  if (cur && cur.access && cur.exp > Date.now() + 120000) return cur.access;
+  const form = (o) => new URLSearchParams(o).toString();
+  const call = async (body) => {
+    const r = await fetch(ID, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'x-api-key': acct.apiKey }, body: form(body) });
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) {}
+    if (!r.ok || !j || !j.access_token) throw new Error('Innago sign-in failed (' + r.status + ')' + (j && (j.error_description || j.error) ? ': ' + (j.error_description || j.error) : ''));
+    return j;
+  };
+  let j = null;
+  if (cur && cur.refresh && cur.refreshExp > Date.now()) {
+    try { j = await call({ refresh_token: cur.refresh, client_id: acct.clientId, client_secret: acct.clientSecret, grant_type: 'refresh_token' }); } catch (e) { j = null; }
+  }
+  if (!j) j = await call({ username: acct.clientId, password: acct.clientSecret, client_id: acct.clientId, client_secret: acct.clientSecret, grant_type: 'password' });
+  const rec = { access: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, refresh: j.refresh_token || (cur && cur.refresh) || '', refreshExp: j.refresh_token ? Date.now() + 29 * 86400000 : (cur && cur.refreshExp) || 0 };
+  await st.setJSON(k, rec);
+  return rec.access;
+}
+
+async function api(acct, tok, path) {
+  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json' } });
+  const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) {}
+  if (!r.ok) { const msg = j && j.error && j.error.errorMessage; const e = new Error(path.split('?')[0] + ' → ' + r.status + (msg ? ' ' + msg : '')); e.status = r.status; throw e; }
+  return j && 'data' in j ? j.data : j;
+}
+// First array found in a response object (field names vary between endpoints)
+const arr = (d, names) => { if (Array.isArray(d)) return d; if (!d) return []; for (const n of names) if (Array.isArray(d[n])) return d[n]; for (const v of Object.values(d)) if (Array.isArray(v)) return v; return []; };
+const pages = (d) => { const p = d && (d.pagingModel || d.paging); return p ? (p.pageCount || 1) : 1; };
+const pick = (o, ...ks) => { for (const k of ks) if (o && o[k] != null && o[k] !== '') return o[k]; return ''; };
+const addr = (a) => !a ? '' : typeof a === 'string' ? a : [a.line1 || a.addressLine1 || a.address1 || a.street, a.line2 || a.addressLine2].filter(Boolean).join(' ');
+const keysOf = (o) => (o && typeof o === 'object' ? Object.keys(o).slice(0, 40) : []);
+
+async function pool(items, n, fn) { const out = new Array(items.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k], k).catch(e => ({ __err: e.message })); } })); return out; }
+
+function denverYM(offset = 0) {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  let y = +p.find(x => x.type === 'year').value, m = +p.find(x => x.type === 'month').value + offset;
+  while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; }
+  return { y, m };
+}
+
+async function syncAccount(acct) {
+  const t0 = Date.now(); const out = { name: acct.name || 'Innago', properties: [], payments: [], maintenance: [], errors: [], shape: {} };
+  const tok = await tokenFor(acct);
+  // properties
+  let pg = 1, total = 1; const props = [];
+  do { const d = await api(acct, tok, '/v1/properties?pageNumber=' + pg); if (pg === 1) out.shape.properties = keysOf(d); const list = arr(d, ['properties']); if (pg === 1 && list[0]) out.shape.property = keysOf(list[0]); props.push(...list); total = pages(d); pg++; } while (pg <= total && pg < 20);
+  // units + tenants of each unit
+  await pool(props.filter(p => !p.isArchived), 4, async (p) => {
+    const puid = pick(p, 'propertyUid', 'uid', 'id');
+    const P = { uid: puid, name: pick(p, 'name', 'propertyName'), address: addr(p.address), city: (p.address && (p.address.city || '')) || '', units: [] };
+    out.properties.push(P);
+    let units = [];
+    try { const d = await api(acct, tok, '/v1/properties/' + puid + '/units'); units = arr(d, ['units']); if (units[0] && !out.shape.unit) out.shape.unit = keysOf(units[0]); } catch (e) { out.errors.push(e.message); }
+    await pool(units, 4, async (u) => {
+      const uuid = pick(u, 'unitUid', 'propertyUnitUid', 'uid', 'id');
+      const U = { uid: uuid, name: pick(u, 'name', 'unitName', 'unitNumber'), rent: pick(u, 'rent', 'rentAmount', 'monthlyRent'), tenants: [] };
+      P.units.push(U);
+      try {
+        const d = await api(acct, tok, '/v1/properties/' + puid + '/units/' + uuid);
+        if (!out.shape.unitDetail) out.shape.unitDetail = keysOf(d);
+        const ts = arr(d, ['tenants']); if (ts[0] && !out.shape.tenant) out.shape.tenant = keysOf(ts[0]);
+        if (d && d.unit && !U.rent) U.rent = pick(d.unit, 'rent', 'rentAmount', 'monthlyRent');
+        U.tenants = ts.map(t => ({ uid: pick(t, 'tenantUid', 'userUid', 'uid', 'id'), first: pick(t, 'firstName', 'userFirstName'), last: pick(t, 'lastName', 'userLastName'), email: pick(t, 'email', 'userEmail', 'emailAddress'), phone: String(pick(t, 'phoneNumber', 'phone', 'mobileNumber')).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1') }));
+      } catch (e) { out.errors.push(e.message); }
+    });
+  });
+  // payments for this month and last month, per property
+  for (const off of [0, -1]) {
+    const { y, m } = denverYM(off);
+    await pool(out.properties, 3, async (P) => {
+      let pg = 1, total = 1;
+      do {
+        let d; try { d = await api(acct, tok, `/v1/payments?DueInYear=${y}&DueInMonth=${m}&PropertyUid=${P.uid}&PageNumber=${pg}`); } catch (e) { out.errors.push(e.message); break; }
+        const rows = arr(d, ['payments', 'list', 'paymentResponseModel']);
+        if (rows[0] && !out.shape.paymentRow) out.shape.paymentRow = keysOf(rows[0]);
+        for (const r of rows) {
+          const pays = arr(r.payments || r.paymentDetails || r.paymentInfoResponseModel || [], []);
+          if (pays[0] && !out.shape.payment) out.shape.payment = keysOf(pays[0]);
+          const ten = r.tenant || r.tenantInfo || {};
+          out.payments.push({
+            y, m, property: P.uid,
+            unit: pick(r, 'unitUid', 'propertyUnitUid') || pick(r.unit || {}, 'unitUid', 'uid'), unitName: pick(r, 'unitName', 'propertyUnitName') || pick(r.unit || {}, 'name'),
+            tenant: pick(r, 'tenantUid', 'userUid') || pick(ten, 'tenantUid', 'userUid', 'uid'), tenantName: [pick(r, 'tenantFirstName', 'firstName') || pick(ten, 'firstName'), pick(r, 'tenantLastName', 'lastName') || pick(ten, 'lastName')].filter(Boolean).join(' '),
+            total: +pick(r, 'totalPayment', 'totalAmount') || pays.filter(p => !/reject|revers/i.test(String(p.paymentStatus || ''))).reduce((t, p) => t + (+p.amount || 0), 0),
+            due: +pick(r, 'totalDue', 'amountDue', 'invoiceAmount', 'rentAmount') || 0,
+            items: pays.slice(0, 12).map(p => ({ date: String(p.paymentDate || '').slice(0, 10), amount: +p.amount || 0, status: String(p.paymentStatus || ''), mode: String(p.paymentMode || ''), cat: String(p.paymentCategory || '') })),
+          });
+        }
+        total = pages(d); pg++;
+      } while (pg <= total && pg < 10);
+    });
+  }
+  // open maintenance (new, old, reopened)
+  try {
+    let pg = 1, total = 1;
+    do {
+      const d = await api(acct, tok, '/v2/maintenances?Statuses=1&Statuses=2&Statuses=4&PageNumber=' + pg);
+      const list = arr(d, ['maintenances', 'list', 'items']); if (list[0] && !out.shape.maintenance) out.shape.maintenance = keysOf(list[0]);
+      for (const x of list) out.maintenance.push({
+        uid: pick(x, 'maintenanceUid', 'uid', 'id'), title: pick(x, 'maintenanceTicketName', 'ticketName', 'title', 'name'), desc: String(pick(x, 'description')).slice(0, 400),
+        status: String(pick(x, 'status', 'maintenanceStatus', 'statusName')), urgent: !!(x.isUrgent), category: String(pick(x, 'maintenanceCategory', 'category', 'categoryName')),
+        property: pick(x, 'propertyUid') || pick(x.property || {}, 'propertyUid'), propertyName: pick(x, 'propertyName') || pick(x.property || {}, 'name'),
+        unitName: pick(x, 'unitName', 'propertyUnitName') || pick(x.unit || {}, 'name'), tenantName: [pick(x, 'tenantFirstName', 'firstName'), pick(x, 'tenantLastName', 'lastName')].filter(Boolean).join(' ') || pick(x, 'tenantName'),
+        created: String(pick(x, 'createdDate', 'createdOn', 'requestedDate', 'dateCreated')).slice(0, 10),
+      });
+      total = pages(d); pg++;
+    } while (pg <= total && pg < 10);
+  } catch (e) { out.errors.push(e.message); }
+  out.ms = Date.now() - t0;
+  return out;
+}
+
+export async function runInnagoSync() {
+  const accts = innagoAccounts();
+  const snap = { at: Date.now(), accounts: [] };
+  for (const a of accts) {
+    try { snap.accounts.push(await syncAccount(a)); }
+    catch (e) { snap.accounts.push({ name: a.name || 'Innago', error: e.message, properties: [], payments: [], maintenance: [], errors: [] }); }
+  }
+  if (!accts.length) snap.error = 'No Innago keys are set up yet.';
+  await store().setJSON('snapshot', snap);
+  return snap;
+}
+export async function innagoSnapshot() { return await store().get('snapshot', { type: 'json' }).catch(() => null); }

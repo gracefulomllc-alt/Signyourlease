@@ -4934,6 +4934,130 @@
     bar.style.display = '';
     if (authed) refreshBell();
   }
+
+  // ---- Innago (read only): who paid this month, who's behind, open repair requests, contact info
+  let __inn = { at: 0, snap: null, accounts: [] };
+  async function innLoad(force) {
+    if (!force && __inn.snap && Date.now() - __inn.at < 60000) return __inn;
+    try { const r = await fetch('/api/innago?key=' + encodeURIComponent(staffKey())); if (r.ok) { const j = await r.json(); __inn = { at: Date.now(), snap: j.snapshot, accounts: j.accounts || [] }; } } catch (e) {}
+    return __inn;
+  }
+  const innMonthName = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long' });
+  const innDigits = (s) => (String(s || '').match(/\d+/g) || []);
+  // Every Innago tenant with their unit, property, contact info and this month's / last month's payments
+  function innTenants(snap) {
+    const out = []; if (!snap) return out;
+    const now = new Date(); const ym = { y: +todayISO().slice(0, 4), m: +todayISO().slice(5, 7) };
+    (snap.accounts || []).forEach(a => {
+      // one entry per occupied unit: roommates share the rent
+      (a.properties || []).forEach(P => (P.units || []).forEach(U => { const tl = U.tenants || []; if (!tl.length) return;
+        const ids = tl.map(t => t.uid);
+        const mine = (a.payments || []).filter(x => (x.tenant && ids.includes(x.tenant)) || x.unit === U.uid);
+        const cur = mine.filter(x => x.y === ym.y && x.m === ym.m), prev = mine.filter(x => !(x.y === ym.y && x.m === ym.m));
+        const sum = (rows) => rows.reduce((t, x) => t + (x.total || 0), 0); const due = (rows) => Math.max(0, ...rows.map(x => x.due || 0));
+        out.push({ acct: a.name, P, U, tenants: tl, t: tl[0], name: tl.map(t => [t.first, t.last].filter(Boolean).join(' ')).filter(Boolean).join(' and '), paid: sum(cur), due: due(cur), paidPrev: sum(prev), items: cur.flatMap(x => x.items || []) });
+      }));
+    });
+    return out;
+  }
+  // Which Lease Desk tenant profile is this Innago tenant? Same street number + unit, and a matching last name when there is one.
+  function innMatch(list, it) {
+    const lasts = it.tenants.map(t => String(t.last || '').toLowerCase().trim()).filter(Boolean); const last = lasts[0] || '';
+    const num = (innDigits(it.P.address || it.P.name)[0]) || '';
+    const unitN = innDigits(it.U.name).slice(-1)[0] || '';
+    const hits = list.filter(p => {
+      const prop = String(p.property || ''); const pd = innDigits(prop);
+      if (num && pd[0] !== num) return false;
+      if (unitN && pd.length > 1 && pd[pd.length - 1] !== unitN) return false;
+      return true;
+    });
+    const byName = hits.filter(p => lasts.some(l => (tpNames(p).join(' ') + ' ' + p.tenant).toLowerCase().includes(l)));
+    return byName.find(p => p.current) || byName[0] || (!lasts.length && hits.length === 1 ? hits[0] : null) || list.find(p => last && p.current && (tpNames(p).join(' ') + ' ' + p.tenant).toLowerCase().split(/\s+/).includes(last) && unitN && innDigits(p.property).slice(-1)[0] === unitN) || null;
+  }
+  const innRent = (p) => { const l = p && ((p.leases || []).find(x => x.current) || (p.leases || [])[0]); return l ? (parseFloat(l.rent) || 0) : 0; };
+  function innOwed(it, prof) { const due = it.due || innRent(prof); return due ? Math.max(0, due - it.paid) : null; }
+  async function innagoDashCard() {
+    const box = document.getElementById('ow-innagocard'); if (!box) return;
+    const S = await innLoad(); if (!S.snap || !(S.snap.accounts || []).length) return;
+    let list = []; try { list = await tpLoad(); } catch (e) {}
+    const ts = innTenants(S.snap); const behind = ts.filter(it => { const o = innOwed(it, innMatch(list, it)); return o != null && o > 1; });
+    const tickets = (S.snap.accounts || []).reduce((t, a) => t + (a.maintenance || []).length, 0);
+    if (!behind.length && !tickets) return;
+    if (!document.getElementById('ow-innagocard')) return;
+    box.innerHTML = `<a class="ow-row" href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" style="display:block;text-decoration:none;color:inherit;border-left:6px solid #6E1F2F;">
+      <strong style="font-size:1.15rem;">&#128241; From Innago</strong>
+      <span class="ow-sub">${behind.length ? behind.length + ' unit' + (behind.length === 1 ? '' : 's') + ' not paid in full for ' + innMonthName(+todayISO().slice(0, 4), +todayISO().slice(5, 7)) : 'Everyone is paid up this month'}${tickets ? ' &middot; ' + tickets + ' open repair request' + (tickets === 1 ? '' : 's') : ''}</span></a>`;
+  }
+  async function owInnago(force) {
+    app.innerHTML = owShell('Innago', '<p style="font-size:1.1rem;">Loading what Innago has&hellip;</p>'); window.scrollTo(0, 0);
+    const S = await innLoad(force); let list = []; try { list = await tpLoad(); } catch (e) {}
+    const snap = S.snap; const ym = { y: +todayISO().slice(0, 4), m: +todayISO().slice(5, 7) }; const mon = innMonthName(ym.y, ym.m);
+    const when = snap && snap.at ? new Date(snap.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const head = `<p style="font-size:1.08rem;margin-top:0;">A read-only copy of your Innago account${S.accounts.length > 1 ? 's' : ''} (${esc(S.accounts.join(', ') || 'none set up')}). Lease Desk never changes anything in Innago. It refreshes every night${when ? `; last pulled <strong>${esc(when)}</strong>` : ''}.</p>
+      <button class="btn ow-big ow-gold-btn" id="inn-sync">&#8635; Sync now</button><p class="hint" id="inn-st" style="text-align:center;margin:0.3rem 0 0;"></p>`;
+    if (!snap) { app.innerHTML = owShell('Innago', head + '<p class="hint" style="font-size:1.05rem;">Nothing pulled yet. Tap <strong>Sync now</strong>.</p>'); innWireSync(); return; }
+    const ts = innTenants(snap).map(it => ({ ...it, prof: innMatch(list, it) })).map(it => ({ ...it, owed: innOwed(it, it.prof) }));
+    const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    const unitLbl = (it) => esc((it.P.address || it.P.name || '') + (it.U.name ? ' · ' + it.U.name : ''));
+    const row = (it) => { const o = it.owed; const bad = o != null && o > 1;
+      return `<div class="ow-row" style="${bad ? 'border-left:6px solid #C0392B;' : 'border-left:6px solid #2E7D4F;'}">
+        <strong style="display:block;font-size:1.12rem;">${unitLbl(it)}</strong>
+        <span style="display:block;font-size:1.05rem;">${esc(it.name || 'No name')}</span>
+        <span class="ow-sub">${it.paid ? 'Paid ' + money(it.paid) + ' for ' + mon : 'Nothing paid for ' + mon + ' yet'}${bad ? ` &middot; <strong style="color:#C0392B;">about ${money(o)} short</strong>` : o === 0 ? ' &middot; <strong style="color:#2E7D4F;">paid in full</strong>' : ''}${it.paidPrev ? ' &middot; last month ' + money(it.paidPrev) : ''}</span>
+        ${it.items.length ? `<span class="ow-sub" style="font-size:0.9rem;">${it.items.map(x => esc(x.date + ' ' + money(x.amount) + (x.mode ? ' ' + x.mode : '') + (x.status && !/approv/i.test(x.status) ? ' (' + x.status + ')' : ''))).join(' &middot; ')}</span>` : ''}
+        ${it.prof ? `<button class="btn" style="margin-top:0.4rem;font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;" onclick="goHash('#/owner/tenant/${encodeURIComponent(it.prof.pid)}')">Open tenant profile</button>` : '<span class="ow-sub" style="font-size:0.88rem;">No matching tenant profile in Lease Desk</span>'}</div>`; };
+    const behind = ts.filter(it => it.owed != null && it.owed > 1).sort((a, b) => b.owed - a.owed);
+    const okay = ts.filter(it => !(it.owed != null && it.owed > 1));
+    // contact info Innago has that the tenant profile is missing
+    const fills = []; ts.forEach(it => { if (!it.prof) return; const ph = (it.prof.phones || []).map(x => String(x).replace(/\D/g, '')), em = (it.prof.emails || []).map(x => String(x).toLowerCase());
+      it.tenants.forEach(t => { const needPh = t.phone && !ph.includes(t.phone), needEm = t.email && !em.includes(String(t.email).toLowerCase());
+        if (needPh || needEm) fills.push({ it: { ...it, t, name: [t.first, t.last].filter(Boolean).join(' ') }, needPh, needEm }); }); });
+    const tix = []; (snap.accounts || []).forEach(a => (a.maintenance || []).forEach(m => tix.push(m)));
+    const errs = []; (snap.accounts || []).forEach(a => { if (a.error) errs.push(a.name + ': ' + a.error); (a.errors || []).slice(0, 6).forEach(e => errs.push(a.name + ': ' + e)); });
+    const body = head + `
+      ${errs.length ? `<div class="ow-card" style="border-left:6px solid #C0392B;margin-top:0.8rem;"><strong>Innago didn&rsquo;t send everything</strong><div class="ow-sub" style="font-size:0.92rem;">${errs.map(esc).join('<br>')}</div></div>` : ''}
+      <div class="ow-sec">Not paid in full for ${esc(mon)} (${behind.length})</div>${behind.map(row).join('') || '<p class="hint" style="font-size:1.05rem;">Nobody is behind that Innago shows.</p>'}
+      <div class="ow-sec">Open repair requests (${tix.length})</div>${tix.map(m => `<div class="ow-row" style="${m.urgent ? 'border-left:6px solid #C0392B;' : ''}"><strong style="display:block;font-size:1.1rem;">${m.urgent ? '&#9888;&#65039; ' : '&#128295; '}${esc(m.title || 'Repair request')}</strong><span class="ow-sub">${esc([m.propertyName, m.unitName, m.tenantName, m.created].filter(Boolean).join(' · '))}</span>${m.desc ? `<span class="ow-sub" style="font-size:0.92rem;">${esc(m.desc)}</span>` : ''}</div>`).join('') || '<p class="hint" style="font-size:1.05rem;">No open repair requests.</p>'}
+      ${fills.length ? `<div class="ow-sec">Contact info to add (${fills.length})</div><p style="margin-top:0;">Innago has a phone or email these tenant profiles don&rsquo;t.</p>${fills.map(f => `<div class="ow-row"><strong>${esc(f.it.name)}</strong><span class="ow-sub">${esc(f.it.prof.property)}${f.needPh ? ' &middot; ' + esc(fmtPhone ? fmtPhone(f.it.t.phone) : f.it.t.phone) : ''}${f.needEm ? ' &middot; ' + esc(f.it.t.email) : ''}</span></div>`).join('')}<button class="btn ow-big ow-gold-btn" id="inn-fill">Add all to the tenant profiles</button>` : ''}
+      <div class="ow-sec">Paid up / no amount due (${okay.length})</div>${okay.map(row).join('')}
+      <details style="margin-top:1.2rem;"><summary class="hint" style="cursor:pointer;">Technical details</summary><pre style="white-space:pre-wrap;font-size:0.75rem;">${esc(JSON.stringify((snap.accounts || []).map(a => ({ name: a.name, ms: a.ms, properties: (a.properties || []).length, units: (a.properties || []).reduce((t, P) => t + (P.units || []).length, 0), tenants: innTenants({ accounts: [a] }).length, paymentRows: (a.payments || []).length, tickets: (a.maintenance || []).length, shape: a.shape, errors: a.errors })), null, 1))}</pre></details>`;
+    app.innerHTML = owShell('Innago', body); window.scrollTo(0, 0); innWireSync();
+    const fb = document.getElementById('inn-fill'); if (fb) fb.addEventListener('click', async () => { fb.disabled = true; fb.textContent = 'Adding…';
+      const byPid = new Map(); fills.forEach(f => { const k = f.it.prof.pid; if (!byPid.has(k)) byPid.set(k, { p: f.it.prof, add: [] }); byPid.get(k).add.push(f); });
+      for (const { p, add } of byPid.values()) {
+        const names = tpNames(p).slice(), phones = (p.phones || []).slice(), emails = (p.emails || []).slice();
+        add.forEach(f => { const fl = String(f.it.t.first || '').toLowerCase(); let i = names.findIndex(n => n.toLowerCase().includes(fl) && fl); if (i < 0) { i = names.length; names.push(f.it.name); }
+          if (f.needPh && !phones[i]) phones[i] = f.it.t.phone; else if (f.needPh) { names.push(f.it.name); phones[names.length - 1] = f.it.t.phone; i = names.length - 1; }
+          if (f.needEm && !emails[i]) emails[i] = f.it.t.email; });
+        for (let i = 0; i < names.length; i++) { phones[i] = phones[i] || ''; emails[i] = emails[i] || ''; }
+        await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'contact', pid: p.pid, was: { phones: p.phones, emails: p.emails }, names, phones, emails, note: p.note || '', by: 'Innago' }) }).catch(() => {});
+      }
+      owInnago();
+    });
+  }
+  function innWireSync() {
+    const b = document.getElementById('inn-sync'); if (!b) return;
+    b.addEventListener('click', async () => { b.disabled = true; const st = document.getElementById('inn-st'); if (st) st.textContent = 'Pulling from Innago… this can take up to 30 seconds.';
+      try { const r = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'sync' }) }); const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || ('Innago sync failed (' + r.status + ')')); __inn = { at: Date.now(), snap: j.snapshot, accounts: __inn.accounts }; owInnago(); }
+      catch (e) { if (st) st.textContent = e.message; b.disabled = false; } });
+  }
+  // On a tenant's profile: what Innago shows for them
+  async function tpInnagoBox(p) {
+    const box = document.getElementById('tp-innago'); if (!box) return;
+    const S = await innLoad(); if (!S.snap) return;
+    const its = innTenants(S.snap).filter(it => { const m = innMatch([p], it); return m && m.pid === p.pid; });
+    if (!its.length || !document.getElementById('tp-innago')) return;
+    const mon = innMonthName(+todayISO().slice(0, 4), +todayISO().slice(5, 7)); const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    const paid = its.reduce((t, x) => t + x.paid, 0), due = its.reduce((t, x) => t + x.due, 0) || innRent(p), owed = due ? Math.max(0, due - paid) : null;
+    const tix = []; (S.snap.accounts || []).forEach(a => (a.maintenance || []).forEach(m => { const nm = String(m.tenantName || '').toLowerCase(); if (its.some(x => x.tenants.some(t => t.last && nm.includes(String(t.last).toLowerCase())))) tix.push(m); }));
+    box.innerHTML = `<div class="ow-card" style="margin-bottom:0.9rem;border-left:6px solid ${owed != null && owed > 1 ? '#C0392B' : '#2E7D4F'};">
+      <strong style="font-size:1.1rem;">&#128241; In Innago</strong>
+      <div style="font-size:1.05rem;margin-top:0.25rem;">${paid ? 'Paid ' + money(paid) + ' for ' + mon : 'Nothing paid for ' + mon + ' yet'}${owed != null && owed > 1 ? ` &middot; <strong style="color:#C0392B;">about ${money(owed)} short</strong>` : owed === 0 ? ' &middot; <strong style="color:#2E7D4F;">paid in full</strong>' : ''}</div>
+      ${its.flatMap(x => x.tenants).map(t => `<div class="ow-sub">${esc([t.first, t.last].filter(Boolean).join(' '))}${t.phone ? ' &middot; ' + esc(fmtPhone(t.phone)) : ''}${t.email ? ' &middot; ' + esc(t.email) : ''}</div>`).join('')}
+      ${tix.length ? `<div style="margin-top:0.35rem;"><strong>Open repair requests:</strong> ${tix.map(m => esc(m.title || 'Repair')).join(', ')}</div>` : ''}
+      <a class="lk" href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" style="font-size:0.95rem;">All Innago info &rarr;</a></div>`;
+  }
   // ---- notifications (lease signed, link opened, inquiry, lease change)
   let __notices = { at: 0, items: [] };
   async function loadNotices(force) {
@@ -5085,6 +5209,7 @@
           <span class="ow-lb-row"><span><b>${leases.length}</b>current</span><span><b>${expiring.length}</b>ending soon</span><span><b>${pastDue.length}</b>month to month</span>${noPdf ? `<span><b>${noPdf}</b>need PDF</span>` : ''}</span>
           <span class="ow-lb-go">Open the leases page &rarr;</span></a>
         <div id="ow-notecard">${noticeCardHtml(__notices.items)}</div>
+        <div id="ow-innagocard"></div>
         <div class="ow-sec">Needs your attention${todo.length ? ' (' + todo.length + ')' : ''}</div>
         ${todoHtml}
         <div class="ow-sec">Add something</div>
@@ -5138,6 +5263,7 @@
         </div>
       </div>`;
     wireNotices(document.getElementById('ow-notecard')); refreshBell(true);
+    innagoDashCard();
     window.scrollTo(0, 0);
     document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); setOwnerMode(false); goHash(''); });
     document.getElementById('ow-change').addEventListener('click', async function () {
@@ -5256,6 +5382,7 @@
     if (path === 'remind-new') return owRemind(od, null);
     if (path === 'people') return owPeople(od);
     if (path === 'notices') return owNotices();
+    if (path === 'innago') return owInnago();
     if (path.startsWith('remind/')) return owRemind(od, (od.todos || []).find(t => t.id === path.slice(7)));
     goHash('#/owner');
   }
@@ -5689,6 +5816,7 @@
     const g = (title, items) => `<div class="ow-sec">${title}</div><div class="ow-grid">${items.map(([h, l, sub]) => `<a class="ow-tile" href="${h}" onclick="goHash('${h}');return false;"><span class="ow-n">${l[0]}</span><span class="ow-l">${l[1]}</span><span class="ow-s">${sub}</span></a>`).join('')}</div>`;
     const body = `<p style="font-size:1.1rem;margin-top:0;">Every tool in one place. Each one opens inside the Owner site.</p>
       ${g('Leases and tenants', [['#/owner/tenants', ['&#128100;', 'Tenants'], 'Phone, email, notices, and everything sent'], ['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
+      ${g('Innago', [['#/owner/innago', ['&#128241;', 'Innago'], 'Who paid, who\u2019s behind, repair requests']])}
       ${g('Money', [['#/receipt', ['&#43;', 'Create a receipt'], 'Rent, partial, or deposit'], ['#/receipts', ['&#36;', 'Find a receipt'], 'Every receipt by property'], ['#/portfolio', ['&#128200;', 'Portfolio'], 'Mortgages, values, what is owed']])}
       ${g('Evictions', [['#/evict', ['&#9878;', 'Eviction notices'], 'Current evictions and new notices'], ['#/evict/files', ['&#128194;', 'All eviction files'], 'Past evictions and records']])}
       ${g('Properties', [['#/owner/props', ['&#8962;', 'Properties and LLCs'], 'Owners, signers, insurance'], ['#/owner/prop-new', ['&#43;', 'Add a property'], 'Bought a new one'], ['#/listings', ['&#9873;', 'Website listings'], 'What shows as available'], ['#/inquiries', ['&#9993;', 'Inquiries'], 'People asking to rent or buy']])}
@@ -5869,6 +5997,7 @@
         <button class="btn tp-noprint" style="float:right;margin:-0.2rem 0 0 0.6rem;font-size:1rem;border:1.5px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;" onclick="goHash('#/owner/tenant-edit/${encodeURIComponent(p.pid)}')">&#9998; Edit tenant</button>
         <div style="margin-top:0.45rem;">${p.current ? '<span class="tp-pill green">Current tenant</span>' : '<span class="tp-pill">Past tenant</span>'}${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${curLease ? `<span class="tp-pill">${curLease.termType === 'mtm' || !curLease.end ? 'Month to month' : 'Lease ends ' + esc(fmtDate(curLease.end))}</span>` : '<span class="tp-pill">No lease on file</span>'}${curLease && curLease.rent ? `<span class="tp-pill">Rent ${esc(money2(curLease.rent))}</span>` : ''}</div>
       </div>
+      <div id="tp-innago"></div>
       <div class="tp-acts tp-noprint">
         <a class="tp-act" id="tp-call" href="#"><span>&#128222;</span>Call</a>
         <a class="tp-act" id="tp-text" href="#"><span>&#128172;</span>Text</a>
@@ -5906,7 +6035,7 @@
         ${kinds.length > 1 ? `<div class="tp-filter tp-noprint"><button class="on" data-f="">All</button>${kinds.map(k => `<button data-f="${esc(k)}">${esc(TP_KIND_LABEL[k] || k)}</button>`).join('')}</div>` : ''}
         <div id="tp-hist">${(p.history || []).map(histItem).join('') || '<p class="hint" style="text-align:center;font-size:1.05rem;">Nothing yet. Notices, messages, and changes show up here.</p>'}</div>
       </div>`;
-    app.innerHTML = owShell('Tenant profile', body, '#/owner/tenants'); window.scrollTo(0, 0);
+    app.innerHTML = owShell('Tenant profile', body, '#/owner/tenants'); window.scrollTo(0, 0); tpInnagoBox(p);
     const v = (id) => ((document.getElementById(id) || {}).value || '').trim();
     const who = () => +(v('tp-c-who') || 0);
     const pBase = { pid: p.pid, property: p.property, tenant: p.tenant };
