@@ -5532,6 +5532,16 @@
   const tpLast = (s) => { const w = String(s || '').trim().split(/\s+/); return (w[w.length - 1] || '').toLowerCase(); };
   function tenantPid(property, tenant) { return tpNorm(property) + '|' + tpLast(String(tenant || '').split(' and ')[0]); }
   window.tenantPid = tenantPid;
+  // Blank boxes stay blank: no sample phone numbers, rates, prices or emails that someone could take for real data.
+  (function noSampleValues() {
+    const bad = (el) => { const ph = el.getAttribute('placeholder'); if (!ph) return false;
+      if (el.tagName === 'TEXTAREA') return false; // long written examples are clearly examples
+      return /\d|@/.test(ph) || /^(tel|email|number)$/i.test(el.type) || /decimal|numeric/i.test(el.getAttribute('inputmode') || ''); };
+    const sweep = (root) => { if (!root || !root.querySelectorAll) return; if ((root.tagName === 'INPUT') && bad(root)) root.removeAttribute('placeholder');
+      root.querySelectorAll('input[placeholder]').forEach(el => { if (bad(el)) el.removeAttribute('placeholder'); }); };
+    const start = () => { sweep(document.body); new MutationObserver(ms => ms.forEach(m => { m.addedNodes.forEach(sweep); if (m.type === 'attributes') sweep(m.target); })).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['placeholder'] }); };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  })();
   // add a line to a tenant's history; never blocks what the person is doing
   function tLog(e) {
     if (!e || !e.pid) return Promise.resolve(null);
