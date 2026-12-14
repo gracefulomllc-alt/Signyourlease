@@ -5686,7 +5686,7 @@
         <p class="error-text" id="tp-c-err" style="display:none;"></p>
         <a class="btn ow-big ow-gold-btn" id="tp-c-go" href="#" style="text-align:center;text-decoration:none;">Open and send</a>
       </div>
-      <div class="ow-sec">Contact info</div>
+      <div class="ow-sec" id="tp-contact">Contact info &mdash; tap a box to change it</div>
       <div class="ow-card">
         ${Array.from({ length: n }).map((_, i) => `<div style="${i ? 'border-top:1px solid #EFE2CC;padding-top:0.8rem;margin-top:0.8rem;' : ''}">
           <div class="field"><label for="tp-n${i}">Name</label><input id="tp-n${i}" value="${esc(names[i] || '')}"></div>
@@ -5774,7 +5774,9 @@
     const ix = PROPERTIES.findIndex(x => pn(x.street + ' ' + (x.unit || '')) === pn(p.property));
     const body = `<p style="font-size:1.1rem;margin-top:0;">Fix a name or address, or mark them as moved out. Their lease, receipts and eviction file aren&rsquo;t changed.</p>
       <div class="ow-card">
-        ${names.map((n, i) => `<div class="field"><label for="te-n${i}">${i === 0 ? 'Tenant' : i === 1 ? 'Second tenant (if any)' : 'Third tenant (if any)'}</label><input id="te-n${i}" value="${esc(n)}" placeholder="First and last name"></div>`).join('')}
+        ${names.map((n, i) => `<div style="${i ? 'border-top:1px solid #EFE2CC;padding-top:0.8rem;margin-top:0.4rem;' : ''}"><div class="field"><label for="te-n${i}">${i === 0 ? 'Tenant' : i === 1 ? 'Second tenant (if any)' : 'Third tenant (if any)'}</label><input id="te-n${i}" value="${esc(n)}" placeholder="First and last name"></div>
+          <div class="grid"><div class="field"><label for="te-p${i}">Cell phone</label><input id="te-p${i}" type="tel" inputmode="tel" value="${esc((p.phones || [])[i] || '')}" placeholder="719-555-0123"></div>
+          <div class="field"><label for="te-e${i}">Email</label><input id="te-e${i}" type="email" value="${esc((p.emails || [])[i] || '')}" placeholder="name@example.com"></div></div></div>`).join('')}
         <div class="field"><label for="te-prop">Property</label><select id="te-prop">${PROPERTIES.map((x, i) => `<option value="${i}"${i === ix ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}<option value="__other__"${ix < 0 ? ' selected' : ''}>Other address &mdash; type it below</option></select></div>
         <div id="te-other" style="${ix < 0 ? '' : 'display:none;'}">
           <div class="field"><label for="te-addr">Street address and unit</label><input id="te-addr" value="${esc(ix < 0 ? p.property : '')}" placeholder="1234 Main St, Unit 2"></div>
@@ -5798,12 +5800,19 @@
       const nm = [0, 1, 2].map(i => v('te-n' + i)).filter(Boolean);
       const bad = (id, msg) => { const el = document.getElementById(id); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); el.classList.add('rn-miss'); showReqMsg(el, msg); };
       if (!nm.length) return bad('te-n0', 'Type the tenant\u2019s name.');
+      const ph = [0, 1, 2].map(i => v('te-p' + i)), em = [0, 1, 2].map(i => v('te-e' + i));
+      const bp = ph.findIndex(x => x && x.replace(/\D/g, '').length < 10); if (bp >= 0) return bad('te-p' + bp, 'Use the full 10-digit number.');
+      const be = em.findIndex(x => x && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)); if (be >= 0) return bad('te-e' + be, 'That email doesn\u2019t look right.');
       let property, cityZip;
       if (sel.value === '__other__') { if (!v('te-addr')) return bad('te-addr', 'Type the street address.'); property = v('te-addr'); cityZip = v('te-city'); }
       else { const x = PROPERTIES[+sel.value]; property = x.street + (x.unit ? ', ' + x.unit : ''); cityZip = x.cityZip || ''; }
       this.disabled = true; this.textContent = 'Saving…';
       try { const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'edit', pid, names: nm, property, cityZip, status: (document.querySelector('[name=te-st]:checked') || {}).value || '' }) });
-        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not save.'); trToast('Tenant updated.'); goHash('#/owner/tenant/' + encodeURIComponent(pid)); }
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not save.');
+        const keepN = (a) => { while (a.length > 1 && !a[a.length - 1]) a.pop(); return a; };
+        const r2 = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'contact', pid, by: tpBy(), names: nm, phones: keepN(ph.slice()), emails: keepN(em.slice()), note: p.note || '', was: { phones: p.phones || [], emails: p.emails || [], names: tpNames(p) } }) });
+        if (!r2.ok) throw new Error('Saved the name and address, but not the phone or email. Try again.');
+        trToast('Tenant updated.'); goHash('#/owner/tenant/' + encodeURIComponent(pid)); }
       catch (e) { er.textContent = e.message; er.style.display = ''; this.disabled = false; this.textContent = 'Save changes'; }
     });
     document.getElementById('te-del').addEventListener('click', () => ownerConfirm({
