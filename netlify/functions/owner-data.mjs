@@ -28,6 +28,7 @@ async function getJ(store, key, dflt) { const v = await store.get(key, { type: '
 
 function cleanProp(p) {
   const out = { street: str(p.street, 80), unit: str(p.unit, 30), cityZip: str(p.cityZip, 60), entity: str(p.entity, 80) };
+  if (p.home) out.home = true; // owner-occupied home: tracked for its loan, taxes and insurance, never offered for leases
   if (!out.street || !out.cityZip) return null;
   return out;
 }

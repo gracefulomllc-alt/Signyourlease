@@ -1143,7 +1143,7 @@
     // ---------- 1b. custom tenant
     else if (s === 'custom') {
       const t = w.tenant && !w.tenant.id && !w.tenant.archiveId ? w.tenant : {};
-      const opts = PROPERTIES.map((p, i) => `<option value="${i}">${esc(p.street + (p.unit ? ', ' + p.unit : '') + ' — ' + propCity(p))}</option>`).join('');
+      const opts = PROPERTIES.map((p, i) => p.home ? '' : `<option value="${i}">${esc(p.street + (p.unit ? ', ' + p.unit : '') + ' — ' + propCity(p))}</option>`).join('');
       app.innerHTML = wzShell(1, T, 'Tell us about the tenant', 'Upload a screenshot from Innago or a photo of their lease, and we\'ll fill this in. Or just type it.', `
         <div class="card" style="text-align:center;">
           <label class="btn btn-primary" style="display:inline-block;cursor:pointer;font-size:1.05rem;padding:0.9rem 1.3rem;">&#128247; Upload a screenshot or photo<input type="file" accept="image/*" id="wc-shot" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;"></label>
@@ -3206,7 +3206,7 @@
       });
       return;
     } const found = ['tenantName', 'startDate', 'endDate', 'rent', 'propIndex'].filter(x => g[x] != null && g[x] !== '').length;
-    const opt = PROPERTIES.map((p, i) => `<option value="${i}" ${g.propIndex === i ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+    const opt = PROPERTIES.map((p, i) => p.home ? '' : `<option value="${i}" ${g.propIndex === i ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
     app.innerHTML = header() + `
       <div class="wz" style="max-width:600px;">
         <p class="wz-step">Upload ${k + 1} of ${queue.length} &middot; ${esc(q.file.name)}</p>
@@ -5620,7 +5620,7 @@
 
   function owTenantNew() {
     tpCss();
-    const opts = PROPERTIES.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('');
+    const opts = PROPERTIES.map((p, i) => p.home ? '' : `<option value="${i}">${esc(p.label)}</option>`).join('');
     const body = `<p style="font-size:1.1rem;margin-top:0;">For a tenant who doesn't have a lease in Lease Desk yet. Once their lease is added, it joins this profile.</p>
       <div class="field"><label for="tn-name">Tenant's full name</label><input id="tn-name" placeholder="First and last name" required></div>
       <div class="field"><label for="tn-name2">Second tenant (if any)</label><input id="tn-name2" placeholder="First and last name"></div>
@@ -6305,7 +6305,7 @@
     let tRent = 0, tPay = 0, tBal = 0, tVal = 0, occupied = 0;
     let totalUnits = 0;
     rows.forEach(r => {
-      totalUnits += r.units.length;
+      totalUnits += r.units.filter(u => !u.home).length;
       r.units.forEach(x => { if (x.lease) { occupied++; tRent += parseFloat(x.lease.rent) || 0; } });
       const l = pfLoan(r.rec);
       if (r.rec && r.rec.payment) tPay += parseFloat(r.rec.payment) || 0;
@@ -6352,6 +6352,7 @@
             <div style="font-weight:700;">${esc(r.p.street)}${r.p.unit ? ' · ' + esc(r.p.unit) : ''}</div>
             <div class="hint" style="margin:0;">${r.group ? esc(r.detail) : esc(propCity(r.p))} · ${r.p.entity ? esc(r.p.entity) : '<span style="color:var(--danger);">Owner not set yet</span>'}</div>
             ${r.group ? `<div style="margin-top:0.35rem;">${rented} of ${r.units.length} units rented</div><div class="hint" style="margin:0;">One property, one mortgage</div>`
+              : r.p.home ? `<div style="margin-top:0.35rem;">&#127969; Primary home</div><div class="hint" style="margin:0;">Not a rental &mdash; tracked for its loan, taxes, and insurance</div>`
               : `<div style="margin-top:0.35rem;">${r.lease ? esc(r.lease.tenant) : '<span style="color:var(--slate);">No tenant on file</span>'}</div>
             <div class="hint" style="margin:0;">${term}</div>`}
           </div>
@@ -6731,7 +6732,7 @@ ${steps(0, LL_STEPS)}
               <label>Pick a saved property</label>
               <select id="f-property-select">
                 <option value="">— Select a property —</option>
-                ${PROPERTIES.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('')}
+                ${PROPERTIES.map((p, i) => p.home ? '' : `<option value="${i}">${esc(p.label)}</option>`).join('')}
                 <option value="__manual__">Other / not listed — type it below</option>
               </select>
             </div>
@@ -8759,7 +8760,7 @@ ${steps(3, TN_STEPS)}
               <label>Pick a saved property</label>
               <select id="r-property-select">
                 <option value="">— Select a property —</option>
-                ${PROPERTIES.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('')}
+                ${PROPERTIES.map((p, i) => p.home ? '' : `<option value="${i}">${esc(p.label)}</option>`).join('')}
                 <option value="__manual__">Other / not listed — type it below</option>
               </select>
             </div>
