@@ -4950,9 +4950,11 @@
     const now = new Date(); const ym = { y: +todayISO().slice(0, 4), m: +todayISO().slice(5, 7) };
     (snap.accounts || []).forEach(a => {
       // one entry per occupied unit: roommates share the rent
-      (a.properties || []).forEach(P => (P.units || []).forEach(U => { const tl = U.tenants || []; if (!tl.length) return;
-        const ids = tl.map(t => t.uid);
-        const mine = (a.payments || []).filter(x => (x.tenant && ids.includes(x.tenant)) || x.unit === U.uid);
+      (a.properties || []).forEach(P => (P.units || []).forEach(U => { const ids0 = (U.tenants || []).map(t => t.uid);
+        const mine = (a.payments || []).filter(x => (x.tenant && ids0.includes(x.tenant)) || x.unit === U.uid);
+        // names Innago left off the unit come from the payment rows
+        const tl = (U.tenants || []).map(t => { if (t.first || t.last) return t; const r = mine.find(x => x.person && (!t.uid || x.tenant === t.uid)); return r ? { ...t, ...Object.fromEntries(Object.entries(r.person).filter(([, v]) => v)) } : t; });
+        if (!tl.length) return; const ids = ids0;
         const cur = mine.filter(x => x.y === ym.y && x.m === ym.m), prev = mine.filter(x => !(x.y === ym.y && x.m === ym.m));
         const sum = (rows) => rows.reduce((t, x) => t + (x.total || 0), 0); const due = (rows) => Math.max(0, ...rows.map(x => x.due || 0));
         out.push({ acct: a.name, P, U, tenants: tl, t: tl[0], name: tl.map(t => [t.first, t.last].filter(Boolean).join(' ')).filter(Boolean).join(' and '), paid: sum(cur), due: due(cur), paidPrev: sum(prev), items: cur.flatMap(x => x.items || []) });
@@ -5002,7 +5004,7 @@
     const row = (it) => { const o = it.owed; const bad = o != null && o > 1;
       return `<div class="ow-row" style="${bad ? 'border-left:6px solid #C0392B;' : 'border-left:6px solid #2E7D4F;'}">
         <strong style="display:block;font-size:1.12rem;">${unitLbl(it)}</strong>
-        <span style="display:block;font-size:1.05rem;">${esc(it.name || 'No name')}</span>
+        <span style="display:block;font-size:1.05rem;">${esc(it.name || (it.prof ? tpNames(it.prof).join(' and ') : '') || 'Name not in Innago')}</span>
         <span class="ow-sub">${it.paid ? 'Paid ' + money(it.paid) + ' for ' + mon : 'Nothing paid for ' + mon + ' yet'}${bad ? ` &middot; <strong style="color:#C0392B;">about ${money(o)} short</strong>` : o === 0 ? ' &middot; <strong style="color:#2E7D4F;">paid in full</strong>' : ''}${it.paidPrev ? ' &middot; last month ' + money(it.paidPrev) : ''}</span>
         ${it.items.length ? `<span class="ow-sub" style="font-size:0.9rem;">${it.items.map(x => esc(x.date + ' ' + money(x.amount) + (x.mode ? ' ' + x.mode : '') + (x.status && !/approv/i.test(x.status) ? ' (' + x.status + ')' : ''))).join(' &middot; ')}</span>` : ''}
         ${it.prof ? `<button class="btn" style="margin-top:0.4rem;font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;" onclick="goHash('#/owner/tenant/${encodeURIComponent(it.prof.pid)}')">Open tenant profile</button>` : '<span class="ow-sub" style="font-size:0.88rem;">No matching tenant profile in Lease Desk</span>'}</div>`; };

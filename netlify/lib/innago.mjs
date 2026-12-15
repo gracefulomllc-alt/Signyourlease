@@ -45,6 +45,15 @@ const arr = (d, names) => { if (Array.isArray(d)) return d; if (!d) return []; f
 const pages = (d) => { const p = d && (d.pagingModel || d.paging); return p ? (p.pageCount || 1) : 1; };
 const pick = (o, ...ks) => { for (const k of ks) if (o && o[k] != null && o[k] !== '') return o[k]; return ''; };
 const addr = (a) => !a ? '' : typeof a === 'string' ? a : [a.line1 || a.addressLine1 || a.address1 || a.street, a.line2 || a.addressLine2].filter(Boolean).join(' ');
+// find a value anywhere in an object (2 levels deep) whose key matches a pattern
+const deep = (o, re, depth = 0) => { if (!o || typeof o !== 'object' || depth > 2) return ''; for (const [k, v] of Object.entries(o)) if (re.test(k) && v != null && v !== '' && typeof v !== 'object') return v; for (const v of Object.values(o)) if (v && typeof v === 'object' && !Array.isArray(v)) { const r = deep(v, re, depth + 1); if (r !== '') return r; } return ''; };
+function personOf(t) {
+  let first = pick(t, 'firstName', 'userFirstName', 'tenantFirstName') || deep(t, /first.?name/i), last = pick(t, 'lastName', 'userLastName', 'tenantLastName') || deep(t, /last.?name/i);
+  if (!first && !last) { const full = String(pick(t, 'name', 'fullName', 'tenantName', 'userName', 'displayName') || deep(t, /^(full.?name|tenant.?name|display.?name|name)$/i)).trim(); const w = full.split(/\s+/); last = w.length > 1 ? w.pop() : ''; first = w.join(' '); }
+  const email = pick(t, 'email', 'userEmail', 'emailAddress') || deep(t, /e.?mail/i);
+  const phone = String(pick(t, 'phoneNumber', 'phone', 'mobileNumber', 'cellPhone') || deep(t, /phone|mobile|cell/i)).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
+  return { uid: pick(t, 'tenantUid', 'userUid', 'uid', 'id') || deep(t, /^(tenant|user)uid$/i), first: String(first || ''), last: String(last || ''), email: String(email || ''), phone };
+}
 const keysOf = (o) => (o && typeof o === 'object' ? Object.keys(o).slice(0, 40) : []);
 
 async function pool(items, n, fn) { const out = new Array(items.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k], k).catch(e => ({ __err: e.message })); } })); return out; }
@@ -78,7 +87,8 @@ async function syncAccount(acct) {
         if (!out.shape.unitDetail) out.shape.unitDetail = keysOf(d);
         const ts = arr(d, ['tenants']); if (ts[0] && !out.shape.tenant) out.shape.tenant = keysOf(ts[0]);
         if (d && d.unit && !U.rent) U.rent = pick(d.unit, 'rent', 'rentAmount', 'monthlyRent');
-        U.tenants = ts.map(t => ({ uid: pick(t, 'tenantUid', 'userUid', 'uid', 'id'), first: pick(t, 'firstName', 'userFirstName'), last: pick(t, 'lastName', 'userLastName'), email: pick(t, 'email', 'userEmail', 'emailAddress'), phone: String(pick(t, 'phoneNumber', 'phone', 'mobileNumber')).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1') }));
+        U.tenants = ts.map(personOf);
+        if (ts[0] && !out.shape.tenantSample) out.shape.tenantSample = Object.fromEntries(Object.entries(ts[0]).slice(0, 30).map(([k, v]) => [k, v == null ? null : typeof v === 'object' ? (Array.isArray(v) ? 'array' : 'object:' + Object.keys(v).slice(0, 12).join(',')) : typeof v]));
       } catch (e) { out.errors.push(e.message); }
     });
   });
@@ -88,7 +98,7 @@ async function syncAccount(acct) {
     await pool(out.properties, 3, async (P) => {
       let pg = 1, total = 1;
       do {
-        let d; try { d = await api(acct, tok, `/v1/payments?DueInYear=${y}&DueInMonth=${m}&PropertyUid=${P.uid}&PageNumber=${pg}`); } catch (e) { out.errors.push(e.message); break; }
+        let d; try { d = await api(acct, tok, `/v1/payments?DueInYear=${y}&DueInMonth=${m}&PropertyUid=${P.uid}&PageNumber=${pg}`); } catch (e) { if (!/no record/i.test(e.message)) out.errors.push(e.message); break; }
         const rows = arr(d, ['payments', 'list', 'paymentResponseModel']);
         if (rows[0] && !out.shape.paymentRow) out.shape.paymentRow = keysOf(rows[0]);
         for (const r of rows) {
@@ -98,7 +108,7 @@ async function syncAccount(acct) {
           out.payments.push({
             y, m, property: P.uid,
             unit: pick(r, 'unitUid', 'propertyUnitUid') || pick(r.unit || {}, 'unitUid', 'uid'), unitName: pick(r, 'unitName', 'propertyUnitName') || pick(r.unit || {}, 'name'),
-            tenant: pick(r, 'tenantUid', 'userUid') || pick(ten, 'tenantUid', 'userUid', 'uid'), tenantName: [pick(r, 'tenantFirstName', 'firstName') || pick(ten, 'firstName'), pick(r, 'tenantLastName', 'lastName') || pick(ten, 'lastName')].filter(Boolean).join(' '),
+            tenant: pick(r, 'tenantUid', 'userUid') || pick(ten, 'tenantUid', 'userUid', 'uid') || deep(r, /^(tenant|user)uid$/i), tenantName: (() => { const q = personOf({ ...ten, ...r }); return [q.first, q.last].filter(Boolean).join(' '); })(), person: (() => { const q = personOf({ ...ten, ...r }); return q.first || q.last ? q : null; })(),
             total: +pick(r, 'totalPayment', 'totalAmount') || pays.filter(p => !/reject|revers/i.test(String(p.paymentStatus || ''))).reduce((t, p) => t + (+p.amount || 0), 0),
             due: +pick(r, 'totalDue', 'amountDue', 'invoiceAmount', 'rentAmount') || 0,
             items: pays.slice(0, 12).map(p => ({ date: String(p.paymentDate || '').slice(0, 10), amount: +p.amount || 0, status: String(p.paymentStatus || ''), mode: String(p.paymentMode || ''), cat: String(p.paymentCategory || '') })),
