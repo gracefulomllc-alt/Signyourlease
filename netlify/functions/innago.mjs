@@ -2,7 +2,7 @@
 // POST {key, action:'sync'}      -> pull fresh from Innago now
 import { isStaff } from '../lib/staff.mjs';
 import { runInnagoSync, innagoSnapshot, innagoAccounts } from '../lib/innago.mjs';
-import { buildRentRoll } from '../lib/rentroll.mjs';
+import { buildRentRoll, rentSettingsStore } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
@@ -22,6 +22,13 @@ export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (!isStaff(b.key)) return json({ error: 'unauthorized' }, 401);
+  if (b.action === 'rent-setting') { // {leaseKey, autoPaid?: bool, missed?: 'YYYY-MM', missedOn?: bool}
+    const k = String(b.leaseKey || '').replace(/[^a-zA-Z0-9_-]/g, '_'); if (!k || k.length > 80) return json({ error: 'bad lease' }, 400);
+    const st = rentSettingsStore(); const cur = (await st.get(k, { type: 'json' }).catch(() => null)) || { missed: [] };
+    if (typeof b.autoPaid === 'boolean') cur.autoPaid = b.autoPaid;
+    if (/^\d{4}-\d{2}$/.test(b.missed || '')) { const m = new Set(cur.missed || []); if (b.missedOn) m.add(b.missed); else m.delete(b.missed); cur.missed = [...m].sort().slice(-36); }
+    await st.setJSON(k, cur); return json({ ok: true, setting: cur });
+  }
   if (b.action === 'sync') {
     try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
     catch (e) { return json({ error: e.message }, 500); }

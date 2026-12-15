@@ -32,10 +32,15 @@ async function receiptsThisMonth(ym) {
   return out;
 }
 
+// Per-lease rent settings: { autoPaid: true, missed: ['2026-12'] } for tenants who pay you directly
+export const rentSettingsStore = () => getStore({ name: 'rent-settings', consistency: 'strong' });
+async function rentSettings() { const st = rentSettingsStore(); const out = {}; try { const { blobs } = await st.list(); await Promise.all(blobs.map(async b => { out[b.key] = await st.get(b.key, { type: 'json' }).catch(() => null); })); } catch (e) {} return out; }
+const skey = (k) => String(k).replace(/[^a-zA-Z0-9_-]/g, '_');
+
 export async function buildRentRoll(snap) {
   const today = denverToday(); const ym = today.slice(0, 7); const day = +today.slice(8, 10);
   const book = (await buildBook().catch(() => [])).filter(b => b.current);
-  const rec = await receiptsThisMonth(ym);
+  const rec = await receiptsThisMonth(ym); const RS = await rentSettings();
   const rows = new Map(book.map(b => [b.key, { key: b.key, pid: tenancyKey(b), property: b.property, tenant: b.tenant, entity: b.entity || '', rent: money(b.rent), innagoRent: null, payments: [], innago: null }]));
   // Innago: payments and rent per unit, onto the matching lease
   const unmatched = [];
@@ -62,11 +67,14 @@ export async function buildRentRoll(snap) {
     if (dup) { dup.matched = true; dup.source = 'Innago + receipt'; return; }
     r.payments.push({ date: d.dateReceived, amount: money(d.total), source: 'Lease Desk receipt', method: d.method || '', receipt: d.id });
   });
+  // Tenants who pay you directly: count the month as paid on the 1st unless it was marked missed
+  rows.forEach(r => { const st = RS[skey(r.key)]; if (!st || !st.autoPaid) return; r.autoPaid = true; r.missed = (st.missed || []).includes(ym);
+    if (!r.missed && r.rent && !r.payments.length) r.payments.push({ date: ym + '-01', amount: r.rent, source: 'Pays you directly', method: '' }); });
   const list = [...rows.values()].map(r => {
     const paid = money(r.payments.reduce((t, p) => t + p.amount, 0));
     const short = r.rent ? money(Math.max(0, r.rent - paid)) : 0;
     // Late only when Innago tracks this unit (or a receipt was made): a lease Innago doesn't know about can't be judged from here
-    const tracked = !!r.innago || r.payments.length > 0;
+    const tracked = !!r.innago || r.payments.length > 0 || !!r.autoPaid;
     return { ...r, tracked, payments: r.payments.sort((a, b) => String(a.date).localeCompare(String(b.date))), paid, short, late: tracked && day >= 6 && short > 1,
       mismatch: r.innagoRent != null && r.rent && Math.abs(r.innagoRent - r.rent) >= 1 };
   });
