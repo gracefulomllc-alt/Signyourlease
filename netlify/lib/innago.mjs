@@ -118,7 +118,7 @@ async function syncAccount(acct) {
         const rows = arr(d, ['payments', 'list', 'paymentResponseModel']);
         if (rows[0] && !out.shape.paymentRow) out.shape.paymentRow = keysOf(rows[0]);
         for (const r of rows) {
-          const pays = arr(r.payments || r.paymentDetails || r.paymentInfoResponseModel || [], []);
+          const pays = arr(r.paymentsResults || r.payments || r.paymentDetails || r.paymentInfoResponseModel || [], []);
           if (pays[0] && !out.shape.payment) out.shape.payment = keysOf(pays[0]);
           const ten = r.tenant || r.tenantInfo || {};
           out.payments.push({
@@ -142,10 +142,11 @@ async function syncAccount(acct) {
       const list = arr(d, ['maintenances', 'list', 'items']); if (list[0] && !out.shape.maintenance) out.shape.maintenance = keysOf(list[0]);
       for (const x of list) out.maintenance.push({
         uid: pick(x, 'maintenanceUid', 'uid', 'id'), title: pick(x, 'maintenanceTicketName', 'ticketName', 'title', 'name'), desc: String(pick(x, 'description')).slice(0, 400),
-        status: String(pick(x, 'status', 'maintenanceStatus', 'statusName')), urgent: !!(x.isUrgent), category: String(pick(x, 'maintenanceCategory', 'category', 'categoryName')),
-        property: pick(x, 'propertyUid') || pick(x.property || {}, 'propertyUid'), propertyName: pick(x, 'propertyName') || pick(x.property || {}, 'name'),
-        unitName: pick(x, 'unitName', 'propertyUnitName') || pick(x.unit || {}, 'name'), tenantName: [pick(x, 'tenantFirstName', 'firstName'), pick(x, 'tenantLastName', 'lastName')].filter(Boolean).join(' ') || pick(x, 'tenantName'),
-        created: String(pick(x, 'createdDate', 'createdOn', 'requestedDate', 'dateCreated')).slice(0, 10),
+        urgent: !!(x.isUrgent), category: String(pick(x, 'maintenanceCategory', 'category', 'categoryName')),
+        property: pick(x, 'propertyUid') || (typeof x.property === 'object' ? pick(x.property || {}, 'propertyUid') : ''), propertyName: pick(x, 'propertyName', 'propertyAddress') || (typeof x.property === 'object' ? pick(x.property || {}, 'name') : String(x.property || '')),
+        unitName: pick(x, 'unitName', 'propertyUnitName') || (typeof x.unit === 'object' ? pick(x.unit || {}, 'name') : String(x.unit || '')), tenantName: [pick(x, 'tenantFirstName', 'firstName'), pick(x, 'tenantLastName', 'lastName')].filter(Boolean).join(' ') || pick(x, 'tenantName', 'personName'),
+        status: String(pick(x, 'requestStatus', 'status', 'maintenanceStatus', 'statusName')),
+        created: String(pick(x, 'dateSubmitted', 'createdDate', 'createdOn', 'requestedDate', 'dateCreated')).slice(0, 10),
       });
       total = pages(d); pg++;
     } while (pg <= total && pg < 10);
