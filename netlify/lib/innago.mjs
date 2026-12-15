@@ -92,6 +92,22 @@ async function syncAccount(acct) {
       } catch (e) { out.errors.push(e.message); }
     });
   });
+  // leases (Innago turns this on per account): Innago's rent for each unit, and names if the unit had none
+  try {
+    let pg = 1, total = 1; const leases = [];
+    do { const d = await api(acct, tok, '/v1/leases?pageNumber=' + pg); const list = arr(d, ['list', 'leases']); if (list[0] && !out.shape.lease) out.shape.lease = keysOf(list[0]); leases.push(...list); total = pages(d); pg++; } while (pg <= total && pg < 20);
+    const lc = (x) => String(x || '').toLowerCase().trim();
+    for (const L of leases.filter(l => l.isActiveLease !== false && !l.isExpiredLease)) {
+      const uUid = pick(L, 'propertyUnitUid', 'unitUid');
+      for (const P of out.properties) for (const U of P.units) {
+        if ((uUid && U.uid === uUid) || (lc(L.propertyUnitName) === lc(U.name) && (lc(L.propertyName) === lc(P.name) || lc(addr(L.propertyAddress)) === lc(P.address)))) {
+          U.leaseRent = +pick(L, 'rentAmount', 'rent') || U.leaseRent || 0; U.leaseStart = String(L.startDate || '').slice(0, 10); U.leaseEnd = String(L.endDate || '').slice(0, 10);
+          if (!(U.tenants || []).some(t => t.first || t.last)) U.tenants = arr(L.tenants || [], []).map(personOf);
+        }
+      }
+    }
+    out.leasesOn = true;
+  } catch (e) { out.leasesOn = false; if (!/ 40[134]/.test(e.message)) out.errors.push(e.message); }
   // payments for this month and last month, per property
   for (const off of [0, -1]) {
     const { y, m } = denverYM(off);

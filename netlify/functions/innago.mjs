@@ -1,18 +1,31 @@
-// GET  ?key=<staff>              -> last Innago snapshot (read-only copy of Innago data)
+// GET  ?key=<staff>              -> last Innago snapshot + this month's combined rent roll
 // POST {key, action:'sync'}      -> pull fresh from Innago now
 import { isStaff } from '../lib/staff.mjs';
 import { runInnagoSync, innagoSnapshot, innagoAccounts } from '../lib/innago.mjs';
+import { buildRentRoll } from '../lib/rentroll.mjs';
+import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+// After a sync: one bell notice per short tenant per month (from the 6th on)
+export async function lateNotices(roll) {
+  if (!roll || roll.day < 6) return;
+  const mon = new Date(roll.month + '-15').toLocaleDateString('en-US', { month: 'long' });
+  for (const r of roll.rows.filter(x => x.late)) await addNotice({ kind: 'late', title: 'Rent short: ' + r.tenant, detail: r.property + ' · about ' + fm(r.short) + ' short for ' + mon, link: '#/owner/innago', once: 'late|' + r.pid + '|' + roll.month });
+}
 export default async (req) => {
   const url = new URL(req.url);
   if (req.method === 'GET') {
     if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
-    return json({ snapshot: await innagoSnapshot(), accounts: innagoAccounts().map(a => a.name || 'Innago') });
+    const snapshot = await innagoSnapshot();
+    return json({ snapshot, roll: await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })), accounts: innagoAccounts().map(a => a.name || 'Innago') });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (!isStaff(b.key)) return json({ error: 'unauthorized' }, 401);
-  if (b.action === 'sync') { try { return json({ snapshot: await runInnagoSync() }); } catch (e) { return json({ error: e.message }, 500); } }
+  if (b.action === 'sync') {
+    try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
+    catch (e) { return json({ error: e.message }, 500); }
+  }
   return json({ error: 'unknown action' }, 400);
 };
 export const config = { path: '/api/innago' };
