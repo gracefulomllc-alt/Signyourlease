@@ -4927,7 +4927,7 @@
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
           <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>Dashboard</small></span></a>
-          ${authed ? `<span style="display:flex;justify-content:flex-end;align-items:center;gap:0.9rem;"><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
+          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
@@ -5037,6 +5037,18 @@
       owInnago();
     });
   }
+  // top-bar ↻: pull from Innago from any owner screen
+  window.innBarSync = async function (el) {
+    if (el.dataset.busy) return; el.dataset.busy = '1'; el.style.opacity = '0.55'; el.innerHTML = '&#8987;';
+    const toast = (t) => { let d = document.getElementById('inn-toast'); if (!d) { d = document.createElement('div'); d.id = 'inn-toast'; d.style.cssText = 'position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#4A0F1C;color:#FFF3E6;padding:0.7rem 1.1rem;border-radius:10px;font-weight:700;z-index:9999;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:90vw;text-align:center;'; document.body.appendChild(d); } d.textContent = t; clearTimeout(d._t); d._t = setTimeout(() => d.remove(), 5000); };
+    toast('Pulling from Innago…');
+    try { const r = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'sync' }) }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Innago sync failed'); __inn = { at: Date.now(), snap: j.snapshot, accounts: __inn.accounts };
+      toast('Innago is up to date');
+      if (location.hash === '#/owner/innago') owInnago(); else if (document.getElementById('ow-innagocard')) innagoDashCard(); }
+    catch (e) { toast(e.message); }
+    el.dataset.busy = ''; el.style.opacity = ''; el.innerHTML = '&#8635;';
+  };
   function innWireSync() {
     const b = document.getElementById('inn-sync'); if (!b) return;
     b.addEventListener('click', async () => { b.disabled = true; const st = document.getElementById('inn-st'); if (st) st.textContent = 'Pulling from Innago… this can take up to 30 seconds.';
