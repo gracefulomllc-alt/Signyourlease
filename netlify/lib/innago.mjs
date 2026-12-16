@@ -208,7 +208,7 @@ export async function createTicket(acctName, t) {
   const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
   const tok = await tokenFor(acct);
   const body = { maintenanceTicketName: String(t.name || '').slice(0, 100), description: String(t.description || t.name || '').slice(0, 1024), selectedProperties: [t.propertyUid],
-    maintenanceCategory: Math.min(7, Math.max(1, +t.category || 7)), isUrgent: !!t.urgent, isNotifyTenant: !!(t.notifyTenant && t.unitUid), ...(t.unitUid ? { selectedPropertyUnits: [t.unitUid] } : {}), ...(t.tenantUid ? { tenantUid: t.tenantUid } : {}) };
+    maintenanceCategory: Math.min(7, Math.max(1, +t.category || 7)), isUrgent: !!t.urgent, isNotifyTenant: !!(t.notifyTenant && t.unitUid), ...(t.unitUid ? { selectedPropertyUnits: [t.unitUid] } : {}), ...(t.tenantUid ? { tenantUid: t.tenantUid } : {}), ...(t.files && t.files.length ? { files: t.files.slice(0, 10) } : {}) };
   const d = await api(acct, tok, '/v2/maintenances', body);
   return { maintenanceUid: d && (d.maintenanceUid || d.uid) || '' };
 }

@@ -47,7 +47,17 @@ export default async (req) => {
   }
   if (b.action === 'new-ticket') {
     if (!b.acct || !b.propertyUid || !String(b.name || '').trim()) return json({ error: 'missing details' }, 400);
-    try { return json({ ok: true, ...(await createTicket(String(b.acct), b)) }); } catch (e) { return json({ error: e.message }, 502); }
+    try {
+      const t = { ...b, files: [] };
+      if (/^x[a-z0-9]{6,30}$/.test(b.expenseId || '')) { // attach the vendor's bill saved with the expense
+        const es = getStore({ name: 'expenses', consistency: 'strong' }); const rec = await es.get(b.expenseId, { type: 'json' }).catch(() => null);
+        const bytes = rec && rec.hasFile ? await es.get('file:' + b.expenseId, { type: 'arrayBuffer' }).catch(() => null) : null;
+        if (bytes) t.files = [{ fileName: rec.fileName || 'bill', fileContent: Buffer.from(bytes).toString('base64') }];
+      }
+      const r = await createTicket(String(b.acct), t);
+      if (b.resolve && r.maintenanceUid) { try { await setTicketStatus(String(b.acct), r.maintenanceUid, true); r.resolved = true; } catch (e) { r.resolveError = e.message; } }
+      return json({ ok: true, ...r, attached: t.files.length });
+    } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'ticket-status') {
     if (!b.acct || !b.uid) return json({ error: 'missing details' }, 400);
