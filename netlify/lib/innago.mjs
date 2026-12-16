@@ -101,7 +101,7 @@ async function syncAccount(acct) {
       const uUid = pick(L, 'propertyUnitUid', 'unitUid');
       for (const P of out.properties) for (const U of P.units) {
         if ((uUid && U.uid === uUid) || (lc(L.propertyUnitName) === lc(U.name) && (lc(L.propertyName) === lc(P.name) || lc(addr(L.propertyAddress)) === lc(P.address)))) {
-          U.leaseRent = +pick(L, 'rentAmount', 'rent') || U.leaseRent || 0; U.leaseUid = pick(L, 'leaseUid') || U.leaseUid || ''; U.leaseStart = String(L.startDate || '').slice(0, 10); U.leaseEnd = String(L.endDate || '').slice(0, 10);
+          U.leaseRent = +pick(L, 'rentAmount', 'rent') || U.leaseRent || 0; U.leaseUid = pick(L, 'leaseUid') || U.leaseUid || ''; U.leaseStart = String(L.startDate || '').slice(0, 10); U.leaseEnd = String(L.endDate || '').slice(0, 10); U.deposit = +pick(L, 'depositAmount') || 0; U.dueOn = pick(L, 'dueOn');
           if (!(U.tenants || []).some(t => t.first || t.last)) U.tenants = arr(L.tenants || [], []).map(personOf);
         }
       }

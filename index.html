@@ -4948,7 +4948,7 @@
   let __inn = { at: 0, snap: null, roll: null, accounts: [] };
   async function innLoad(force) {
     if (!force && __inn.snap && Date.now() - __inn.at < 60000) return __inn;
-    try { const r = await fetch('/api/innago?key=' + encodeURIComponent(staffKey())); if (r.ok) { const j = await r.json(); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: j.accounts || [] }; } } catch (e) {}
+    try { const r = await fetch('/api/innago?key=' + encodeURIComponent(staffKey())); if (r.ok) { const j = await r.json(); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: j.accounts || [], logins: j.logins || {} }; } } catch (e) {}
     return __inn;
   }
   const innMonthName = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long' });
@@ -5027,6 +5027,42 @@
         const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt, receiptId: receiptId || '' }) }).then(x => x.json()).catch(e => ({ error: e.message }));
         if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;"><strong>&#10003; Recorded in Innago</strong> on invoice #${esc(String(inv.number || ''))}.</p>`); }
         done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can record it in Innago yourself.</p>`); };
+  }
+  // ---- Lease Desk → Innago: Innago won't let apps create tenants or leases, so give a copy-ready checklist
+  function innAcctFor(r) {
+    const num = (innDigits(r.property)[0]) || ''; const accts = (__inn.snap && __inn.snap.accounts) || [];
+    const hit = accts.find(a => (a.properties || []).some(P => num && innDigits(P.address || P.name)[0] === num)); if (hit) return hit.name;
+    const e = String(r.entity || '').toLowerCase(); if (/tldr/.test(e)) return accts.find(a => /tldr/i.test(a.name)) ? accts.find(a => /tldr/i.test(a.name)).name : 'TLDR Enterprise';
+    if (/graceful/.test(e)) return 'Graceful Om'; return (accts.find(a => /eddie/i.test(a.name)) || {}).name || (accts[0] || {}).name || 'Innago';
+  }
+  async function innSetupSheet(r) {
+    const { box, close } = rrSheet(); box.innerHTML = '<p>Loading the lease&hellip;</p>';
+    let L = {}; try { const j = await fetch('/api/renewals?key=' + encodeURIComponent(staffKey()) + '&id=' + encodeURIComponent(r.key)).then(x => x.json()); L = j.lease || {}; } catch (e) {}
+    let prof = null; try { prof = (await tpLoad()).find(p => p.pid === r.pid) || null; } catch (e) {}
+    const names = prof ? tpNames(prof) : String(r.tenant).split(/\s+and\s+/);
+    const phones = (prof && prof.phones) || [L.tenantPhone, L.tenantPhone2]; const emails = (prof && prof.emails) || [L.tenantEmail, L.tenantEmail2];
+    const acct = innAcctFor(r); const login = (__inn.logins || {})[acct] || '';
+    const fields = [];
+    names.forEach((n, i) => { if (!n) return; const parts = String(n).trim().split(/\s+/); fields.push(['Tenant ' + (i + 1) + ' first name', parts.slice(0, -1).join(' ') || parts[0]]); if (parts.length > 1) fields.push(['Tenant ' + (i + 1) + ' last name', parts[parts.length - 1]]);
+      if (emails[i]) fields.push(['Tenant ' + (i + 1) + ' email', emails[i]]); if (phones[i]) fields.push(['Tenant ' + (i + 1) + ' phone', fmtPhone(phones[i])]); });
+    fields.push(['Property', L.propertyAddress || r.property]); if (L.unitLabel) fields.push(['Unit', L.unitLabel]);
+    if (r.rent || L.rent) fields.push(['Monthly rent', String(r.rent || L.rent)]);
+    if (L.startDate) fields.push(['Lease start', fmtDate(L.startDate)]); if (L.endDate) fields.push(['Lease end', fmtDate(L.endDate)]); else fields.push(['Lease type', 'Month-to-month']);
+    if (L.deposit || (L.deposits && L.deposits.security)) fields.push(['Security deposit', String(L.deposit || L.deposits.security)]);
+    if (L.dueDay) fields.push(['Rent due day', String(L.dueDay)]);
+    box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Set up in Innago</h3>
+      <p class="hint" style="margin:0 0 0.7rem;">Innago doesn&rsquo;t let other apps add tenants or leases, so here&rsquo;s everything to copy in.</p>
+      <ol style="padding-left:1.2rem;margin:0 0 0.6rem;line-height:1.5;">
+        <li>Sign in to Innago as <strong>${esc(login || acct)}</strong>${login ? ' (the ' + esc(acct) + ' account)' : ''}.</li>
+        <li>Open the property, then the unit, and add the tenant${names.length > 1 ? 's' : ''} and the lease with these details.</li>
+        <li>Come back and tap <strong>&#8635;</strong>. Lease Desk links them automatically.</li></ol>
+      <a class="btn ow-big ow-gold-btn" href="https://my.innago.com/" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;margin-bottom:0.8rem;">Open Innago</a>
+      ${fields.map(([k, v], i) => `<div style="display:flex;align-items:center;gap:0.6rem;padding:0.45rem 0;border-bottom:1px solid #EFE4D2;"><span style="flex:1;min-width:0;"><span class="hint" style="display:block;font-size:0.85rem;">${esc(k)}</span><strong style="word-break:break-word;">${esc(v)}</strong></span><button class="btn" data-cp="${i}" style="font-size:0.9rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;flex:none;">Copy</button></div>`).join('')}
+      <button class="btn" id="su-x" style="margin-top:0.9rem;width:100%;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Close</button>`;
+    box.querySelectorAll('[data-cp]').forEach(b => b.addEventListener('click', async () => { const v = fields[+b.dataset.cp][1];
+      try { await navigator.clipboard.writeText(v); } catch (e) { const t = document.createElement('textarea'); t.value = v; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e2) {} t.remove(); }
+      b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }));
+    box.querySelector('#su-x').onclick = () => close(false);
   }
   // ---- bottom sheet used by the Innago write actions (every one asks Yes/No first)
   function rrSheet() {
@@ -5149,6 +5185,7 @@
   }
   function rrWire(root, roll) {
     (root || document).querySelectorAll('[data-rr-toinn]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); const [pid, i] = a.dataset.rrToinn.split('~'); const r = roll.rows.find(x => x.pid === pid); const pm = r && r.payments[+i]; if (pm) rrToInnago(r, pm.amount, pm.method, pm.receipt); }));
+    (root || document).querySelectorAll('[data-rr-setup]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrSetup); if (r) innSetupSheet(r); }));
     (root || document).querySelectorAll('[data-rr-charge]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrCharge); if (r) rrChargeSheet(r); }));
     (root || document).querySelectorAll('[data-rr-repair]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrRepair); if (r) rrRepairSheet(r); }));
     wireTickets(root);
@@ -5205,7 +5242,7 @@
       <div class="ow-sec">Open repair requests (${tix.length})</div>${tix.map(m => `<div class="ow-row" style="${m.urgent ? 'border-left:6px solid #C0392B;' : ''}"><strong style="display:block;font-size:1.1rem;">${m.urgent ? '&#9888;&#65039; ' : '&#128295; '}${esc(m.title || 'Repair request')}</strong><span class="ow-sub">${esc([m.propertyName, m.unitName, m.tenantName, m.created].filter(Boolean).join(' · '))}</span>${m.desc ? `<span class="ow-sub" style="font-size:0.92rem;">${esc(m.desc)}</span>` : ''}${tkButton(m)}</div>`).join('') || '<p class="hint" style="font-size:1.05rem;">No open repair requests.</p>'}
       ${fills.length ? `<div class="ow-sec">Contact info to add (${fills.length})</div><p style="margin-top:0;">Innago has a phone or email these tenant profiles don&rsquo;t.</p>${fills.map(f => `<div class="ow-row"><strong>${esc(f.it.name)}</strong><span class="ow-sub">${esc(f.it.prof.property)}${f.needPh ? ' &middot; ' + esc(fmtPhone(f.it.t.phone)) : ''}${f.needEm ? ' &middot; ' + esc(f.it.t.email) : ''}</span></div>`).join('')}<button class="btn ow-big ow-gold-btn" id="inn-fill">Add all to the tenant profiles</button>` : ''}
       <div class="ow-sec">Paid in full (${full.length})</div>${full.map(row).join('')}
-      ${untracked.length ? `<div class="ow-sec">Not in Innago, no receipt yet (${untracked.length})</div><p style="margin-top:0;">These leases aren&rsquo;t in a connected Innago account and have no Lease Desk receipt this month, so Lease Desk can&rsquo;t tell if they paid. They never count as late here.</p>${untracked.map(r => `<div class="ow-row"><strong style="display:block;">${esc(r.property)}</strong><span class="ow-sub">${esc(r.tenant)}${r.rent ? ' &middot; ' + rrMoney(r.rent) : ''}</span><span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.4rem;"><button class="btn" data-rr-auto="${esc(r.key)}" data-on="1" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">They pay me directly: count as paid</button></span></div>`).join('')}` : ''}
+      ${untracked.length ? `<div class="ow-sec">Not in Innago, no receipt yet (${untracked.length})</div><p style="margin-top:0;">These leases aren&rsquo;t in a connected Innago account and have no Lease Desk receipt this month, so Lease Desk can&rsquo;t tell if they paid. They never count as late here.</p>${untracked.map(r => `<div class="ow-row"><strong style="display:block;">${esc(r.property)}</strong><span class="ow-sub">${esc(r.tenant)}${r.rent ? ' &middot; ' + rrMoney(r.rent) : ''}</span><span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.4rem;"><button class="btn" data-rr-setup="${esc(r.pid)}" style="font-size:0.95rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:700;">Set up in Innago</button><button class="btn" data-rr-auto="${esc(r.key)}" data-on="1" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">They pay me directly: count as paid</button></span></div>`).join('')}` : ''}
       ${(roll.unmatched || []).length ? `<div class="ow-sec">In Innago, no lease in Lease Desk (${roll.unmatched.length})</div>${roll.unmatched.map(u => `<div class="ow-row"><strong>${esc(u.property + (u.unit ? ' · ' + u.unit : ''))}</strong><span class="ow-sub">${esc((u.tenants || []).map(t => [t.first, t.last].filter(Boolean).join(' ')).filter(Boolean).join(' and ') || 'No name')} &middot; paid ${rrMoney(u.paid)} for ${esc(mon)} &middot; ${esc(u.acct)}</span></div>`).join('')}` : ''}
       <details style="margin-top:1.2rem;"><summary class="hint" style="cursor:pointer;">Technical details</summary><pre style="white-space:pre-wrap;font-size:0.75rem;">${esc(JSON.stringify({ roll: { rows: roll.rows.length, receipts: roll.receipts, unmatched: (roll.unmatched || []).length, error: roll.error }, accounts: (snap.accounts || []).map(a => ({ name: a.name, ms: a.ms, leasesOn: a.leasesOn, properties: (a.properties || []).length, units: (a.properties || []).reduce((t, P) => t + (P.units || []).length, 0), paymentRows: (a.payments || []).length, tickets: (a.maintenance || []).length, shape: a.shape, errors: a.errors })) }, null, 1))}</pre></details>`;
     app.innerHTML = owShell('Innago', body); window.scrollTo(0, 0); innWireSync(); rrWire(app, roll);
@@ -5228,7 +5265,7 @@
     const toast = (t) => { let d = document.getElementById('inn-toast'); if (!d) { d = document.createElement('div'); d.id = 'inn-toast'; d.style.cssText = 'position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#4A0F1C;color:#FFF3E6;padding:0.7rem 1.1rem;border-radius:10px;font-weight:700;z-index:9999;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:90vw;text-align:center;'; document.body.appendChild(d); } d.textContent = t; clearTimeout(d._t); d._t = setTimeout(() => d.remove(), 5000); };
     toast('Pulling from Innago…');
     try { const r = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'sync' }) }); const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Innago sync failed'); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: __inn.accounts };
+      if (!r.ok) throw new Error(j.error || 'Innago sync failed'); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: __inn.accounts, logins: __inn.logins };
       toast('Innago is up to date');
       if (location.hash === '#/owner/innago') owInnago(); else if (document.getElementById('ow-innagocard')) innagoDashCard(); }
     catch (e) { toast(e.message); }
@@ -5238,7 +5275,7 @@
     const b = document.getElementById('inn-sync'); if (!b) return;
     b.addEventListener('click', async () => { b.disabled = true; const st = document.getElementById('inn-st'); if (st) st.textContent = 'Pulling from Innago… this can take up to 30 seconds.';
       try { const r = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'sync' }) }); const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || ('Innago sync failed (' + r.status + ')')); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: __inn.accounts }; owInnago(); }
+        if (!r.ok) throw new Error(j.error || ('Innago sync failed (' + r.status + ')')); __inn = { at: Date.now(), snap: j.snapshot, roll: j.roll, accounts: __inn.accounts, logins: __inn.logins }; owInnago(); }
       catch (e) { if (st) st.textContent = e.message; b.disabled = false; } });
   }
   // On a tenant's profile: this month's rent (Innago + receipts), Innago contact info, repairs
@@ -5247,6 +5284,12 @@
     const S = await innLoad(); const r = S.roll && (S.roll.rows || []).find(x => x.pid === p.pid);
     const its = S.snap ? innTenants(S.snap).filter(it => { const m = innMatch([p], it); return m && m.pid === p.pid; }) : [];
     if ((!r && !its.length) || !document.getElementById('tp-innago')) return;
+    if (r && !r.innago && !its.length) {
+      box.innerHTML = `<div class="ow-card" style="margin-bottom:0.9rem;border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">&#128241; Not in Innago</strong>
+        <div class="ow-sub">${r.autoPaid ? 'Pays you directly, counted as paid each month.' : 'This lease isn&rsquo;t in a connected Innago account yet.'}</div>
+        <span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.45rem;"><button class="btn" data-rr-setup="${esc(r.pid)}" style="font-size:0.95rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:700;">Set up in Innago</button></span></div>`;
+      rrWire(box, S.roll); return;
+    }
     const tix = []; ((S.snap && S.snap.accounts) || []).forEach(a => (a.maintenance || []).forEach(m => { const nm = String(m.tenantName || '').toLowerCase(); if (its.some(x => x.tenants.some(t => t.last && nm.includes(String(t.last).toLowerCase())))) tix.push(m); }));
     box.innerHTML = `<div class="ow-card" style="margin-bottom:0.9rem;border-left:6px solid ${r && r.late ? '#C0392B' : r && r.short > 1 ? '#C9962E' : '#2E7D4F'};">
       <strong style="font-size:1.1rem;">&#128176; ${esc(rrMonth())} rent</strong>

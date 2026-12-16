@@ -52,7 +52,7 @@ export async function buildRentRoll(snap) {
     const pays = (a.payments || []).filter(x => x.y === +ym.slice(0, 4) && x.m === +ym.slice(5, 7) && ((x.tenant && ids.includes(x.tenant)) || x.unit === U.uid));
     const items = pays.flatMap(x => (x.items && x.items.length ? x.items : (x.total ? [{ date: '', amount: x.total, status: '', mode: '' }] : [])))
       .filter(i => !/reject|revers|fail/i.test(i.status || ''));
-    if (!b) { if ((U.tenants || []).length) unmatched.push({ acct: a.name, property: P.address || P.name, unit: U.name, tenants: U.tenants, paid: money(items.reduce((t, i) => t + (+i.amount || 0), 0)) }); return; }
+    if (!b) { if ((U.tenants || []).length) unmatched.push({ acct: a.name, property: P.address || P.name, propertyName: P.name, city: P.city || '', units: (P.units || []).length, unit: U.name, unitUid: U.uid, tenants: U.tenants, rent: U.leaseRent || 0, start: U.leaseStart || '', end: U.leaseEnd || '', deposit: U.deposit || 0, leaseUid: U.leaseUid || '', paid: money(items.reduce((t, i) => t + (+i.amount || 0), 0)) }); return; }
     const r = rows.get(b.key);
     r.innago = { acct: a.name, propertyUid: P.uid, unitUid: U.uid, unit: U.name, tenants: U.tenants, leaseUid: U.leaseUid || (pays.find(x => x.lease) || {}).lease || ((a.payments || []).find(x => x.lease && ((x.tenant && ids.includes(x.tenant)) || x.unit === U.uid)) || {}).lease || '' };
     if (U.leaseRent) r.innagoRent = money(U.leaseRent);
@@ -80,4 +80,24 @@ export async function buildRentRoll(snap) {
       mismatch: r.innagoRent != null && r.rent && Math.abs(r.innagoRent - r.rent) >= 1 };
   });
   return { month: ym, day, rows: list, unmatched, receipts: rec.length };
+}
+
+// Innago tenants with no Lease Desk lease: add them to Lease Desk (profile + lease, marked "from Innago").
+// Each Innago tenancy is added once; if you delete it in Lease Desk it is not added again.
+export async function importFromInnago(roll) {
+  const imported = getStore({ name: 'imported-leases', consistency: 'strong' }); const marks = getStore('innago'); let n = 0;
+  for (const u of (roll && roll.unmatched) || []) {
+    const ts = (u.tenants || []).filter(t => t.first || t.last); if (!ts.length) continue;
+    const sig = String(u.unitUid || u.property + u.unit).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24) + '-' + ts.map(t => String(t.uid || t.last).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)).join('');
+    if (await marks.get('imported:' + sig).catch(() => null)) continue;
+    const id = ('inn-' + sig).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+    const nm = (t) => [t.first, t.last].filter(Boolean).join(' ');
+    const multi = u.units > 1 && u.unit && !digits(u.unit).includes(digits(u.property)[0] || '#');
+    const unitLabel = multi ? (/^\d+$/.test(String(u.unit).trim()) ? 'Unit ' + String(u.unit).trim() : String(u.unit)) : '';
+    const rec = { id, tenantName: nm(ts[0]), tenantName2: ts[1] ? nm(ts[1]) : '', tenantEmail: ts[0].email || '', tenantPhone: ts[0].phone || '', tenantEmail2: (ts[1] && ts[1].email) || '', tenantPhone2: (ts[1] && ts[1].phone) || '',
+      propertyAddress: u.property, unitLabel, cityZip: u.city || '', rent: u.rent ? String(u.rent) : '', deposit: u.deposit ? String(u.deposit) : '', startDate: u.start || '', endDate: u.end || '', termType: u.end ? 'fixed' : 'mtm',
+      platform: 'innago', notes: 'Added from Innago (' + u.acct + ')' + (ts.length > 2 ? '. Also on the lease: ' + ts.slice(2).map(nm).join(', ') : ''), hasPdf: false, uploadedAt: Date.now() };
+    await imported.setJSON(id, rec); await marks.setJSON('imported:' + sig, { id, at: Date.now() }); n++;
+  }
+  return n;
 }

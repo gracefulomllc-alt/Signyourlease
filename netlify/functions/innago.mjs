@@ -3,7 +3,7 @@
 import { isStaff } from '../lib/staff.mjs';
 import { getStore } from '@netlify/blobs';
 import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPayment, createCharge, createTicket, setTicketStatus } from '../lib/innago.mjs';
-import { buildRentRoll, rentSettingsStore } from '../lib/rentroll.mjs';
+import { buildRentRoll, rentSettingsStore, importFromInnago } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
@@ -18,7 +18,7 @@ export default async (req) => {
   if (req.method === 'GET') {
     if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
     const snapshot = await innagoSnapshot();
-    return json({ snapshot, roll: await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })), accounts: innagoAccounts().map(a => a.name || 'Innago') });
+    return json({ snapshot, roll: await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })), accounts: innagoAccounts().map(a => a.name || 'Innago'), logins: Object.fromEntries(innagoAccounts().map(a => [a.name || 'Innago', a.login || ''])) });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
@@ -54,7 +54,8 @@ export default async (req) => {
     try { return json(await setTicketStatus(String(b.acct), String(b.uid), !!b.resolved)); } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'sync') {
-    try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
+    try { const snapshot = await runInnagoSync(); let roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] }));
+      const added = await importFromInnago(roll).catch(() => 0); if (added) { roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); roll.added = added; } await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
     catch (e) { return json({ error: e.message }, 500); }
   }
   return json({ error: 'unknown action' }, 400);
