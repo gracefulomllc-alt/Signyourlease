@@ -41,6 +41,7 @@ export async function buildRentRoll(snap) {
   const today = denverToday(); const ym = today.slice(0, 7); const day = +today.slice(8, 10);
   const book = (await buildBook().catch(() => [])).filter(b => b.current);
   const rec = await receiptsThisMonth(ym); const RS = await rentSettings();
+  const recorded = new Set(); try { const { blobs } = await getStore('innago').list({ prefix: 'recorded:' }); blobs.forEach(b => recorded.add(b.key.slice(9))); } catch (e) {}
   const rows = new Map(book.map(b => [b.key, { key: b.key, pid: tenancyKey(b), property: b.property, tenant: b.tenant, entity: b.entity || '', rent: money(b.rent), innagoRent: null, payments: [], innago: null }]));
   // Innago: payments and rent per unit, onto the matching lease
   const unmatched = [];
@@ -65,7 +66,7 @@ export async function buildRentRoll(snap) {
     if (!r) return;
     const dup = r.payments.find(p => p.source === 'Innago' && !p.matched && Math.abs(p.amount - money(d.total)) < 1 && (!p.date || Math.abs(Date.parse(p.date) - Date.parse(d.dateReceived)) <= 3 * 86400000));
     if (dup) { dup.matched = true; dup.source = 'Innago + receipt'; return; }
-    r.payments.push({ date: d.dateReceived, amount: money(d.total), source: 'Lease Desk receipt', method: d.method || '', receipt: d.id });
+    r.payments.push({ date: d.dateReceived, amount: money(d.total), source: recorded.has(d.id) ? 'Lease Desk receipt, added to Innago' : 'Lease Desk receipt', method: d.method || '', receipt: d.id });
   });
   // Tenants who pay you directly: count the month as paid on the 1st unless it was marked missed
   rows.forEach(r => { const st = RS[skey(r.key)]; if (!st || !st.autoPaid) return; r.autoPaid = true; r.missed = (st.missed || []).includes(ym);

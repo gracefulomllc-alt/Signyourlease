@@ -171,10 +171,12 @@ export async function innagoSnapshot() { return await store().get('snapshot', { 
 // ---- writing to Innago (only when the owner confirms each one)
 const acctByName = (name) => innagoAccounts().find(a => (a.name || 'Innago') === name);
 // Open invoices on a lease, oldest due first
-export async function openInvoices(acctName, leaseUid) {
+export async function openInvoices(acctName, leaseUid, tenantUid) {
   const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
   const tok = await tokenFor(acct); const out = []; let pg = 1, total = 1;
-  do { const d = await api(acct, tok, '/v1/invoices?leaseUid=' + encodeURIComponent(leaseUid) + '&pageNumber=' + pg); out.push(...arr(d, ['invoices', 'list', 'invoiceShortInfoList'])); total = pages(d); pg++; } while (pg <= total && pg < 10);
+  // by lease when we know it, otherwise by tenant
+  const q = leaseUid ? 'leaseUid=' + encodeURIComponent(leaseUid) : 'tenantUid=' + encodeURIComponent(tenantUid);
+  do { const d = await api(acct, tok, '/v1/invoices?' + q + '&pageNumber=' + pg); out.push(...arr(d, ['invoices', 'list', 'invoiceShortInfoList'])); total = pages(d); pg++; } while (pg <= total && pg < 10);
   return out.map(v => ({ uid: pick(v, 'invoiceUid', 'uid'), number: pick(v, 'invoiceNumber'), amount: +pick(v, 'amount') || 0, status: String(pick(v, 'invoiceStatus', 'status')), due: String(pick(v, 'invoiceDueDate', 'dueDate')).slice(0, 10) }))
     .filter(v => v.uid && !/fully\s*paid|^paid$/i.test(v.status)).sort((a, b) => a.due.localeCompare(b.due));
 }

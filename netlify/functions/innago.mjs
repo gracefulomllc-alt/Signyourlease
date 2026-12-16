@@ -1,6 +1,7 @@
 // GET  ?key=<staff>              -> last Innago snapshot + this month's combined rent roll
 // POST {key, action:'sync'}      -> pull fresh from Innago now
 import { isStaff } from '../lib/staff.mjs';
+import { getStore } from '@netlify/blobs';
 import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPayment } from '../lib/innago.mjs';
 import { buildRentRoll, rentSettingsStore } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
@@ -30,12 +31,14 @@ export default async (req) => {
     await st.setJSON(k, cur); return json({ ok: true, setting: cur });
   }
   if (b.action === 'open-invoices') {
-    if (!b.acct || !b.leaseUid) return json({ error: 'Innago doesn\u2019t show a lease for this unit, so there\u2019s no invoice to put the payment on.' }, 400);
-    try { return json({ invoices: await openInvoices(String(b.acct), String(b.leaseUid)) }); } catch (e) { return json({ error: e.message }, 502); }
+    if (!b.acct || (!b.leaseUid && !b.tenantUid)) return json({ error: 'Innago doesn\u2019t show a lease or tenant for this unit, so there\u2019s no invoice to put the payment on.' }, 400);
+    try { return json({ invoices: await openInvoices(String(b.acct), String(b.leaseUid || ''), String(b.tenantUid || '')) }); } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'record-payment') { // only ever called after the owner taps Yes on the confirmation
     const amt = +b.amount; if (!(amt > 0) || !b.invoiceUid || !b.tenantUid || !b.acct) return json({ error: 'missing details' }, 400);
-    try { const r = await recordPayment(String(b.acct), String(b.invoiceUid), String(b.tenantUid), amt); return json({ ok: true, ...r }); } catch (e) { return json({ error: e.message }, 502); }
+    try { const r = await recordPayment(String(b.acct), String(b.invoiceUid), String(b.tenantUid), amt);
+      if (/^r[a-f0-9]{20}$/.test(b.receiptId || '')) await getStore('innago').setJSON('recorded:' + b.receiptId, { at: Date.now(), invoiceUid: b.invoiceUid, amount: amt, paymentUid: r.paymentUid || '' });
+      return json({ ok: true, ...r }); } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'sync') {
     try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }

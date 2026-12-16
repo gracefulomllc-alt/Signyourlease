@@ -4993,7 +4993,7 @@
   const rrFirst = (r) => String(r.tenant || '').split(/\s+and\s+/)[0].split(' ')[0];
   function rrPhones(r, prof) { const ph = ((prof && prof.phones) || []).filter(Boolean); if (ph.length) return ph; return ((r.innago && r.innago.tenants) || []).map(t => t.phone).filter(Boolean); }
   function rrTextMsg(r) { return `Hi ${rrFirst(r)}, this is a friendly reminder that ${rrMonth()} rent for ${r.property} has a balance of about ${rrMoney(r.short)}. Please pay through Innago, or reach out if you have any questions. Thank you! - ${r.entity || 'TLDR Enterprise'}`; }
-  function rrPayLines(r) { return r.payments.length ? r.payments.map(x => `<span class="ow-sub" style="font-size:0.9rem;">${esc((x.date ? fmtDate(String(x.date).slice(0, 10)) + ' · ' : '') + rrMoney(x.amount) + (x.method ? ' ' + x.method : ''))} <span style="color:#8A6D2B;">(${esc(x.source)})</span></span>`).join('') : ''; }
+  function rrPayLines(r) { return r.payments.length ? r.payments.map((x, i) => `<span class="ow-sub" style="font-size:0.9rem;">${esc((x.date ? fmtDate(String(x.date).slice(0, 10)) + ' · ' : '') + rrMoney(x.amount) + (x.method ? ' ' + x.method : ''))} <span style="color:#8A6D2B;">(${esc(x.source)})</span>${x.source === 'Lease Desk receipt' && r.innago ? ` &middot; <a href="#" data-rr-toinn="${esc(r.pid)}~${i}" style="font-weight:700;color:#6E1F2F;">Add to Innago</a>` : ''}</span>`).join('') : ''; }
   function rrActions(r, prof) {
     const ph = rrPhones(r, prof); const out = [];
     if (r.short > 1 && ph.length) out.push(`<a class="btn" data-rr-text="${esc(r.pid)}" href="sms:${esc(ph.map(x => String(x).replace(/[^\d+]/g, '')).join(','))}?&body=${encodeURIComponent(rrTextMsg(r))}" style="font-size:0.95rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:700;">&#128172; Text a reminder</a>`);
@@ -5004,6 +5004,28 @@
     return `<span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.45rem;">${out.join('')}</span>`;
   }
   async function rrSetting(body) { await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'rent-setting', ...body }) }).catch(() => {}); __inn.at = 0; }
+  async function rrInnagoStep(box, r, amt, method, savedTxt, close, receiptId) {
+      const mon = rrMonth(); const tUid = r.innago && (r.innago.tenants || [])[0] && r.innago.tenants[0].uid;
+      const done = (html) => { box.innerHTML = html + `<button class="btn ow-big ow-gold-btn" id="rp-done" style="margin-top:0.8rem;width:100%;">Done</button>`; box.querySelector('#rp-done').onclick = () => close(true); };
+      if (!r.innago || !tUid) return done(savedTxt + '<p class="hint">This lease isn&rsquo;t in Innago, so there&rsquo;s nothing to update there.</p>');
+      box.innerHTML = savedTxt + '<p class="hint">Checking Innago for open invoices&hellip;</p>';
+      const iv = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'open-invoices', acct: r.innago.acct, leaseUid: r.innago.leaseUid, tenantUid: tUid }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+      if (iv.error) return done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(iv.error)}</p>`);
+      const inv = (iv.invoices || [])[0];
+      if (!inv) return done(savedTxt + '<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> Innago has no open invoice on this lease to put the payment on.</p>');
+      const tName = [r.innago.tenants[0].first, r.innago.tenants[0].last].filter(Boolean).join(' ') || r.tenant;
+      box.innerHTML = savedTxt + `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Also record it in Innago?</strong>
+        <p style="margin:0.4rem 0;">Record <strong>${rrMoney(amt)}</strong> for <strong>${esc(tName)}</strong> on invoice <strong>#${esc(String(inv.number || ''))}</strong> (due ${esc(inv.due ? fmtDate(inv.due) : '?')}, ${rrMoney(inv.amount)}, ${esc(inv.status || 'open')}).</p>
+        ${(iv.invoices || []).length > 1 ? `<p class="hint" style="margin:0 0 0.4rem;">It goes on the oldest of ${(iv.invoices || []).length} open invoices.</p>` : ''}
+        ${amt > inv.amount + 0.005 ? `<p style="margin:0 0 0.4rem;color:#8F2B3D;">That&rsquo;s more than this invoice. Innago may refuse it or count it as overpaid.</p>` : ''}
+        <p class="hint" style="margin:0 0 0.6rem;">Innago can&rsquo;t be told it was ${esc(method.toLowerCase())}; it will list it as an offline payment, probably dated today.</p>
+        <div style="display:flex;gap:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="rp-yes" style="flex:1;">Yes, record in Innago</button><button class="btn" id="rp-no" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">No, Lease Desk only</button></div></div>`;
+      box.querySelector('#rp-no').onclick = () => close(true);
+      box.querySelector('#rp-yes').onclick = async () => { box.querySelector('#rp-yes').disabled = true;
+        const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt, receiptId: receiptId || '' }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+        if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;"><strong>&#10003; Recorded in Innago</strong> on invoice #${esc(String(inv.number || ''))}.</p>`); }
+        done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can record it in Innago yourself.</p>`); };
+  }
   // "They paid": save a Lease Desk receipt, then ask before recording it in Innago too
   function rrPaidSheet(r) {
     const old = document.getElementById('rr-sheet'); if (old) old.remove();
@@ -5032,27 +5054,20 @@
       tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Payment received: ' + rrMoney(amt) + ' ' + method, detail: mon + ' rent, received ' + date });
       const done = (html) => { box.innerHTML = html + `<button class="btn ow-big ow-gold-btn" id="rp-done" style="margin-top:0.8rem;width:100%;">Done</button>`; box.querySelector('#rp-done').onclick = () => close(true); };
       const savedTxt = `<h3 style="margin:0 0 0.4rem;color:#2E7D4F;">&#10003; Receipt saved in Lease Desk</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} ${esc(method)} from ${esc(r.tenant)}, ${esc(fmtDate(date))}.</p>`;
-      if (!r.innago || !tUid) return done(savedTxt + '<p class="hint">This lease isn&rsquo;t in Innago, so there&rsquo;s nothing to update there.</p>');
-      box.innerHTML = savedTxt + '<p class="hint">Checking Innago for open invoices&hellip;</p>';
-      const iv = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'open-invoices', acct: r.innago.acct, leaseUid: r.innago.leaseUid }) }).then(x => x.json()).catch(e => ({ error: e.message }));
-      if (iv.error) return done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(iv.error)}</p>`);
-      const inv = (iv.invoices || [])[0];
-      if (!inv) return done(savedTxt + '<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> Innago has no open invoice on this lease to put the payment on.</p>');
-      const tName = [r.innago.tenants[0].first, r.innago.tenants[0].last].filter(Boolean).join(' ') || r.tenant;
-      box.innerHTML = savedTxt + `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Also record it in Innago?</strong>
-        <p style="margin:0.4rem 0;">Record <strong>${rrMoney(amt)}</strong> for <strong>${esc(tName)}</strong> on invoice <strong>#${esc(String(inv.number || ''))}</strong> (due ${esc(inv.due ? fmtDate(inv.due) : '?')}, ${rrMoney(inv.amount)}, ${esc(inv.status || 'open')}).</p>
-        ${(iv.invoices || []).length > 1 ? `<p class="hint" style="margin:0 0 0.4rem;">It goes on the oldest of ${(iv.invoices || []).length} open invoices.</p>` : ''}
-        ${amt > inv.amount + 0.005 ? `<p style="margin:0 0 0.4rem;color:#8F2B3D;">That&rsquo;s more than this invoice. Innago may refuse it or count it as overpaid.</p>` : ''}
-        <p class="hint" style="margin:0 0 0.6rem;">Innago can&rsquo;t be told it was ${esc(method.toLowerCase())}; it will list it as an offline payment, probably dated today.</p>
-        <div style="display:flex;gap:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="rp-yes" style="flex:1;">Yes, record in Innago</button><button class="btn" id="rp-no" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">No, Lease Desk only</button></div></div>`;
-      box.querySelector('#rp-no').onclick = () => close(true);
-      box.querySelector('#rp-yes').onclick = async () => { box.querySelector('#rp-yes').disabled = true;
-        const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt }) }).then(x => x.json()).catch(e => ({ error: e.message }));
-        if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;"><strong>&#10003; Recorded in Innago</strong> on invoice #${esc(String(inv.number || ''))}.</p>`); }
-        done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can record it in Innago yourself.</p>`); };
+      rrInnagoStep(box, r, amt, method, savedTxt, close, sv.id);
     };
   }
+  function rrToInnago(r, amt, method, receiptId) {
+    const old = document.getElementById('rr-sheet'); if (old) old.remove();
+    const wrap = document.createElement('div'); wrap.id = 'rr-sheet'; wrap.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,15,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center;';
+    const box = document.createElement('div'); box.style.cssText = 'background:#FFFDF8;width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:1.2rem 1.2rem 1.6rem;max-height:90vh;overflow:auto;font-size:1.05rem;';
+    wrap.appendChild(box); document.body.appendChild(wrap);
+    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else location.reload(); } };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
+    rrInnagoStep(box, r, amt, method || 'cash', `<h3 style="margin:0 0 0.4rem;color:#6E1F2F;">Add a Lease Desk receipt to Innago</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} from ${esc(r.tenant)}.</p>`, close, receiptId);
+  }
   function rrWire(root, roll) {
+    (root || document).querySelectorAll('[data-rr-toinn]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); const [pid, i] = a.dataset.rrToinn.split('~'); const r = roll.rows.find(x => x.pid === pid); const pm = r && r.payments[+i]; if (pm) rrToInnago(r, pm.amount, pm.method, pm.receipt); }));
     (root || document).querySelectorAll('[data-rr-paid]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrPaid); if (r) rrPaidSheet(r); }));
     (root || document).querySelectorAll('[data-rr-missed]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; await rrSetting({ leaseKey: b.dataset.rrMissed, missed: todayISO().slice(0, 7), missedOn: !!b.dataset.on }); if (location.hash === '#/owner/innago') owInnago(true); else location.reload(); }));
     (root || document).querySelectorAll('[data-rr-auto]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; await rrSetting({ leaseKey: b.dataset.rrAuto, autoPaid: !!b.dataset.on }); owInnago(true); }));
