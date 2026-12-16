@@ -34,8 +34,8 @@ async function tokenFor(acct) {
   return rec.access;
 }
 
-async function api(acct, tok, path) {
-  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json' } });
+async function api(acct, tok, path, body) {
+  const r = await fetch(API + path, body ? { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json' } });
   const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) {}
   if (!r.ok) { const msg = j && j.error && j.error.errorMessage; const e = new Error(path.split('?')[0] + ' → ' + r.status + (msg ? ' ' + msg : '')); e.status = r.status; throw e; }
   return j && 'data' in j ? j.data : j;
@@ -101,7 +101,7 @@ async function syncAccount(acct) {
       const uUid = pick(L, 'propertyUnitUid', 'unitUid');
       for (const P of out.properties) for (const U of P.units) {
         if ((uUid && U.uid === uUid) || (lc(L.propertyUnitName) === lc(U.name) && (lc(L.propertyName) === lc(P.name) || lc(addr(L.propertyAddress)) === lc(P.address)))) {
-          U.leaseRent = +pick(L, 'rentAmount', 'rent') || U.leaseRent || 0; U.leaseStart = String(L.startDate || '').slice(0, 10); U.leaseEnd = String(L.endDate || '').slice(0, 10);
+          U.leaseRent = +pick(L, 'rentAmount', 'rent') || U.leaseRent || 0; U.leaseUid = pick(L, 'leaseUid') || U.leaseUid || ''; U.leaseStart = String(L.startDate || '').slice(0, 10); U.leaseEnd = String(L.endDate || '').slice(0, 10);
           if (!(U.tenants || []).some(t => t.first || t.last)) U.tenants = arr(L.tenants || [], []).map(personOf);
         }
       }
@@ -122,7 +122,7 @@ async function syncAccount(acct) {
           if (pays[0] && !out.shape.payment) out.shape.payment = keysOf(pays[0]);
           const ten = r.tenant || r.tenantInfo || {};
           out.payments.push({
-            y, m, property: P.uid,
+            y, m, property: P.uid, lease: pick(r, 'leaseUid'),
             unit: pick(r, 'unitUid', 'propertyUnitUid') || pick(r.unit || {}, 'unitUid', 'uid'), unitName: pick(r, 'unitName', 'propertyUnitName') || pick(r.unit || {}, 'name'),
             tenant: pick(r, 'tenantUid', 'userUid') || pick(ten, 'tenantUid', 'userUid', 'uid') || deep(r, /^(tenant|user)uid$/i), tenantName: (() => { const q = personOf({ ...ten, ...r }); return [q.first, q.last].filter(Boolean).join(' '); })(), person: (() => { const q = personOf({ ...ten, ...r }); return q.first || q.last ? q : null; })(),
             total: +pick(r, 'totalPayment', 'totalAmount') || pays.filter(p => !/reject|revers/i.test(String(p.paymentStatus || ''))).reduce((t, p) => t + (+p.amount || 0), 0),
@@ -167,3 +167,20 @@ export async function runInnagoSync() {
   return snap;
 }
 export async function innagoSnapshot() { return await store().get('snapshot', { type: 'json' }).catch(() => null); }
+
+// ---- writing to Innago (only when the owner confirms each one)
+const acctByName = (name) => innagoAccounts().find(a => (a.name || 'Innago') === name);
+// Open invoices on a lease, oldest due first
+export async function openInvoices(acctName, leaseUid) {
+  const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
+  const tok = await tokenFor(acct); const out = []; let pg = 1, total = 1;
+  do { const d = await api(acct, tok, '/v1/invoices?leaseUid=' + encodeURIComponent(leaseUid) + '&pageNumber=' + pg); out.push(...arr(d, ['invoices', 'list', 'invoiceShortInfoList'])); total = pages(d); pg++; } while (pg <= total && pg < 10);
+  return out.map(v => ({ uid: pick(v, 'invoiceUid', 'uid'), number: pick(v, 'invoiceNumber'), amount: +pick(v, 'amount') || 0, status: String(pick(v, 'invoiceStatus', 'status')), due: String(pick(v, 'invoiceDueDate', 'dueDate')).slice(0, 10) }))
+    .filter(v => v.uid && !/fully\s*paid|^paid$/i.test(v.status)).sort((a, b) => a.due.localeCompare(b.due));
+}
+export async function recordPayment(acctName, invoiceUid, tenantUid, amount) {
+  const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
+  const tok = await tokenFor(acct);
+  const d = await api(acct, tok, '/v1/invoices/' + encodeURIComponent(invoiceUid) + '/payments', { tenantUid, amount: Math.round(amount * 100) / 100 });
+  return { paymentUid: d && (d.paymentUid || d.uid) || '' };
+}

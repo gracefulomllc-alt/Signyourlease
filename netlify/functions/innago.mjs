@@ -1,7 +1,7 @@
 // GET  ?key=<staff>              -> last Innago snapshot + this month's combined rent roll
 // POST {key, action:'sync'}      -> pull fresh from Innago now
 import { isStaff } from '../lib/staff.mjs';
-import { runInnagoSync, innagoSnapshot, innagoAccounts } from '../lib/innago.mjs';
+import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPayment } from '../lib/innago.mjs';
 import { buildRentRoll, rentSettingsStore } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -28,6 +28,14 @@ export default async (req) => {
     if (typeof b.autoPaid === 'boolean') cur.autoPaid = b.autoPaid;
     if (/^\d{4}-\d{2}$/.test(b.missed || '')) { const m = new Set(cur.missed || []); if (b.missedOn) m.add(b.missed); else m.delete(b.missed); cur.missed = [...m].sort().slice(-36); }
     await st.setJSON(k, cur); return json({ ok: true, setting: cur });
+  }
+  if (b.action === 'open-invoices') {
+    if (!b.acct || !b.leaseUid) return json({ error: 'Innago doesn\u2019t show a lease for this unit, so there\u2019s no invoice to put the payment on.' }, 400);
+    try { return json({ invoices: await openInvoices(String(b.acct), String(b.leaseUid)) }); } catch (e) { return json({ error: e.message }, 502); }
+  }
+  if (b.action === 'record-payment') { // only ever called after the owner taps Yes on the confirmation
+    const amt = +b.amount; if (!(amt > 0) || !b.invoiceUid || !b.tenantUid || !b.acct) return json({ error: 'missing details' }, 400);
+    try { const r = await recordPayment(String(b.acct), String(b.invoiceUid), String(b.tenantUid), amt); return json({ ok: true, ...r }); } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'sync') {
     try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
