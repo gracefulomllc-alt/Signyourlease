@@ -5001,7 +5001,6 @@
     if (r.late) out.push(`<button class="btn" data-rr-notice="${esc(r.pid)}" style="font-size:0.95rem;border:1.5px solid #C0392B;background:#fff;color:#C0392B;font-weight:700;">&#128220; Make a 10-day notice</button>`);
     if (r.innago && (r.innago.tenants || []).length) out.push(`<button class="btn" data-rr-charge="${esc(r.pid)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">&#10133; Add a charge</button>`);
     if (r.innago && r.innago.propertyUid) out.push(`<button class="btn" data-rr-repair="${esc(r.pid)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">&#128295; Log a repair</button>`);
-    out.push(`<button class="btn" data-rr-exp="${esc(r.pid)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">&#129534; Add an expense</button>`);
     if (r.autoPaid) out.push(`<button class="btn" data-rr-missed="${esc(r.key)}" data-on="${r.missed ? '' : '1'}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">${r.missed ? '&#8617; They paid ' + esc(rrMonth()) : 'They missed ' + esc(rrMonth())}</button>`);
     out.push(`<button class="btn" onclick="goHash('#/owner/tenant/${encodeURIComponent(r.pid)}')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Tenant profile</button>`);
     return `<span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.45rem;">${out.join('')}</span>`;
@@ -5028,103 +5027,6 @@
         const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt, receiptId: receiptId || '' }) }).then(x => x.json()).catch(e => ({ error: e.message }));
         if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;"><strong>&#10003; Recorded in Innago</strong> on invoice #${esc(String(inv.number || ''))}.</p>`); }
         done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can record it in Innago yourself.</p>`); };
-  }
-  // ---- Expenses (Lease Desk keeps them; Innago can't take expenses from other apps)
-  const EXP_CATS = ['Repair', 'Maintenance', 'Utilities', 'Supplies', 'Insurance', 'Property tax', 'HOA', 'Cleaning', 'Landscaping', 'Other'];
-  const EXP_REPAIRISH = ['Repair', 'Maintenance', 'Cleaning', 'Landscaping'];
-  function expSlugFor(address) { const hs = propHolders(); const want = pfNorm(address);
-    const h = hs.find(x => x.units.some(u => pfNorm(u.street + ' ' + (u.unit || '')) === want)) || hs.find(x => x.units.some(u => want.startsWith(pfNorm(u.street)))); return h ? h.slug : ''; }
-  // Innago property / unit for an address (by street number + unit number)
-  function innPropFor(address) {
-    const num = innDigits(address)[0] || ''; const ud = innDigits(address); const unitN = ud.length > 1 ? ud[ud.length - 1] : '';
-    for (const a of ((__inn.snap && __inn.snap.accounts) || [])) for (const P of (a.properties || [])) {
-      if (!num || innDigits(P.address || P.name)[0] !== num) continue;
-      const U = unitN ? (P.units || []).find(u => innDigits(u.name).slice(-1)[0] === unitN) : ((P.units || []).length === 1 ? P.units[0] : null);
-      return { acct: a.name, propertyUid: P.uid, unitUid: U ? U.uid : '', tenants: U ? (U.tenants || []) : [] };
-    }
-    return null;
-  }
-  const readB64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(file); });
-  async function expSheet(ctx) {
-    await innLoad(); const { box, close, btnRow, done } = rrSheet();
-    const units = ctx.units || null;
-    box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Add an expense</h3><p class="hint" style="margin:0 0 0.8rem;">${esc(ctx.name || ctx.property || '')}</p>
-      ${units && units.length > 1 ? `<div class="field"><label>Which unit</label><select id="ex-u"><option value="">The whole property</option>${units.map((u, i) => `<option value="${i}">${esc(u.label)}</option>`).join('')}</select></div>` : ''}
-      <div class="field"><label>Who did the work / who you paid</label><input id="ex-v" maxlength="120"></div>
-      <div class="field"><label>What for</label><select id="ex-c">${EXP_CATS.map(c => `<option>${c}</option>`).join('')}</select></div>
-      <div class="field"><label>Short description</label><input id="ex-n" maxlength="200"></div>
-      <div class="field"><label>Amount</label><input id="ex-a" type="number" step="0.01" inputmode="decimal"></div>
-      <div class="field"><label>Date</label><input id="ex-d" type="date" value="${todayISO()}"></div>
-      <div class="field"><label>Vendor&rsquo;s bill (photo or PDF)</label><input id="ex-f" type="file" accept="image/*,application/pdf"></div>
-      <div id="ex-msg" class="hint"></div>${btnRow('Save expense', 'Cancel')}`;
-    box.querySelector('#sh-no').onclick = () => close(false);
-    box.querySelector('#sh-yes').onclick = async () => {
-      const msg = box.querySelector('#ex-msg'); const amt = parseFloat(box.querySelector('#ex-a').value); const date = box.querySelector('#ex-d').value; const vendor = box.querySelector('#ex-v').value.trim();
-      const cat = box.querySelector('#ex-c').value, note = box.querySelector('#ex-n').value.trim(); const f = box.querySelector('#ex-f').files[0];
-      let property = ctx.property || '', row = ctx.row || null; const us = box.querySelector('#ex-u');
-      if (us && us.value !== '') { const u = units[+us.value]; property = u.address; row = u.row || null; }
-      if (!(amt > 0)) { msg.textContent = 'Enter the amount.'; return; } if (!date) { msg.textContent = 'Pick the date.'; return; }
-      if (f && f.size > 6e6) { msg.textContent = 'That file is over 6 MB. Try a smaller photo.'; return; }
-      box.querySelector('#sh-yes').disabled = true; msg.textContent = 'Saving…';
-      const body = { key: staffKey(), action: 'save', expense: { slug: ctx.slug || expSlugFor(property), property, unit: '', pid: row ? row.pid : '', date, vendor, amount: amt, category: cat, note } };
-      if (f) { body.fileBase64 = await readB64(f); body.fileName = f.name; body.fileType = f.type; }
-      const sv = await fetch('/api/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(e => ({ error: e.message }));
-      if (!sv.ok) { msg.textContent = sv.error || 'Couldn’t save.'; box.querySelector('#sh-yes').disabled = false; return; }
-      const E = sv.expense; if (row) tLog({ pid: row.pid, property: row.property, tenant: row.tenant, kind: 'note', title: 'Expense: ' + rrMoney(amt) + (vendor ? ' ' + vendor : ''), detail: cat + (note ? ' - ' + note : '') });
-      const saved = `<h3 style="margin:0 0 0.4rem;color:#2E7D4F;">&#10003; Expense saved</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)}${vendor ? ' to ' + esc(vendor) : ''} &middot; ${esc(cat)} &middot; ${esc(fmtDate(date))}${f ? ' &middot; bill attached' : ''}</p>`;
-      expNextSteps(box, close, done, btnRow, E, property, row, saved);
-    };
-  }
-  async function expNextSteps(box, close, done, btnRow, E, property, row, saved) {
-    const ip = (row && row.innago) ? { acct: row.innago.acct, propertyUid: row.innago.propertyUid, unitUid: row.innago.unitUid, tenants: row.innago.tenants || [] } : innPropFor(property);
-    const title = (E.note || E.category) + (E.vendor ? ' (' + E.vendor + ')' : '');
-    const stepCharge = () => {
-      const t0 = ip && (ip.tenants || [])[0];
-      if (!ip || !t0) return done(saved);
-      const tName = [t0.first, t0.last].filter(Boolean).join(' ') || (row ? row.tenant : 'the tenant');
-      box.innerHTML = saved + `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Bill the tenant for it?</strong>
-        <p style="margin:0.4rem 0;">Charge <strong>${esc(tName)}</strong> in Innago:</p>
-        <div class="field"><label>Amount to charge</label><input id="bt-a" type="number" step="0.01" value="${E.amount.toFixed(2)}"></div>
-        <div class="field"><label>Due date</label><input id="bt-d" type="date" value="${todayISO()}"></div>
-        <p class="hint" style="margin:0;">They&rsquo;ll see &ldquo;Damage / repair: ${esc(title)}&rdquo; in their Innago portal.</p></div>${btnRow('Yes, charge them in Innago', 'No')}`;
-      box.querySelector('#sh-no').onclick = () => done(saved);
-      box.querySelector('#sh-yes').onclick = async () => { const a = parseFloat(box.querySelector('#bt-a').value), due = box.querySelector('#bt-d').value; if (!(a > 0) || !due) return;
-        box.querySelector('#sh-yes').disabled = true;
-        const res = await innPost({ action: 'add-charge', acct: ip.acct, tenantUid: t0.uid, leaseUid: (row && row.innago && row.innago.leaseUid) || '', amount: a, dueDate: due, item: 'Damage / repair: ' + title });
-        if (res.ok) { fetch('/api/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'mark', id: E.id, charged: { amount: a, tenant: tName } }) }).catch(() => {});
-          if (row) tLog({ pid: row.pid, property: row.property, tenant: row.tenant, kind: 'note', title: 'Charged in Innago: ' + rrMoney(a), detail: title });
-          return done(saved + `<p style="color:#2E7D4F;"><strong>&#10003; Charged ${esc(tName)} ${rrMoney(a)} in Innago.</strong></p>`); }
-        done(saved + `<p style="color:#8F2B3D;"><strong>Not charged in Innago:</strong> ${esc(res.error || 'Innago said no.')}</p>`); };
-    };
-    if (!ip || !EXP_REPAIRISH.includes(E.category)) return stepCharge();
-    box.innerHTML = saved + `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Also log it in Innago?</strong>
-      <p style="margin:0.4rem 0;">Creates a repair request &ldquo;${esc(title)}&rdquo; for ${esc(property)}, with the cost${E.hasFile ? ' and the bill attached' : ''}, and marks it resolved.</p></div>${btnRow('Yes, log in Innago', 'No')}`;
-    box.querySelector('#sh-no').onclick = () => stepCharge();
-    box.querySelector('#sh-yes').onclick = async () => { box.querySelector('#sh-yes').disabled = true;
-      const res = await innPost({ action: 'new-ticket', acct: ip.acct, propertyUid: ip.propertyUid, unitUid: ip.unitUid || '', name: title.slice(0, 100), description: `${E.category}: ${E.note || ''}\nVendor: ${E.vendor || '-'}\nCost: ${rrMoney(E.amount)} on ${E.date}\n(Logged from Lease Desk)`, category: 7, urgent: false, notifyTenant: false, expenseId: E.id, resolve: true });
-      if (res.ok) { fetch('/api/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'mark', id: E.id, innagoTicket: res.maintenanceUid || 'yes' }) }).catch(() => {});
-        saved += `<p style="color:#2E7D4F;"><strong>&#10003; Logged in Innago</strong>${res.attached ? ' with the bill attached' : ''}${res.resolved ? ', marked resolved' : ''}.</p>`; }
-      else saved += `<p style="color:#8F2B3D;"><strong>Not logged in Innago:</strong> ${esc(res.error || 'Innago said no.')}</p>`;
-      stepCharge(); };
-  }
-  async function expPropSection(h, book) {
-    const box = document.getElementById('ow-exp'); if (!box) return;
-    let items = []; try { items = (await fetch('/api/expenses?key=' + encodeURIComponent(staffKey())).then(x => x.json())).items || []; } catch (e) {}
-    await innLoad(); if (!document.getElementById('ow-exp')) return;
-    const mine = items.filter(e => e.slug === h.slug); const yr = todayISO().slice(0, 4), ym = todayISO().slice(0, 7);
-    const sum = (arr) => arr.reduce((t, e) => t + (+e.amount || 0), 0);
-    const curB = (book || []).filter(i => i.current); const rows = (__inn.roll && __inn.roll.rows) || [];
-    const units = h.units.map(u => { const address = u.street + (u.unit ? ', ' + u.unit : ''); const l = curB.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || '')));
-      return { label: address + (l ? ' (' + l.tenant + ')' : ''), address, row: l ? rows.find(x => x.key === l.key) : null }; });
-    box.innerHTML = `<div class="ow-sec">Expenses</div>
-      <p style="margin-top:0;">This month <strong>${rrMoney(sum(mine.filter(e => String(e.date).startsWith(ym))))}</strong> &middot; ${yr} so far <strong>${rrMoney(sum(mine.filter(e => String(e.date).startsWith(yr))))}</strong></p>
-      <button class="btn ow-big ow-gold-btn" id="ex-add">&#129534; Add an expense</button>
-      ${mine.slice(0, 60).map(e => `<div class="ow-row"><strong style="display:block;">${rrMoney(e.amount)} &middot; ${esc(e.vendor || e.category)}</strong>
-        <span class="ow-sub">${esc(fmtDate(e.date))} &middot; ${esc(e.category)}${e.note ? ' &middot; ' + esc(e.note) : ''}${e.property && e.property !== h.name ? ' &middot; ' + esc(e.property) : ''}</span>
-        <span class="ow-sub" style="font-size:0.9rem;">${e.hasFile ? `<a href="/api/expenses?key=${encodeURIComponent(staffKey())}&file=${encodeURIComponent(e.id)}" target="_blank" rel="noopener">View bill</a>` : 'No bill attached'}${e.innagoTicket ? ' &middot; logged in Innago' : ''}${e.charged ? ' &middot; charged ' + esc(e.charged.tenant) + ' ' + rrMoney(e.charged.amount) : ''} &middot; <a href="#" data-ex-del="${esc(e.id)}">Remove</a></span></div>`).join('') || '<p class="hint">No expenses yet.</p>'}`;
-    box.querySelector('#ex-add').onclick = () => expSheet({ slug: h.slug, name: h.name, property: units.length === 1 ? units[0].address : h.name, row: units.length === 1 ? units[0].row : null, units: units.length > 1 ? units : null });
-    box.querySelectorAll('[data-ex-del]').forEach(a => a.addEventListener('click', async (ev) => { ev.preventDefault(); if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.textContent = 'Tap again to remove'; return; }
-      await fetch('/api/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete', id: a.dataset.exDel }) }).catch(() => {}); expPropSection(h, book); }));
   }
   // ---- Lease Desk → Innago: Innago won't let apps create tenants or leases, so give a copy-ready checklist
   function innAcctFor(r) {
@@ -5283,7 +5185,6 @@
   }
   function rrWire(root, roll) {
     (root || document).querySelectorAll('[data-rr-toinn]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); const [pid, i] = a.dataset.rrToinn.split('~'); const r = roll.rows.find(x => x.pid === pid); const pm = r && r.payments[+i]; if (pm) rrToInnago(r, pm.amount, pm.method, pm.receipt); }));
-    (root || document).querySelectorAll('[data-rr-exp]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrExp); if (r) expSheet({ property: r.property, row: r, slug: expSlugFor(r.property) }); }));
     (root || document).querySelectorAll('[data-rr-setup]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrSetup); if (r) innSetupSheet(r); }));
     (root || document).querySelectorAll('[data-rr-charge]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrCharge); if (r) rrChargeSheet(r); }));
     (root || document).querySelectorAll('[data-rr-repair]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrRepair); if (r) rrRepairSheet(r); }));
@@ -5840,8 +5741,7 @@
       <div class="ow-sec">Remove</div>
       <p class="hint" style="margin-top:0;">Sold it, or added it by mistake? This takes it off the property lists. Its leases and receipts stay.</p>
       <button class="btn ow-big ow-danger" id="pr-del">Remove this property</button>`;
-    app.innerHTML = owShell(esc(h.name), body + '<div id="ow-exp"></div>', '#/owner/props'); window.scrollTo(0, 0);
-    expPropSection(h, book);
+    app.innerHTML = owShell(esc(h.name), body, '#/owner/props'); window.scrollTo(0, 0);
     document.getElementById('pr-save').addEventListener('click', async function () {
       const v = (id) => document.getElementById(id).value.trim(); this.disabled = true; this.textContent = 'Saving…';
       const unitBeds = {}; document.querySelectorAll('[data-ub]').forEach(x => { if (x.value !== '') unitBeds[x.dataset.ub] = x.value; });
@@ -6976,7 +6876,6 @@
         fetch('/api/ownerdata?key=' + k).then(r => r.ok ? r.json() : {}).catch(() => ({})),
       ]).then(a => { pfCache.od = a[2] || {}; if (a[2] && a[2].props) applyOwnerProps(a[2].props); return a; });
       pfCache.recs = (pr && pr.items) || {};
-      try { const ej = await fetch('/api/expenses?key=' + encodeURIComponent(staffKey())).then(x => x.json()); pfCache.exp = ej.items || []; } catch (e) { pfCache.exp = []; }
       pfCache.book = (br && br.items) || [];
       try { const S = await innLoad(); pfCache.roll = new Map(((S.roll && S.roll.rows) || []).map(x => [x.key, x])); } catch (e) { pfCache.roll = new Map(); }
     } catch (e) {
@@ -7016,8 +6915,7 @@
       if (l) tBal += l.balance;
       if (r.rec && r.rec.value) tVal += parseFloat(r.rec.value) || 0;
     });
-    const tExp = (pfCache.exp || []).filter(e => String(e.date).startsWith(todayISO().slice(0, 7))).reduce((t, e) => t + (+e.amount || 0), 0);
-    const net = tRent - tPay - tExp;
+    const net = tRent - tPay;
 
     const stat = (label, val, color) => `<div style="flex:1 1 5.5rem;min-width:5.5rem;">
       <div style="font-size:0.7rem;letter-spacing:0.05em;text-transform:uppercase;color:var(--slate);">${label}</div>
@@ -7029,8 +6927,7 @@
       const rented = r.units.filter(x => x.lease).length;
       const pay = parseFloat(r.rec && r.rec.payment) || 0;
       const val = parseFloat(r.rec && r.rec.value) || 0;
-      const ym = todayISO().slice(0, 7); const expM = (pfCache.exp || []).filter(e => e.slug === r.slug && String(e.date).startsWith(ym)).reduce((t, e) => t + (+e.amount || 0), 0);
-      const flow = rent && pay ? rent - pay - expM : (rent && expM ? rent - expM : null);
+      const flow = rent && pay ? rent - pay : null;
       let term = '<span style="color:var(--slate);">Vacant</span>';
       if (r.lease) {
         const d = r.lease.daysLeft;
@@ -7048,7 +6945,6 @@
         if (ls.length) { const got = ls.reduce((t, x) => t + x.paid, 0), exp = ls.reduce((t, x) => t + (x.rent || 0), 0); const late = ls.some(x => x.late);
           figs.push(fig('Collected ' + new Date().toLocaleDateString('en-US', { month: 'short' }), pfMoney0(got) + (exp ? ' of ' + pfMoney0(exp) : ''), late ? 'var(--danger)' : got >= exp - 1 ? 'var(--success)' : '')); } }
       if (pay) figs.push(fig('Payment', pfMoney0(pay)));
-      if (expM) figs.push(fig('Expenses ' + new Date().toLocaleDateString('en-US', { month: 'short' }), pfMoney0(expM), 'var(--danger)'));
       if (flow != null) figs.push(fig('Net', (flow < 0 ? '-' : '+') + pfMoney0(Math.abs(flow)), flow < 0 ? 'var(--danger)' : 'var(--success)'));
       if (r.rec && r.rec.noMortgage) figs.push(fig('Loan', 'Paid off', 'var(--success)'));
       else if (l) figs.push(fig(pfLoans(r.rec).length > 1 ? 'Owed (' + pfLoans(r.rec).length + ' loans)' : (pfLoans(r.rec)[0] || {}).kind === 'heloc' ? 'Owed (HELOC)' : 'Owed', pfMoney0(l.balance) + (l.missing ? '+' : '')));
