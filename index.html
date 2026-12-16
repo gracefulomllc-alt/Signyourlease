@@ -4999,6 +4999,8 @@
     if (r.short > 1 && ph.length) out.push(`<a class="btn" data-rr-text="${esc(r.pid)}" href="sms:${esc(ph.map(x => String(x).replace(/[^\d+]/g, '')).join(','))}?&body=${encodeURIComponent(rrTextMsg(r))}" style="font-size:0.95rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:700;">&#128172; Text a reminder</a>`);
     if (r.short > 1) out.push(`<button class="btn" data-rr-paid="${esc(r.pid)}" style="font-size:0.95rem;background:#2E7D4F;color:#fff;border:none;font-weight:700;">&#10003; They paid</button>`);
     if (r.late) out.push(`<button class="btn" data-rr-notice="${esc(r.pid)}" style="font-size:0.95rem;border:1.5px solid #C0392B;background:#fff;color:#C0392B;font-weight:700;">&#128220; Make a 10-day notice</button>`);
+    if (r.innago && (r.innago.tenants || []).length) out.push(`<button class="btn" data-rr-charge="${esc(r.pid)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">&#10133; Add a charge</button>`);
+    if (r.innago && r.innago.propertyUid) out.push(`<button class="btn" data-rr-repair="${esc(r.pid)}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">&#128295; Log a repair</button>`);
     if (r.autoPaid) out.push(`<button class="btn" data-rr-missed="${esc(r.key)}" data-on="${r.missed ? '' : '1'}" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">${r.missed ? '&#8617; They paid ' + esc(rrMonth()) : 'They missed ' + esc(rrMonth())}</button>`);
     out.push(`<button class="btn" onclick="goHash('#/owner/tenant/${encodeURIComponent(r.pid)}')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Tenant profile</button>`);
     return `<span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.45rem;">${out.join('')}</span>`;
@@ -5025,6 +5027,85 @@
         const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt, receiptId: receiptId || '' }) }).then(x => x.json()).catch(e => ({ error: e.message }));
         if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;"><strong>&#10003; Recorded in Innago</strong> on invoice #${esc(String(inv.number || ''))}.</p>`); }
         done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not recorded in Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can record it in Innago yourself.</p>`); };
+  }
+  // ---- bottom sheet used by the Innago write actions (every one asks Yes/No first)
+  function rrSheet() {
+    const old = document.getElementById('rr-sheet'); if (old) old.remove();
+    const wrap = document.createElement('div'); wrap.id = 'rr-sheet'; wrap.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,15,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center;';
+    const box = document.createElement('div'); box.style.cssText = 'background:#FFFDF8;width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:1.2rem 1.2rem 1.6rem;max-height:90vh;overflow:auto;font-size:1.05rem;';
+    wrap.appendChild(box); document.body.appendChild(wrap);
+    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else route(); } };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
+    const btnRow = (yes, no) => `<div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:0.6rem;"><button class="btn ow-big ow-gold-btn" id="sh-yes" style="flex:1;">${yes}</button><button class="btn" id="sh-no" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">${no}</button></div>`;
+    const done = (html, refresh = true) => { box.innerHTML = html + `<button class="btn ow-big ow-gold-btn" id="sh-done" style="margin-top:0.8rem;width:100%;">Done</button>`; box.querySelector('#sh-done').onclick = () => close(refresh); };
+    return { box, close, btnRow, done };
+  }
+  const innPost = (body) => fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), ...body }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+  const CHARGE_KINDS = ['Storage unit', 'Utilities', 'Damage / repair', 'Pet fee', 'Cleaning', 'Other'];
+  function rrChargeSheet(r) {
+    const { box, close, btnRow, done } = rrSheet(); const t0 = r.innago.tenants[0]; const tName = [t0.first, t0.last].filter(Boolean).join(' ') || r.tenant;
+    const form = () => { box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Add a charge in Innago</h3><p class="hint" style="margin:0 0 0.8rem;">${esc(r.tenant)} &middot; ${esc(r.property)}</p>
+      <div class="field"><label>What it&rsquo;s for</label><select id="ch-k">${CHARGE_KINDS.map(k => `<option>${k}</option>`).join('')}</select></div>
+      <div class="field"><label>Short description (they&rsquo;ll see this)</label><input id="ch-d" maxlength="120"></div>
+      <div class="field"><label>Amount</label><input id="ch-a" type="number" step="0.01" inputmode="decimal"></div>
+      <div class="field"><label>Due date</label><input id="ch-due" type="date" value="${todayISO()}"></div>
+      <div id="ch-msg" class="hint"></div>${btnRow('Review', 'Cancel')}`;
+      box.querySelector('#sh-no').onclick = () => close(false);
+      box.querySelector('#sh-yes').onclick = () => { const k = box.querySelector('#ch-k').value, d = box.querySelector('#ch-d').value.trim(), a = parseFloat(box.querySelector('#ch-a').value), due = box.querySelector('#ch-due').value;
+        if (!(a > 0)) { box.querySelector('#ch-msg').textContent = 'Enter the amount.'; return; } if (!due) { box.querySelector('#ch-msg').textContent = 'Pick a due date.'; return; }
+        confirmIt(k + (d ? ': ' + d : ''), a, due); }; };
+    const confirmIt = (item, a, due) => { box.innerHTML = `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Create this charge in Innago?</strong>
+        <p style="margin:0.5rem 0;"><strong>${rrMoney(a)}</strong> for <strong>${esc(tName)}</strong><br>&ldquo;${esc(item)}&rdquo;, due <strong>${esc(fmtDate(due))}</strong></p>
+        <p class="hint" style="margin:0;">It becomes an invoice on their Innago account, and they&rsquo;ll see it in their tenant portal. To remove it later, use Innago.</p></div>${btnRow('Yes, create in Innago', 'No')}`;
+      box.querySelector('#sh-no').onclick = () => close(false);
+      box.querySelector('#sh-yes').onclick = async () => { box.querySelector('#sh-yes').disabled = true;
+        const res = await innPost({ action: 'add-charge', acct: r.innago.acct, tenantUid: t0.uid, leaseUid: r.innago.leaseUid || '', amount: a, dueDate: due, item });
+        if (res.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'note', title: 'Charge added in Innago: ' + rrMoney(a), detail: item + ', due ' + due }); return done(`<p style="color:#2E7D4F;font-size:1.1rem;"><strong>&#10003; Charge created in Innago:</strong> ${rrMoney(a)} &ldquo;${esc(item)}&rdquo;, due ${esc(fmtDate(due))}.</p>`); }
+        done(`<p style="color:#8F2B3D;"><strong>Not created in Innago:</strong> ${esc(res.error || 'Innago said no.')}</p>`, false); }; };
+    form();
+  }
+  const REPAIR_CATS = [[2, 'Plumbing'], [1, 'Electrical'], [4, 'Heat'], [3, 'AC'], [5, 'Kitchen'], [6, 'Appliance'], [7, 'Other']];
+  function rrRepairSheet(r) {
+    const { box, close, btnRow, done } = rrSheet(); const t0 = (r.innago.tenants || [])[0];
+    box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Log a repair in Innago</h3><p class="hint" style="margin:0 0 0.8rem;">${esc(r.property)}${r.tenant ? ' &middot; ' + esc(r.tenant) : ''}</p>
+      <div class="field"><label>What needs fixing</label><input id="rq-n" maxlength="100" placeholder=""></div>
+      <div class="field"><label>Details</label><textarea id="rq-d" rows="3" maxlength="1024"></textarea></div>
+      <div class="field"><label>Type</label><select id="rq-c">${REPAIR_CATS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>
+      <label style="display:flex;gap:0.5rem;align-items:center;margin:0.3rem 0;"><input type="checkbox" id="rq-u"> Urgent</label>
+      ${r.innago.unitUid ? `<label style="display:flex;gap:0.5rem;align-items:center;margin:0.3rem 0;"><input type="checkbox" id="rq-t"> Let the tenant know in Innago</label>` : ''}
+      <div id="rq-msg" class="hint"></div>${btnRow('Review', 'Cancel')}`;
+    box.querySelector('#sh-no').onclick = () => close(false);
+    box.querySelector('#sh-yes').onclick = () => {
+      const n = box.querySelector('#rq-n').value.trim(), d = box.querySelector('#rq-d').value.trim(), c = +box.querySelector('#rq-c').value, u = box.querySelector('#rq-u').checked, nt = !!(box.querySelector('#rq-t') && box.querySelector('#rq-t').checked);
+      if (!n) { box.querySelector('#rq-msg').textContent = 'Say what needs fixing.'; return; }
+      const cat = (REPAIR_CATS.find(x => x[0] === c) || [7, 'Other'])[1];
+      box.innerHTML = `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Create this repair request in Innago?</strong>
+        <p style="margin:0.5rem 0;">${u ? '&#9888;&#65039; <strong>Urgent</strong> &middot; ' : ''}<strong>${esc(n)}</strong> (${esc(cat)})<br>${esc(r.property)}</p>${d ? `<p class="hint" style="margin:0 0 0.4rem;">${esc(d)}</p>` : ''}
+        <p class="hint" style="margin:0;">${nt ? 'Innago will notify the tenant.' : 'The tenant won’t be notified.'}</p></div>${btnRow('Yes, create in Innago', 'No')}`;
+      box.querySelector('#sh-no').onclick = () => close(false);
+      box.querySelector('#sh-yes').onclick = async () => { box.querySelector('#sh-yes').disabled = true;
+        const res = await innPost({ action: 'new-ticket', acct: r.innago.acct, propertyUid: r.innago.propertyUid, unitUid: r.innago.unitUid || '', tenantUid: t0 && t0.uid || '', name: n, description: d || n, category: c, urgent: u, notifyTenant: nt });
+        if (res.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'note', title: 'Repair logged in Innago: ' + n, detail: cat + (u ? ', urgent' : '') + (d ? ' - ' + d : '') }); return done(`<p style="color:#2E7D4F;font-size:1.1rem;"><strong>&#10003; Repair request created in Innago.</strong> It will show here after the next sync.</p>`); }
+        done(`<p style="color:#8F2B3D;"><strong>Not created in Innago:</strong> ${esc(res.error || 'Innago said no.')}</p>`, false); }; };
+  }
+  // Resolve / reopen a repair request
+  function tkButton(m) { return m.uid && m.acct ? `<button class="btn" data-tk="${esc(m.acct)}~${esc(m.uid)}" data-tk-t="${esc(m.title || 'Repair request')}" style="font-size:0.92rem;margin-top:0.4rem;border:1px solid #2E7D4F;background:#fff;color:#2E7D4F;font-weight:700;">&#10003; Mark resolved</button>` : ''; }
+  function wireTickets(root) {
+    (root || document).querySelectorAll('[data-tk]').forEach(b => b.addEventListener('click', () => {
+      const [acct, uid] = b.dataset.tk.split('~'); const title = b.dataset.tkT; const { box, close, btnRow, done } = rrSheet();
+      box.innerHTML = `<div class="ow-card" style="border-left:6px solid #2E7D4F;"><strong style="font-size:1.1rem;">Mark this resolved in Innago?</strong><p style="margin:0.5rem 0 0;">&ldquo;${esc(title)}&rdquo;</p></div>${btnRow('Yes, mark resolved', 'No')}`;
+      box.querySelector('#sh-no').onclick = () => close(false);
+      box.querySelector('#sh-yes').onclick = async () => { box.querySelector('#sh-yes').disabled = true;
+        const res = await innPost({ action: 'ticket-status', acct, uid, resolved: true });
+        if (!res.ok) return done(`<p style="color:#8F2B3D;"><strong>Not changed in Innago:</strong> ${esc(res.error || 'Innago said no.')}</p>`, false);
+        // drop it from the list right away; the next sync confirms it
+        (__inn.snap && __inn.snap.accounts || []).forEach(a => { a.maintenance = (a.maintenance || []).filter(x => x.uid !== uid); });
+        box.innerHTML = `<p style="color:#2E7D4F;font-size:1.1rem;"><strong>&#10003; Marked resolved in Innago.</strong></p><div style="display:flex;gap:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="tk-done" style="flex:1;">Done</button><button class="btn" id="tk-undo" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Undo (reopen)</button></div>`;
+        box.querySelector('#tk-done').onclick = () => { wrap_close(); };
+        const wrap_close = () => { const w = document.getElementById('rr-sheet'); if (w) w.remove(); if (location.hash === '#/owner/innago') owInnago(); else route(); };
+        box.querySelector('#tk-undo').onclick = async () => { box.querySelector('#tk-undo').disabled = true; const u2 = await innPost({ action: 'ticket-status', acct, uid, resolved: false }); __inn.at = 0;
+          done(u2.ok ? '<p style="color:#2E7D4F;"><strong>Reopened in Innago.</strong> It will be back after the next sync.</p>' : `<p style="color:#8F2B3D;">Couldn&rsquo;t reopen: ${esc(u2.error || '')}</p>`); }; };
+    }));
   }
   // "They paid": save a Lease Desk receipt, then ask before recording it in Innago too
   function rrPaidSheet(r) {
@@ -5068,6 +5149,9 @@
   }
   function rrWire(root, roll) {
     (root || document).querySelectorAll('[data-rr-toinn]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); const [pid, i] = a.dataset.rrToinn.split('~'); const r = roll.rows.find(x => x.pid === pid); const pm = r && r.payments[+i]; if (pm) rrToInnago(r, pm.amount, pm.method, pm.receipt); }));
+    (root || document).querySelectorAll('[data-rr-charge]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrCharge); if (r) rrChargeSheet(r); }));
+    (root || document).querySelectorAll('[data-rr-repair]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrRepair); if (r) rrRepairSheet(r); }));
+    wireTickets(root);
     (root || document).querySelectorAll('[data-rr-paid]').forEach(b => b.addEventListener('click', () => { const r = roll.rows.find(x => x.pid === b.dataset.rrPaid); if (r) rrPaidSheet(r); }));
     (root || document).querySelectorAll('[data-rr-missed]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; await rrSetting({ leaseKey: b.dataset.rrMissed, missed: todayISO().slice(0, 7), missedOn: !!b.dataset.on }); if (location.hash === '#/owner/innago') owInnago(true); else location.reload(); }));
     (root || document).querySelectorAll('[data-rr-auto]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; await rrSetting({ leaseKey: b.dataset.rrAuto, autoPaid: !!b.dataset.on }); owInnago(true); }));
@@ -5118,7 +5202,7 @@
       ${errs.length ? `<div class="ow-card" style="border-left:6px solid #C0392B;margin-top:0.8rem;"><strong>Innago didn&rsquo;t send everything</strong><div class="ow-sub" style="font-size:0.92rem;">${errs.map(esc).join('<br>')}</div></div>` : ''}
       <div class="ow-sec">${day >= 6 ? 'Late' : 'Still due'} for ${esc(mon)} (${short.length})</div>${day < 6 ? '<p class="hint" style="margin-top:0;">Rent counts as late from the 6th.</p>' : ''}${short.map(row).join('') || '<p class="hint" style="font-size:1.05rem;">Everyone is paid in full.</p>'}
       ${mism.length ? `<div class="ow-sec">Rent doesn&rsquo;t match (${mism.length})</div><p style="margin-top:0;">Innago and the Lease Desk lease show different rent. Nothing changes on its own; fix whichever one is wrong.</p>${mism.map(r => `<div class="ow-row" style="border-left:6px solid #8F2B3D;"><strong style="display:block;">${esc(r.property)}</strong><span class="ow-sub">${esc(r.tenant)} &middot; Lease Desk <strong>${rrMoney(r.rent)}</strong> &middot; Innago <strong>${rrMoney(r.innagoRent)}</strong></span><span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.4rem;"><button class="btn" onclick="goHash('#/renewals/${encodeURIComponent(r.key)}')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Open the lease</button></span></div>`).join('')}` : ''}
-      <div class="ow-sec">Open repair requests (${tix.length})</div>${tix.map(m => `<div class="ow-row" style="${m.urgent ? 'border-left:6px solid #C0392B;' : ''}"><strong style="display:block;font-size:1.1rem;">${m.urgent ? '&#9888;&#65039; ' : '&#128295; '}${esc(m.title || 'Repair request')}</strong><span class="ow-sub">${esc([m.propertyName, m.unitName, m.tenantName, m.created].filter(Boolean).join(' · '))}</span>${m.desc ? `<span class="ow-sub" style="font-size:0.92rem;">${esc(m.desc)}</span>` : ''}</div>`).join('') || '<p class="hint" style="font-size:1.05rem;">No open repair requests.</p>'}
+      <div class="ow-sec">Open repair requests (${tix.length})</div>${tix.map(m => `<div class="ow-row" style="${m.urgent ? 'border-left:6px solid #C0392B;' : ''}"><strong style="display:block;font-size:1.1rem;">${m.urgent ? '&#9888;&#65039; ' : '&#128295; '}${esc(m.title || 'Repair request')}</strong><span class="ow-sub">${esc([m.propertyName, m.unitName, m.tenantName, m.created].filter(Boolean).join(' · '))}</span>${m.desc ? `<span class="ow-sub" style="font-size:0.92rem;">${esc(m.desc)}</span>` : ''}${tkButton(m)}</div>`).join('') || '<p class="hint" style="font-size:1.05rem;">No open repair requests.</p>'}
       ${fills.length ? `<div class="ow-sec">Contact info to add (${fills.length})</div><p style="margin-top:0;">Innago has a phone or email these tenant profiles don&rsquo;t.</p>${fills.map(f => `<div class="ow-row"><strong>${esc(f.it.name)}</strong><span class="ow-sub">${esc(f.it.prof.property)}${f.needPh ? ' &middot; ' + esc(fmtPhone(f.it.t.phone)) : ''}${f.needEm ? ' &middot; ' + esc(f.it.t.email) : ''}</span></div>`).join('')}<button class="btn ow-big ow-gold-btn" id="inn-fill">Add all to the tenant profiles</button>` : ''}
       <div class="ow-sec">Paid in full (${full.length})</div>${full.map(row).join('')}
       ${untracked.length ? `<div class="ow-sec">Not in Innago, no receipt yet (${untracked.length})</div><p style="margin-top:0;">These leases aren&rsquo;t in a connected Innago account and have no Lease Desk receipt this month, so Lease Desk can&rsquo;t tell if they paid. They never count as late here.</p>${untracked.map(r => `<div class="ow-row"><strong style="display:block;">${esc(r.property)}</strong><span class="ow-sub">${esc(r.tenant)}${r.rent ? ' &middot; ' + rrMoney(r.rent) : ''}</span><span style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.4rem;"><button class="btn" data-rr-auto="${esc(r.key)}" data-on="1" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">They pay me directly: count as paid</button></span></div>`).join('')}` : ''}
@@ -5169,9 +5253,9 @@
       ${r ? `<div style="font-size:1.05rem;margin-top:0.25rem;">Paid ${rrMoney(r.paid)} of ${r.rent ? rrMoney(r.rent) : 'rent not set'}${r.short > 1 ? ` &middot; <strong style="color:${r.late ? '#C0392B' : '#8A6D2B'};">${rrMoney(r.short)} ${r.late ? 'late' : 'still due'}</strong>` : r.rent ? ' &middot; <strong style="color:#2E7D4F;">paid in full</strong>' : ''}</div>${rrPayLines(r)}
         ${r.mismatch ? `<div style="margin-top:0.3rem;color:#8F2B3D;font-weight:700;">Rent doesn&rsquo;t match: Lease Desk ${rrMoney(r.rent)}, Innago ${rrMoney(r.innagoRent)}</div>` : ''}` : ''}
       ${its.flatMap(x => x.tenants).map(t => `<div class="ow-sub">In Innago: ${esc([t.first, t.last].filter(Boolean).join(' ') || 'tenant')}${t.phone ? ' &middot; ' + esc(fmtPhone(t.phone)) : ''}${t.email ? ' &middot; ' + esc(t.email) : ''}</div>`).join('')}
-      ${tix.length ? `<div style="margin-top:0.35rem;"><strong>Open repair requests:</strong> ${tix.map(m => esc(m.title || 'Repair')).join(', ')}</div>` : ''}
+      ${tix.length ? `<div style="margin-top:0.35rem;"><strong>Open repair requests:</strong>${tix.map(m => `<div style="margin-top:0.25rem;">${m.urgent ? '&#9888;&#65039; ' : '&#128295; '}${esc(m.title || 'Repair')}${m.created ? ' <span class="hint">(' + esc(m.created) + ')</span>' : ''}<br>${tkButton(m)}</div>`).join('')}</div>` : ''}
       ${r ? rrActions(r, p).replace(/<button class="btn" onclick="goHash\('#\/owner\/tenant\/[^']*'\)"[^>]*>Tenant profile<\/button>/, `<button class="btn" onclick="goHash('#/owner/innago')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">All rent &amp; Innago</button>`) : ''}</div>`;
-    if (r) rrWire(box, S.roll);
+    if (r) rrWire(box, S.roll); else wireTickets(box);
   }
   // ---- notifications (lease signed, link opened, inquiry, lease change)
   let __notices = { at: 0, items: [] };

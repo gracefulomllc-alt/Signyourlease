@@ -2,7 +2,7 @@
 // POST {key, action:'sync'}      -> pull fresh from Innago now
 import { isStaff } from '../lib/staff.mjs';
 import { getStore } from '@netlify/blobs';
-import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPayment } from '../lib/innago.mjs';
+import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPayment, createCharge, createTicket, setTicketStatus } from '../lib/innago.mjs';
 import { buildRentRoll, rentSettingsStore } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -39,6 +39,19 @@ export default async (req) => {
     try { const r = await recordPayment(String(b.acct), String(b.invoiceUid), String(b.tenantUid), amt);
       if (/^r[a-f0-9]{20}$/.test(b.receiptId || '')) await getStore('innago').setJSON('recorded:' + b.receiptId, { at: Date.now(), invoiceUid: b.invoiceUid, amount: amt, paymentUid: r.paymentUid || '' });
       return json({ ok: true, ...r }); } catch (e) { return json({ error: e.message }, 502); }
+  }
+  // Each of these runs only after the owner taps Yes on a confirmation in Lease Desk
+  if (b.action === 'add-charge') {
+    const amt = +b.amount; if (!(amt > 0) || !b.acct || !b.tenantUid || !/^\d{4}-\d{2}-\d{2}/.test(b.dueDate || '')) return json({ error: 'missing details' }, 400);
+    try { return json({ ok: true, ...(await createCharge(String(b.acct), { tenantUid: String(b.tenantUid), leaseUid: String(b.leaseUid || ''), amount: amt, dueDate: b.dueDate, item: b.item })) }); } catch (e) { return json({ error: e.message }, 502); }
+  }
+  if (b.action === 'new-ticket') {
+    if (!b.acct || !b.propertyUid || !String(b.name || '').trim()) return json({ error: 'missing details' }, 400);
+    try { return json({ ok: true, ...(await createTicket(String(b.acct), b)) }); } catch (e) { return json({ error: e.message }, 502); }
+  }
+  if (b.action === 'ticket-status') {
+    if (!b.acct || !b.uid) return json({ error: 'missing details' }, 400);
+    try { return json(await setTicketStatus(String(b.acct), String(b.uid), !!b.resolved)); } catch (e) { return json({ error: e.message }, 502); }
   }
   if (b.action === 'sync') {
     try { const snapshot = await runInnagoSync(); const roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }

@@ -54,7 +54,7 @@ export async function buildRentRoll(snap) {
       .filter(i => !/reject|revers|fail/i.test(i.status || ''));
     if (!b) { if ((U.tenants || []).length) unmatched.push({ acct: a.name, property: P.address || P.name, unit: U.name, tenants: U.tenants, paid: money(items.reduce((t, i) => t + (+i.amount || 0), 0)) }); return; }
     const r = rows.get(b.key);
-    r.innago = { acct: a.name, unitUid: U.uid, unit: U.name, tenants: U.tenants, leaseUid: U.leaseUid || (pays.find(x => x.lease) || {}).lease || ((a.payments || []).find(x => x.lease && ((x.tenant && ids.includes(x.tenant)) || x.unit === U.uid)) || {}).lease || '' };
+    r.innago = { acct: a.name, propertyUid: P.uid, unitUid: U.uid, unit: U.name, tenants: U.tenants, leaseUid: U.leaseUid || (pays.find(x => x.lease) || {}).lease || ((a.payments || []).find(x => x.lease && ((x.tenant && ids.includes(x.tenant)) || x.unit === U.uid)) || {}).lease || '' };
     if (U.leaseRent) r.innagoRent = money(U.leaseRent);
     items.forEach(i => r.payments.push({ date: i.date || '', amount: money(i.amount), source: 'Innago', method: i.mode || '' }));
   })));

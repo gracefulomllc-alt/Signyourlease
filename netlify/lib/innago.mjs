@@ -34,8 +34,8 @@ async function tokenFor(acct) {
   return rec.access;
 }
 
-async function api(acct, tok, path, body) {
-  const r = await fetch(API + path, body ? { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json' } });
+async function api(acct, tok, path, body, method) {
+  const r = await fetch(API + path, (body || method) ? { method: method || 'POST', headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined } : { headers: { Authorization: 'Bearer ' + tok, 'x-api-key': acct.apiKey, accept: 'application/json' } });
   const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) {}
   if (!r.ok) { const msg = j && j.error && j.error.errorMessage; const e = new Error(path.split('?')[0] + ' → ' + r.status + (msg ? ' ' + msg : '')); e.status = r.status; throw e; }
   return j && 'data' in j ? j.data : j;
@@ -140,7 +140,7 @@ async function syncAccount(acct) {
     do {
       const d = await api(acct, tok, '/v2/maintenances?Statuses=1&Statuses=2&Statuses=4&PageNumber=' + pg);
       const list = arr(d, ['maintenances', 'list', 'items']); if (list[0] && !out.shape.maintenance) out.shape.maintenance = keysOf(list[0]);
-      for (const x of list) out.maintenance.push({
+      for (const x of list) out.maintenance.push({ acct: acct.name || 'Innago',
         uid: pick(x, 'maintenanceUid', 'uid', 'id'), title: pick(x, 'maintenanceTicketName', 'ticketName', 'title', 'name'), desc: String(pick(x, 'description')).slice(0, 400),
         urgent: !!(x.isUrgent), category: String(pick(x, 'maintenanceCategory', 'category', 'categoryName')),
         property: pick(x, 'propertyUid') || (typeof x.property === 'object' ? pick(x.property || {}, 'propertyUid') : ''), propertyName: pick(x, 'propertyName', 'propertyAddress') || (typeof x.property === 'object' ? pick(x.property || {}, 'name') : String(x.property || '')),
@@ -185,4 +185,37 @@ export async function recordPayment(acctName, invoiceUid, tenantUid, amount) {
   const tok = await tokenFor(acct);
   const d = await api(acct, tok, '/v1/invoices/' + encodeURIComponent(invoiceUid) + '/payments', { tenantUid, amount: Math.round(amount * 100) / 100 });
   return { paymentUid: d && (d.paymentUid || d.uid) || '' };
+}
+
+async function leaseForTenant(acct, tok, tenantUid) {
+  let pg = 1, total = 1;
+  do { const d = await api(acct, tok, '/v1/leases?pageNumber=' + pg); const list = arr(d, ['list', 'leases']);
+    const hit = list.find(L => L.isActiveLease !== false && arr(L.tenants || [], []).some(t => personOf(t).uid === tenantUid)); if (hit) return pick(hit, 'leaseUid');
+    total = pages(d); pg++; } while (pg <= total && pg < 20);
+  return '';
+}
+// A charge (invoice) on a tenant's lease: storage, utilities, damage, other
+export async function createCharge(acctName, { tenantUid, leaseUid, amount, dueDate, item }) {
+  const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
+  const tok = await tokenFor(acct);
+  const lu = leaseUid || await leaseForTenant(acct, tok, tenantUid);
+  if (!lu) throw new Error('Innago doesn\u2019t show an active lease for this tenant, so it can\u2019t take a charge.');
+  const d = await api(acct, tok, '/v1/invoices', { tenantUid, leaseUid: lu, amount: Math.round(amount * 100) / 100, dueDate: String(dueDate).slice(0, 10) + 'T12:00:00Z', item: String(item || '').slice(0, 200) });
+  return { invoiceUid: d && (d.invoiceUid || d.uid) || '' };
+}
+// A repair request (maintenance ticket)
+export async function createTicket(acctName, t) {
+  const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
+  const tok = await tokenFor(acct);
+  const body = { maintenanceTicketName: String(t.name || '').slice(0, 100), description: String(t.description || t.name || '').slice(0, 1024), selectedProperties: [t.propertyUid],
+    maintenanceCategory: Math.min(7, Math.max(1, +t.category || 7)), isUrgent: !!t.urgent, isNotifyTenant: !!(t.notifyTenant && t.unitUid), ...(t.unitUid ? { selectedPropertyUnits: [t.unitUid] } : {}), ...(t.tenantUid ? { tenantUid: t.tenantUid } : {}) };
+  const d = await api(acct, tok, '/v2/maintenances', body);
+  return { maintenanceUid: d && (d.maintenanceUid || d.uid) || '' };
+}
+// Resolve (111) or reopen (113) a repair request
+export async function setTicketStatus(acctName, uid, resolved) {
+  const acct = acctByName(acctName); if (!acct) throw new Error('That Innago account is not set up.');
+  const tok = await tokenFor(acct);
+  await api(acct, tok, '/v2/maintenances/' + encodeURIComponent(uid) + '/status/' + (resolved ? 111 : 113), null, 'PATCH');
+  return { ok: true };
 }
