@@ -687,7 +687,7 @@
   function renderHub(name) {
     const h = HUBS[name]; if (!h) { goHash(''); return; }
     app.innerHTML = header() + `<div style="max-width:520px;margin:1.2rem auto;">
-      <button class="step-back" onclick="goHash('')">&larr; Home</button>
+      <button class="step-back" onclick="goHash('#/staff')">&larr; Staff page</button>
       <div class="card"><div class="section-label">${esc(h.title)}</div><div style="display:flex;flex-direction:column;gap:0.6rem;">
       ${h.items.map(([hsh, t, sub, primary]) => `<button class="btn ${primary ? 'btn-primary' : 'btn-ghost'}" style="width:100%;text-align:left;display:block;padding:0.9rem 1rem;" onclick="goHash('${hsh}')"><strong style="display:block;">${esc(t)}</strong><span style="font-size:0.82rem;opacity:.85;font-weight:normal;">${esc(sub)}</span></button>`).join('')}
       </div></div></div>`;
@@ -705,7 +705,6 @@
       </a>`;
     app.innerHTML = header(true) + `
       <div style="max-width:520px;margin:1.5rem auto;">
-        ${landlordAuthed() ? '<div id="home-alerts"></div>' : ''}
         <h1 style="text-align:center;margin-bottom:0.25rem;">Welcome</h1>
         <p class="subhead" style="text-align:center;margin-bottom:1.5rem;">What are you here to do?</p>
 
@@ -730,20 +729,12 @@
           ${tile('#/owner', 'Owner dashboard', 'Everything that needs you today: evictions, money owed, leases, properties. Needs the owner code.', true)}
         </div>
 
-        ${landlordAuthed() ? `<div class="card">
-          <div class="section-label">Landlord or staff</div>
-          <div style="display:flex;flex-direction:column;gap:0.6rem;">
-            ${tile('#/assist', 'On-site help', 'A worker helps a tenant sign their lease or records a payment on site.', true)}
-            ${tile('#/hub/receipts', 'Receipts', 'Make a receipt, or find one you already made.', false)}
-            ${tile('#/hub/leases', 'Leases', 'Start a lease, see who still needs to sign, signed leases, and renewals.', false)}
-            ${tile('#/hub/evict', 'Evictions', 'Make a notice, open eviction files, and serve papers.', false)}
-            ${tile('#/hub/listings', 'Listings & inquiries', 'What shows on the website, and who asked about renting or buying.', false)}
-          </div>
-          <p style="text-align:center;margin:0.75rem 0 0;"><a href="#" style="font-size:0.82rem;" onclick="lockDevice();return false;">Sign out on this device</a></p>
-        </div>` : `<p style="text-align:center;margin-top:1.5rem;"><a href="#" style="font-size:0.85rem;color:var(--ink-soft);" onclick="goHash('#/staff');return false;">Landlord sign-in</a></p>`}
+        <div class="card">
+          <div class="section-label">Staff</div>
+          ${tile('#/staff', 'Staff page', 'Serving papers, on-site help, receipts, leases, evictions. Needs the staff code.', true)}
+        </div>
       </div>`;
     window.scrollTo(0, 0);
-    if (landlordAuthed()) homeServeCard();
   }
 
   async function renderArchive() {
@@ -4944,23 +4935,20 @@
       </button>`;
     app.innerHTML = header() + `
       <div style="max-width:520px;margin:1.5rem auto;">
-        <h1 style="text-align:center;margin-bottom:1.25rem;">Landlord tools</h1>
+        <button class="step-back" onclick="goHash('')">&larr; Home</button>
+        <div id="home-alerts"></div>
+        <h1 style="text-align:center;margin-bottom:1.25rem;">Staff</h1>
         <div class="card"><div style="display:flex;flex-direction:column;gap:0.6rem;">
-          ${tile('#/new', 'Create a new lease', 'Start blank, or pick up a tenant who already sent their info.', true)}
-          ${tile('#/assist', 'On-site help', 'A worker helps a tenant sign their lease or records a payment on site.', false)}
-          ${tile('#/receipt', 'Record a payment receipt', 'Rent, prorated rent, deposit, or deposit installment.', false)}
-          ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
-          ${tile('#/status', 'Lease status', 'Who still needs to sign or countersign.', false)}
-          ${tile('#/archive', 'Completed leases', 'Every fully signed lease. Download any as a PDF.', false)}
-          ${tile('#/renewals', 'Lease renewals', 'Who is past due to re-sign and what\'s expiring.', false)}
-          ${tile('#/portfolio', 'Portfolio', 'Every property, its tenant, its mortgage, and what you still owe.', false)}
-          ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
-            ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
-          ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}
+          ${tile('#/assist', 'On-site help', 'Help a tenant sign their lease or record a payment on site.', true)}
+          ${tile('#/hub/receipts', 'Receipts', 'Make a receipt, or find one you already made.', false)}
+          ${tile('#/hub/leases', 'Leases', 'Start a lease, see who still needs to sign, signed leases, and renewals.', false)}
+          ${tile('#/hub/evict', 'Evictions', 'Make a notice, open eviction files, and serve papers.', false)}
+          ${tile('#/hub/listings', 'Listings & inquiries', 'What shows on the website, and who asked about renting or buying.', false)}
         </div></div>
         <p style="text-align:center;"><a href="#" style="font-size:0.82rem;" onclick="lockDevice();return false;">Sign out on this device</a></p>
       </div>`;
     window.scrollTo(0, 0);
+    homeServeCard();
   }
   function lockDevice() {
     try { localStorage.removeItem('ld_landlord'); localStorage.removeItem('ld_landlord_ok'); } catch (e) {}
@@ -6834,7 +6822,7 @@
   function renderGate(dest) {
     app.innerHTML = header(true) + `
       <div class="card" style="max-width:420px;margin:2rem auto;text-align:center;">
-        <div class="section-label">Landlord / staff sign-in</div>
+        <div class="section-label">Staff sign-in</div>
         <div class="field" style="max-width:220px;margin:0.75rem auto 0;">
           <label>Access code</label>
           <input type="password" inputmode="numeric" id="gate-code" placeholder="&bull;&bull;&bull;&bull;" style="text-align:center;letter-spacing:0.3em;font-size:1.1rem;">
