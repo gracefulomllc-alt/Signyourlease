@@ -743,7 +743,7 @@
         </div>` : `<p style="text-align:center;margin-top:1.5rem;"><a href="#" style="font-size:0.85rem;color:var(--ink-soft);" onclick="goHash('#/staff');return false;">Landlord sign-in</a></p>`}
       </div>`;
     window.scrollTo(0, 0);
-    if (landlordAuthed()) fillStepAlerts('home-alerts');
+    if (landlordAuthed()) homeServeCard();
   }
 
   async function renderArchive() {
@@ -1894,6 +1894,15 @@
       <span style="display:block;font-size:0.85rem;margin-top:0.2rem;text-decoration:underline;">Open the eviction steps &rarr;</span></a>`;
   }
   const leaseCaseMatch = (c, key) => !!key && (c.leaseKey === key || c.archiveId === key || 'a:' + c.archiveId === key);
+  // Home page: no step alerts, just the papers waiting to be served, one tap into the step-by-step guide
+  async function homeServeCard() {
+    let j = null; try { const r = await fetch('/api/serve?key=' + encodeURIComponent(staffKey())); if (r.ok) j = await r.json(); } catch (e) {}
+    const el = document.getElementById('home-alerts'); if (!el || !j || !(j.jobs || []).length) return;
+    const n = j.jobs.length, court = j.jobs.filter(x => x.kind === 'court').length;
+    el.innerHTML = `<button class="btn btn-primary" onclick="goHash('#/serve')" style="width:100%;text-align:left;display:block;padding:1rem 1.1rem;margin-bottom:1rem;">
+      <strong style="display:block;font-size:1.15rem;">&#128220; Papers to serve: ${n}</strong>
+      <span style="font-size:0.9rem;opacity:.9;font-weight:normal;">${court ? court + ' court paper' + (court === 1 ? '' : 's') + (n - court ? ', ' + (n - court) + ' notice' + (n - court === 1 ? '' : 's') : '') : n + ' notice' + (n === 1 ? '' : 's')}. Tap for the step-by-step guide.</span></button>`;
+  }
   async function fillStepAlerts(elId, key) {
     const el = document.getElementById(elId); if (!el || !landlordAuthed()) return;
     let cs = []; try { cs = await fetchCases(); } catch (e) { return; }
