@@ -1,7 +1,9 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { ARCHIVE_STORE, archiveIfComplete, markDeleted, purgeExpiredIds, idsFor, deleteIds } from '../lib/archive-lib.mjs';
 
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',

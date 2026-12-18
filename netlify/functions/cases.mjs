@@ -1,10 +1,12 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { randomBytes } from 'node:crypto';
 import { fixFields } from '../lib/rename.mjs';
 
 // Tenant files for the eviction toolkit: notices, service logs, late-payment history.
 // Staff only. Kept until deleted.
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const MAX_BYTES = 512 * 1024;
 
 const cors = {

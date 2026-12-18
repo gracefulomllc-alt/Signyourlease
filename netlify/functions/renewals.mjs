@@ -1,9 +1,11 @@
 // Lease renewals: the lease list (signed + uploaded), uploaded leases, each lease's renewal choices, and alert settings.
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { ARCHIVE_STORE } from '../lib/archive-lib.mjs';
 import { buildBook, IMPORT_STORE, RENEW_STORE, getSettings, saveSettings } from '../lib/lease-book.mjs';
 
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 const IMPORT_FIELDS = ['tenantName', 'tenantName2', 'tenantPhone', 'tenantEmail', 'tenantPhone2', 'tenantEmail2', 'propertyAddress', 'unitLabel', 'cityZip', 'entity', 'agent',
   'landlordAddr', 'landlordEmail', 'landlordPhone', 'startDate', 'endDate', 'termType', 'rent', 'deposit', 'dueDay', 'lateFee', 'tenancyStart', 'lastIncrease', 'pets', 'occupants', 'fileName', 'notes', 'platform', 'storageUnit', 'storageFee'];

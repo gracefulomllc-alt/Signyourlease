@@ -1,9 +1,11 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { createHash } from 'node:crypto';
 import { fixFields } from '../lib/rename.mjs';
 
 // Saved payment receipts. Staff only. Kept until deleted.
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const MAX_BYTES = 1024 * 1024;
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });

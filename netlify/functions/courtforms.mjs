@@ -1,11 +1,13 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { valuesFor } from '../lib/court-mappers.mjs';
 import { buildOwn } from '../lib/own-forms.mjs';
 import { PDFDocument, PDFName, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, StandardFonts } from 'pdf-lib';
 
 // Official Colorado eviction court forms, always pulled from the court's own form pages
 // so the newest revision is used, then pre-filled from the tenant file. Staff only.
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const BASE = 'https://www.coloradojudicial.gov';
 const PAGES = {
   JDF98: 'affidavit-service',

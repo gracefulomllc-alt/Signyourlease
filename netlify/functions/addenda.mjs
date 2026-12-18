@@ -2,12 +2,14 @@
 // Each person gets a private signing link. When everyone (and the landlord) has signed, the addendum is complete
 // and the lease's current tenants and rent are updated. The original signed lease is never changed.
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { randomBytes } from 'node:crypto';
 import { ARCHIVE_STORE, ID_STORE } from '../lib/archive-lib.mjs';
 import { IMPORT_STORE } from '../lib/lease-book.mjs';
 import { addNotice } from '../lib/notices.mjs';
 
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const STORE = 'addenda';
 const DAY = 86400000;
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };

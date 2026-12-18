@@ -1,9 +1,11 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 import { fixFields } from '../lib/rename.mjs';
 import { randomBytes } from 'node:crypto';
 
 const EXPIRY_DAYS = 30;
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 
 function makeId() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';

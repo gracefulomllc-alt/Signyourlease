@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { staffCodes } from '../lib/staff.mjs';
 
 // Listing photos for the public "Our properties" page on the TLDR website.
 // GET ?id=<listingId>            -> { photos: ['/api/photos?id=..&n=0', ...] }
@@ -8,7 +9,8 @@ import { getStore } from '@netlify/blobs';
 // Photos live in their own blob store so the listings JSON stays small. An
 // `index` key maps listingId -> count, which /api/listings reads to attach
 // photo URLs to each property without loading the images themselves.
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const MAX_PHOTOS = 8;
 const MAX_BYTES = 600000; // per photo, after the client compresses it
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };

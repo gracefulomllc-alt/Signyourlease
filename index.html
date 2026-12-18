@@ -4954,7 +4954,7 @@
     window.scrollTo(0, 0);
   }
   function lockDevice() {
-    try { localStorage.removeItem('ld_landlord'); } catch (e) {}
+    try { localStorage.removeItem('ld_landlord'); localStorage.removeItem('ld_landlord_ok'); } catch (e) {}
     window.__ldAuth = false;
     goHash('');
   }
@@ -6810,7 +6810,13 @@
 
   const LANDLORD_CODES = ['1208', '6040'];
   function landlordAuthed() {
-    try { return LANDLORD_CODES.includes(localStorage.getItem('ld_landlord')); } catch (e) { return window.__ldAuth === true; }
+    try { const c = localStorage.getItem('ld_landlord'); return LANDLORD_CODES.includes(c) || (!!c && localStorage.getItem('ld_landlord_ok') === c); } catch (e) { return window.__ldAuth === true; }
+  }
+  // other staff codes (e.g. the universal one) are checked by the server, so they never sit in this page
+  async function checkStaffCode(v) {
+    if (LANDLORD_CODES.includes(v)) return true;
+    try { const r = await fetch('/api/staff-check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: v }) }); const j = await r.json(); if (j.ok) { try { localStorage.setItem('ld_landlord_ok', v); } catch (e) {} return true; } } catch (e) {}
+    return false;
   }
   function setLandlordAuthed(code) {
     try { localStorage.setItem('ld_landlord', code); } catch (e) {}
@@ -6833,8 +6839,7 @@
     document.getElementById('gate-code').focus();
     const tryCode = () => {
       const v = document.getElementById('gate-code').value.trim();
-      if (LANDLORD_CODES.includes(v)) { setLandlordAuthed(v); route(); }
-      else document.getElementById('gate-error').style.display = '';
+      checkStaffCode(v).then(ok => { if (ok) { setLandlordAuthed(v); route(); } else document.getElementById('gate-error').style.display = ''; });
     };
     document.getElementById('gate-enter').addEventListener('click', tryCode);
     document.getElementById('gate-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryCode(); });
@@ -9157,8 +9162,7 @@ ${steps(1, TN_STEPS)}
       </div>`;
     document.getElementById('aw-go').addEventListener('click', () => {
       const v = document.getElementById('aw-code').value.trim();
-      if (LANDLORD_CODES.includes(v)) { setLandlordAuthed(v); renderLandlordSignFromLink(d); }
-      else document.getElementById('aw-error').style.display = '';
+      checkStaffCode(v).then(ok => { if (ok) { setLandlordAuthed(v); renderLandlordSignFromLink(d); } else document.getElementById('aw-error').style.display = ''; });
     });
   }
 

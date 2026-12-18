@@ -1,8 +1,10 @@
 // Staff: check email setup, send a test email, or run today's reminders now.
 import { sendMail, parseEmails, reminderHtml, mailConfigured } from '../lib/mailer.mjs';
+import { staffCodes } from '../lib/staff.mjs';
 import { runReminders } from '../lib/reminder-run.mjs';
 
-const STAFF_CODES = ['1208', '6040'];
+// Staff codes come from LEASE_DESK_STAFF_CODES (Netlify settings), see lib/staff.mjs
+const STAFF_CODES = { includes: (v) => staffCodes().includes(String(v == null ? '' : v)) };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
 export default async (req) => {
