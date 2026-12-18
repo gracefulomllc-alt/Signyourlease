@@ -77,6 +77,19 @@ export default async (req) => {
         const prevSent = prev && prev.track && prev.track.reminders && prev.track.reminders.sent;
         if (prevSent) { saved.track.reminders = saved.track.reminders || {}; saved.track.reminders.sent = { ...prevSent, ...(saved.track.reminders.sent || {}) }; }
       }
+      // keep what servers logged from their phones (Server mode) even if this browser copy is older
+      const prevC = await store.get(id, { type: 'json' }).catch(() => null);
+      if (prevC) {
+        (prevC.notices || []).forEach(pn => { const sn = (saved.notices || []).find(x => x.id === pn.id); if (!sn || !pn.service) return;
+          sn.service = sn.service || {}; const have = new Set((sn.service.attempts || []).map(a => a.loggedAt || (a.date + a.result)));
+          (pn.service.attempts || []).filter(a => a.loggedAt && !have.has(a.loggedAt)).forEach(a => { (sn.service.attempts = sn.service.attempts || []).push(a); });
+          if (pn.service.posted && pn.service.posted.by && !(sn.service.posted && sn.service.posted.date)) sn.service.posted = pn.service.posted; });
+        if (prevC.track && saved.track && prevC.track.serveLog) {
+          const have = new Set((saved.track.serveLog || []).map(a => a.loggedAt)); saved.track.serveLog = (saved.track.serveLog || []).concat(prevC.track.serveLog.filter(a => !have.has(a.loggedAt)));
+          const pf = prevC.track.f || {}; saved.track.f = saved.track.f || {};
+          if (pf.servedOnISO && !saved.track.f.servedOnISO) ['servedOnISO', 'servedHow', 'serverName', 'servedResult'].forEach(k => { if (pf[k]) saved.track.f[k] = pf[k]; });
+        }
+      }
       await store.setJSON(id, saved);
       return json({ ok: true, case: saved });
     }

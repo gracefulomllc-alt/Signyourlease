@@ -652,6 +652,7 @@
     if (hash.startsWith('#/addendum/')) { if (!landlordAuthed()) { renderGate(hash); return; } renderAddendumStatus(hash.slice(11)); return; }
     if (hash === '#/archive') { if (!landlordAuthed()) { renderGate('#/archive'); return; } renderArchive(); return; }
     if (hash === '#/evict') { if (!landlordAuthed()) { renderGate('#/evict'); return; } renderEvictWizard(); return; }
+    if (hash === '#/serve' || hash.startsWith('#/serve/')) { renderServe(hash.slice(8)); return; }
     if (hash.startsWith('#/evict/steps/')) { if (!landlordAuthed()) { renderGate(hash); return; } openTrack(hash.slice(14)); return; }
     if (hash === '#/evict/files') { if (!landlordAuthed()) { renderGate('#/evict/files'); return; } renderCases(); return; }
     if (hash === '#/status') { if (!landlordAuthed()) { renderGate('#/status'); return; } renderLeaseStatus(); return; }
@@ -1612,9 +1613,9 @@
     }));
   }
   window.openCase = async function (id) {
-    let c = (window.__case && window.__case.id === id) ? window.__case : (window.__cases || []).find(x => x.id === id);
-    if (!c) { try { const r = await fetch('/api/cases?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) c = await r.json(); } catch (e) {} }
-    if (c) renderCase(c); else goHash('#/evict/files');
+    let c = null; try { const r = await fetch('/api/cases?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) c = await r.json(); } catch (e) {}
+    if (!c) c = (window.__case && window.__case.id === id) ? window.__case : (window.__cases || []).find(x => x.id === id);
+    if (c) { window.__case = c; renderCase(c); } else goHash('#/evict/files');
   };
 
   // ---- new file: from a completed lease or blank
@@ -2212,8 +2213,9 @@
     window.scrollTo(0, 0);
   };
   window.openTrack = async function (id) {
-    let c = (window.__case && window.__case.id === id) ? window.__case : null;
-    if (!c) { try { const r = await fetch('/api/cases?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) c = await r.json(); } catch (e) {} }
+    // always pull the latest copy, so tries the servers logged from their phones show up
+    let c = null; try { const r = await fetch('/api/cases?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey())); if (r.ok) c = await r.json(); } catch (e) {}
+    if (!c) c = (window.__case && window.__case.id === id) ? window.__case : null;
     if (!c) { goHash('#/evict/files'); return; }
     window.__case = c; if (c.track) renderTrack(c); else { renderCase(c); }
   };
@@ -2329,12 +2331,162 @@
         ${all.map((s, i) => trStepHtml(c, s, i, cur)).join('')}
         ${trEndHtml}
         <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control. Talk to a Colorado eviction attorney if anything is unclear.</p>
-      </div>`;
+      ${serveLogHtml(c)}</div>`;
     if (openSet.size) document.querySelectorAll('.tr-step').forEach(d => { if (openSet.has(d.dataset.step) && !d.classList.contains('done')) d.open = true; });
     if (window.__trKeep) { window.scrollTo(0, keepScroll); window.__trKeep = false; } else window.scrollTo(0, 0);
     bindTrack(c);
   }
   // One step per screen: what to do now, why, the papers, then "I did it" moves on to the next step.
+  // ===== Server mode (#/serve): Josh, Garrett — see what's waiting to be served and walk through it =====
+  function serveLogHtml(c) {
+    const k = encodeURIComponent(staffKey()); const img = (id) => id ? `<a href="/api/serve?key=${k}&photo=${encodeURIComponent(id)}" target="_blank" rel="noopener"><img src="/api/serve?key=${k}&photo=${encodeURIComponent(id)}" alt="" style="width:76px;height:76px;object-fit:cover;border-radius:8px;border:1px solid var(--line);margin:0.2rem 0.3rem 0 0;"></a>` : '';
+    const RES = { tenant: 'Handed to the tenant', household: 'Handed to someone who lives there', noanswer: 'Nobody answered', refused: 'Would not take it', posted: 'Posted on the door' };
+    const rows = [];
+    const n = trNotice(c) || (c.notices || [])[(c.notices || []).length - 1];
+    if (n && n.service) { (n.service.attempts || []).forEach(a => rows.push({ what: 'Notice', ...a })); if (n.service.posted && n.service.posted.date) rows.push({ what: 'Notice', result: 'posted', ...n.service.posted }); }
+    ((c.track && c.track.serveLog) || []).forEach(a => rows.push({ what: 'Court papers', ...a }));
+    const logged = rows.filter(r => r.by || (r.photos && r.photos.length));
+    if (!logged.length) return '';
+    logged.sort((a, b) => String(a.date + (a.time || '')).localeCompare(String(b.date + (b.time || ''))));
+    return `<div class="card" style="margin-top:1rem;"><h3 style="margin:0 0 0.4rem;">Serving log</h3><p class="hint" style="margin:0 0 0.5rem;">What the servers logged from their phones.</p>
+      ${logged.map(r => `<div style="border-top:1px solid var(--line);padding:0.55rem 0;"><strong>${esc(r.what)}: ${esc(RES[r.result] || r.result)}</strong>${r.who ? ' (' + esc(r.who) + ')' : ''}
+        <div class="hint" style="margin:0.15rem 0;">${esc(fmtDate(r.date))}${r.time ? ' at ' + esc(r.time) : ''}${r.by ? ' &middot; by ' + esc(r.by) : ''}</div>${r.note ? `<div style="font-size:0.95rem;">${esc(r.note)}</div>` : ''}
+        <div>${(r.photos || []).map(img).join('')}${r.signature ? `<span class="hint" style="display:inline-block;vertical-align:top;margin-left:0.3rem;">Signed:</span>${img(r.signature)}` : ''}</div></div>`).join('')}</div>`;
+  }
+  const svKey = () => { try { return localStorage.getItem('ld_server') || (landlordAuthed() ? staffKey() : ''); } catch (e) { return ''; } };
+  let __sv = null; // { name, jobs, today }
+  const svShell = (inner, back) => `<div style="max-width:560px;margin:0 auto;padding:0.6rem 0.9rem 2.5rem;font-size:1.12rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:0.4rem 0 0.8rem;">${back ? `<a href="${back}" onclick="goHash('${back}');return false;" style="font-weight:700;color:#6E1F2F;text-decoration:none;">&larr; Back</a>` : '<span></span>'}
+        <strong style="color:#6E1F2F;letter-spacing:0.08em;">SERVING PAPERS</strong>${__sv && __sv.name ? `<a href="#" onclick="try{localStorage.removeItem('ld_server')}catch(e){};__svReset();return false;" style="color:#6E1F2F;font-size:0.9rem;">${esc(__sv.name)} &middot; Sign out</a>` : '<span></span>'}</div>${inner}</div>`;
+  window.__svReset = () => { __sv = null; goHash('#/serve'); renderServe(''); };
+  const svBtn = (id, label, style) => `<button class="btn" id="${id}" style="width:100%;font-size:1.15rem;padding:0.95rem;margin-top:0.6rem;font-weight:700;${style || 'background:#6E1F2F;color:#FFF3E6;border:none;'}">${label}</button>`;
+  const svOpt = (v, label, sub) => `<button class="btn sv-opt" data-v="${esc(v)}" style="display:block;width:100%;text-align:left;font-size:1.1rem;padding:0.9rem 1rem;margin-top:0.55rem;background:#fff;border:2px solid #E2D3B7;border-radius:12px;color:#2B1A1F;"><strong>${label}</strong>${sub ? `<span style="display:block;font-size:0.92rem;color:#6b5b5f;margin-top:0.2rem;">${sub}</span>` : ''}</button>`;
+  async function svLoad(force) {
+    const key = svKey(); if (!key) return null;
+    if (__sv && !force) return __sv;
+    const r = await fetch('/api/serve?key=' + encodeURIComponent(key)).catch(() => null);
+    if (!r || r.status === 401) { try { localStorage.removeItem('ld_server'); } catch (e) {} return null; }
+    __sv = await r.json(); return __sv;
+  }
+  async function renderServe(sub) {
+    window.scrollTo(0, 0);
+    let S = await svLoad(!sub);
+    if (!S) {
+      app.innerHTML = svShell(`<h1 style="margin:0.4rem 0;">Sign in</h1><p>Enter the code Terel gave you.</p>
+        <input id="sv-code" inputmode="numeric" autocomplete="off" style="width:100%;font-size:1.6rem;padding:0.7rem;text-align:center;letter-spacing:0.3em;border:2px solid #E2D3B7;border-radius:12px;">
+        <p id="sv-err" style="color:#B3261E;min-height:1.2rem;"></p>${svBtn('sv-go', 'Sign in')}`);
+      const go = async () => { const v = document.getElementById('sv-code').value.trim(); try { localStorage.setItem('ld_server', v); } catch (e) {} __sv = null; const S2 = await svLoad(true); if (!S2) { document.getElementById('sv-err').textContent = 'That code didn\u2019t work.'; return; } renderServe(''); };
+      document.getElementById('sv-go').onclick = go; document.getElementById('sv-code').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      return;
+    }
+    if (!sub) {
+      const late = (j) => j.kind === 'court' && j.serveBy && j.serveBy < S.today;
+      app.innerHTML = svShell(`<h1 style="margin:0.4rem 0 0.2rem;">To serve (${S.jobs.length})</h1><p style="margin-top:0;color:#6b5b5f;">Tap one to walk through it step by step.</p>
+        ${S.jobs.map((j, i) => `<a href="#/serve/${i}" onclick="goHash('#/serve/${i}');return false;" style="display:block;text-decoration:none;color:inherit;background:#fff;border:2px solid ${late(j) ? '#B3261E' : '#E2D3B7'};border-left:8px solid ${j.kind === 'court' ? '#6E1F2F' : '#C9962E'};border-radius:12px;padding:0.9rem 1rem;margin-top:0.7rem;">
+          <span style="font-size:0.85rem;font-weight:800;letter-spacing:0.06em;color:${j.kind === 'court' ? '#6E1F2F' : '#8A6D2B'};">${j.kind === 'court' ? 'COURT PAPERS' : 'NOTICE'}</span>
+          <strong style="display:block;font-size:1.2rem;">${esc(j.address)}</strong><span style="display:block;">${esc(j.tenants.join(' and '))}</span>
+          <span style="display:block;font-size:0.95rem;color:${late(j) ? '#B3261E' : '#6b5b5f'};margin-top:0.25rem;">${j.kind === 'court' ? (late(j) ? 'Too late to serve (serve-by was ' + esc(fmtDate(j.serveBy)) + '). Call Terel.' : 'Serve by ' + esc(fmtDate(j.serveBy))) : (j.attempts.length ? j.attempts.length + ' tr' + (j.attempts.length === 1 ? 'y' : 'ies') + ' so far' : 'Not tried yet')}${j.mayPost ? ' &middot; may post now' : ''}</span></a>`).join('') || '<p style="font-size:1.15rem;margin-top:1.5rem;">Nothing to serve right now. &#128077;</p>'}
+        ${svBtn('sv-ref', '&#8635; Refresh', 'background:#fff;color:#6E1F2F;border:2px solid #C9962E;')}`);
+      document.getElementById('sv-ref').onclick = () => renderServe('');
+      return;
+    }
+    const j = S.jobs[+sub]; if (!j) { goHash('#/serve'); return; }
+    svWizard(j, +sub);
+  }
+  function svWizard(j, idx) {
+    const court = j.kind === 'court'; const age = court ? 18 : 15; const what = court ? 'the court papers' : 'the notice';
+    const W = { step: 'before', result: '', tenant: j.tenants[0] || '', who: '', ok15: false, photos: [], note: '', date: (__sv && __sv.today) || todayISO(), time: new Date().toTimeString().slice(0, 5) };
+    const today = W.date; const triedToday = j.attempts.some(a => a.date === today && (a.result === 'noanswer' || a.result === 'refused'));
+    const back = '#/serve';
+    const draw = () => {
+      let h = '';
+      const head = `<p style="margin:0;font-size:0.85rem;font-weight:800;letter-spacing:0.06em;color:${court ? '#6E1F2F' : '#8A6D2B'};">${court ? 'COURT PAPERS' : esc(j.noticeName || 'NOTICE').toUpperCase()}</p>
+        <h2 style="margin:0.15rem 0 0.1rem;">${esc(j.address)}</h2><p style="margin:0 0 0.8rem;color:#6b5b5f;">${esc(j.tenants.join(' and '))}${j.city ? ' &middot; ' + esc(j.city) : ''}</p>`;
+      if (W.step === 'before') {
+        h = head + `<div style="background:#FFF8EA;border:2px solid #C9962E;border-radius:14px;padding:0.9rem 1rem;">
+          <strong style="font-size:1.15rem;">Step 1 of 4 &middot; Before you knock</strong>
+          <ul style="margin:0.5rem 0 0;padding-left:1.2rem;line-height:1.55;">
+            ${court ? `<li>You need <strong>one full set for each tenant</strong>: Summons, Complaint, Answer form and the other papers in the packet.</li>
+              <li>You must be <strong>18 or older</strong> and <strong>not an owner</strong> of the company.</li>
+              <li>Serve by <strong>${esc(fmtDate(j.serveBy))}</strong> (7 days before court on ${esc(fmtDate(j.courtDate))}).</li>`
+            : `<li>Have the signed notice with you, one copy for each tenant.</li>
+              <li>Check the address and unit on the notice match this door: <strong>${esc(j.address)}</strong>.</li>`}
+            <li>Have your phone ready to take photos.</li></ul></div>
+          ${j.attempts.length ? `<p style="margin:0.8rem 0 0;"><strong>Tries so far:</strong><br>${j.attempts.map(a => esc(fmtDate(a.date)) + (a.time ? ' ' + esc(a.time) : '') + ' &middot; ' + ({ noanswer: 'nobody answered', refused: 'would not take it', tenant: 'handed to tenant', household: 'handed to household member', posted: 'posted' }[a.result] || a.result) + (a.by ? ' (' + esc(a.by) + ')' : '')).join('<br>')}</p>` : ''}
+          ${court && j.serveBy < today ? `<p style="color:#B3261E;font-weight:700;">It's past the serve-by date. Don't serve. Call Terel.</p>` : svBtn('sv-next', 'I&rsquo;m at the door &rarr;')}`;
+      } else if (W.step === 'who') {
+        h = head + `<strong style="font-size:1.15rem;">Step 2 of 4 &middot; Knock. Who answered?</strong>
+          ${j.tenants.map(t => svOpt('tenant|' + t, esc(t) + ' answered', 'Hand them ' + what + '.')).join('')}
+          ${svOpt('household', 'Someone else who lives there', court ? 'Must be 18 or older and part of the household.' : 'Must be 15 or older and live there.')}
+          ${svOpt('noanswer', 'Nobody answered')}
+          ${svOpt('refused', 'Someone answered but wouldn&rsquo;t take it', 'Counts as a try, not as served.')}
+          ${j.mayPost ? svOpt('posted', 'Post it on the door', 'Allowed now: ' + j.failedDays + ' tries on different days are logged.') : ''}`;
+      } else if (W.step === 'how') {
+        const r = W.result;
+        let body = '';
+        if (r === 'tenant') body = `<p>Hand ${what} to <strong>${esc(W.tenant)}</strong>. Say: <em>&ldquo;These are legal papers for you.&rdquo;</em></p><p>If there are two tenants and only one is home, ${court ? 'give them only <strong>their</strong> set. The other tenant still has to be served separately.' : 'hand one copy to them and they can take the other copy for the other tenant.'}</p><p>If they won&rsquo;t take it from your hand, tell them what it is and leave it at their feet.</p>`;
+        else if (r === 'household') body = `<p>Hand ${what} to the person who answered.</p><div class="field"><label>Their name (or a short description)</label><input id="sv-who" value="${esc(W.who)}"></div>
+          <label style="display:flex;gap:0.6rem;align-items:flex-start;margin:0.6rem 0;font-size:1.05rem;"><input type="checkbox" id="sv-15" ${W.ok15 ? 'checked' : ''} style="width:1.4rem;height:1.4rem;margin-top:0.15rem;"> They live there and are ${age} or older.</label>
+          <p class="hint">If you&rsquo;re not sure they&rsquo;re ${age}+ and live there, go back and choose &ldquo;Nobody answered&rdquo;.</p>`;
+        else if (r === 'noanswer' || r === 'refused') body = `<p><strong>Don&rsquo;t leave or post ${what} today.</strong></p><p>Log this try. Then come back on a <strong>different day</strong>${j.failedDays + (triedToday ? 0 : 1) < j.need ? ` (${j.need} tries on different days are needed before posting)` : ''}.</p>${triedToday ? '<p style="color:#B3261E;">You already logged a try today. Another try today doesn&rsquo;t count as a separate day.</p>' : ''}`;
+        else if (r === 'posted') body = `<p>Tape ${what} firmly to the <strong>front door</strong> (or the main entrance), where anyone coming to the door will see it. One copy for each tenant.</p>${court ? '<p>Terel also has to mail a set to each tenant. Tell him you posted.</p>' : ''}${j.victim ? '<p>This tenant also gets a copy by certified mail. Terel handles that.</p>' : ''}`;
+        h = head + `<strong style="font-size:1.15rem;">Step 3 of 4 &middot; ${r === 'posted' ? 'Post it' : r === 'noanswer' || r === 'refused' ? 'Log the try' : 'Hand it over'}</strong>${body}
+          <p style="margin:0.8rem 0 0.2rem;"><strong>Photos</strong> ${r === 'posted' || r === 'noanswer' ? '(required)' : '(recommended)'}: ${r === 'posted' ? 'the notice taped on the door, with the unit number in the shot' : r === 'noanswer' || r === 'refused' ? 'the front door with the unit number' : 'the papers and the door or unit number'}.</p>
+          <input type="file" id="sv-ph" accept="image/*" capture="environment" multiple style="font-size:1rem;">
+          <div id="sv-thumbs" style="margin-top:0.4rem;">${W.photos.map(p => `<img src="${p}" style="width:70px;height:70px;object-fit:cover;border-radius:8px;margin-right:0.3rem;">`).join('')}</div>
+          <div class="field" style="margin-top:0.6rem;"><label>Anything to add (optional)</label><input id="sv-note" value="${esc(W.note)}" placeholder=""></div>
+          <p id="sv-err" style="color:#B3261E;min-height:1.2rem;"></p>${svBtn('sv-next', 'Next &rarr;')}`;
+      } else if (W.step === 'sign') {
+        const said = { tenant: 'handed ' + what + ' to ' + W.tenant, household: 'handed ' + what + ' to ' + (W.who || 'a household member') + ', who lives there and is ' + age + ' or older', noanswer: 'knocked and nobody answered', refused: 'knocked; the person who answered would not take ' + what, posted: 'posted ' + what + ' on the front door' }[W.result];
+        h = head + `<strong style="font-size:1.15rem;">Step 4 of 4 &middot; Sign</strong>
+          <div style="display:flex;gap:0.6rem;margin-top:0.5rem;"><div class="field" style="flex:1;"><label>Date</label><input type="date" id="sv-d" value="${W.date}"></div><div class="field" style="flex:1;"><label>Time</label><input type="time" id="sv-t" value="${W.time}"></div></div>
+          <p style="background:#fff;border:1px solid #E2D3B7;border-radius:10px;padding:0.7rem;">I, <strong>${esc(__sv.name)}</strong>, ${esc(said)} at ${esc(j.address)}.</p>
+          <p style="margin:0.4rem 0 0.2rem;">Sign with your finger:</p>
+          <canvas id="sv-sig" style="width:100%;height:150px;background:#fff;border:2px dashed #C9962E;border-radius:10px;touch-action:none;"></canvas>
+          <a href="#" id="sv-clr" style="font-size:0.95rem;">Clear</a>
+          <p id="sv-err" style="color:#B3261E;min-height:1.2rem;"></p>${svBtn('sv-save', 'Save')}`;
+      } else if (W.step === 'done') {
+        const served = ['tenant', 'household', 'posted'].includes(W.result);
+        h = head + `<div style="text-align:center;margin-top:1rem;"><div style="font-size:3rem;">${served ? '&#9989;' : '&#128338;'}</div>
+          <h2 style="margin:0.3rem 0;">${served ? 'Served. Nice work.' : 'Try logged.'}</h2>
+          <p>${served ? 'Terel has been notified, and it&rsquo;s in the eviction file with your photos and signature.' + (court ? ' He&rsquo;ll have you sign the Affidavit of Service (JDF 98) in front of a notary.' : '') : 'Come back on a different day and try again. It&rsquo;s saved in the eviction file.'}</p></div>
+          ${svBtn('sv-list', 'Back to my list')}`;
+      }
+      app.innerHTML = svShell(h, back);
+      wire();
+    };
+    const compress = (file) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const m = 1280 / Math.max(im.width, im.height); const sc = Math.min(1, m); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * sc); cv.height = Math.round(im.height * sc); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', 0.7)); }; im.onerror = () => res(''); im.src = fr.result; }; fr.readAsDataURL(file); });
+    const wire = () => {
+      const $ = (id) => document.getElementById(id);
+      if (W.step === 'before' && $('sv-next')) $('sv-next').onclick = () => { W.step = 'who'; draw(); };
+      if (W.step === 'who') document.querySelectorAll('.sv-opt').forEach(b => b.onclick = () => { const v = b.dataset.v; if (v.startsWith('tenant|')) { W.result = 'tenant'; W.tenant = v.slice(7); } else W.result = v; W.step = 'how'; draw(); });
+      if (W.step === 'how') {
+        $('sv-ph').onchange = async (e) => { for (const f of [...e.target.files].slice(0, 4 - W.photos.length)) { const d = await compress(f); if (d) W.photos.push(d); } W.note = $('sv-note').value; draw(); };
+        $('sv-next').onclick = () => {
+          W.note = $('sv-note').value.trim();
+          if (W.result === 'household') { W.who = $('sv-who').value.trim(); W.ok15 = $('sv-15').checked; if (!W.ok15) { $('sv-err').textContent = 'Only someone who lives there and is ' + age + '+ counts. Otherwise go back and choose Nobody answered.'; return; } }
+          if ((W.result === 'posted' || W.result === 'noanswer') && !W.photos.length) { $('sv-err').textContent = 'Take at least one photo first.'; return; }
+          W.step = 'sign'; draw(); };
+      }
+      if (W.step === 'sign') {
+        const cv = $('sv-sig'); const r = cv.getBoundingClientRect(); cv.width = r.width * 2; cv.height = r.height * 2; const g = cv.getContext('2d'); g.scale(2, 2); g.lineWidth = 2.5; g.lineCap = 'round'; g.strokeStyle = '#1a1a1a';
+        let drawing = false, inked = false; const pt = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+        cv.onpointerdown = (e) => { drawing = true; inked = true; cv.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...pt(e)); };
+        cv.onpointermove = (e) => { if (!drawing) return; g.lineTo(...pt(e)); g.stroke(); };
+        cv.onpointerup = () => { drawing = false; };
+        $('sv-clr').onclick = (e) => { e.preventDefault(); g.clearRect(0, 0, cv.width, cv.height); inked = false; };
+        $('sv-save').onclick = async () => {
+          if (!inked) { $('sv-err').textContent = 'Please sign first.'; return; }
+          W.date = $('sv-d').value || W.date; W.time = $('sv-t').value || W.time;
+          $('sv-save').disabled = true; $('sv-save').textContent = 'Saving…';
+          const res = await fetch('/api/serve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: svKey(), action: 'log', id: j.id, nid: j.nid || '', kind: j.kind, result: W.result, date: W.date, time: W.time, who: W.result === 'tenant' ? W.tenant : W.who, note: W.note, photos: W.photos, signature: cv.toDataURL('image/png') }) }).then(x => x.json()).catch(e => ({ error: 'No connection. Try again when you have signal.' }));
+          if (!res.ok) { $('sv-err').textContent = res.error || 'Couldn\u2019t save.'; $('sv-save').disabled = false; $('sv-save').textContent = 'Save'; return; }
+          __sv = null; W.step = 'done'; draw(); };
+      }
+      if (W.step === 'done') $('sv-list').onclick = () => { goHash('#/serve'); renderServe(''); };
+    };
+    draw();
+  }
   function renderTrackFocus(c, o) {
     const t = c.track; const all = o.all; const cur = o.cur;
     if (window.__trFor !== c.id) { window.__trFor = c.id; window.__trIdx = null; }
@@ -2377,7 +2529,7 @@
         <details style="margin-top:1rem;"><summary style="cursor:pointer;font-weight:600;padding:0.6rem 0;">More: email reminders, collecting the money, ending this eviction</summary>
           ${o.trSettingsHtml}${o.trEndHtml}</details>
         <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control.</p>
-      </div>`;
+      ${serveLogHtml(c)}</div>`;
     window.scrollTo(0, 0);
     bindTrack(c);
     const go = (i) => { window.__trIdx = i; window.__trWasCur = null; renderTrack(c); };
@@ -4099,7 +4251,7 @@
         ${endBtnHtml(c)}
         <div class="btn-row" style="flex-wrap:wrap;"><button class="btn btn-ghost" onclick="renderCaseForm(window.__case)">Edit file details</button><button class="btn btn-ghost" style="color:#A8372D;" id="case-del">Delete file</button></div>
         <p class="error-text" id="case-del-err" style="display:none;"></p>
-      </div>`;
+      ${serveLogHtml(c)}</div>`;
     bindCourtForms(c);
     document.getElementById('case-del').addEventListener('click', async function () {
       if (this.dataset.confirm !== '1') { this.dataset.confirm = '1'; this.textContent = 'Tap again to delete this file permanently'; return; }
@@ -5314,7 +5466,7 @@
   }
   window.refreshBell = refreshBell;
   setInterval(() => { if (document.getElementById('ow-bell-n') && document.visibilityState === 'visible') refreshBell(true); }, 60000);
-  const NOTE_IC = { signed: '&#9997;&#65039;', change: '&#9998;', inquiry: '&#128233;', opened: '&#128065;', late: '&#9888;&#65039;' };
+  const NOTE_IC = { signed: '&#9997;&#65039;', change: '&#9998;', inquiry: '&#128233;', opened: '&#128065;', late: '&#9888;&#65039;', serve: '&#128220;' };
   const noteAgo = (t) => { const m = Math.round((Date.now() - t) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' hour' + (h === 1 ? '' : 's') + ' ago'; return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' at ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
   function noticeRow(n) {
     return `<div class="ow-row" style="display:flex;gap:0.8rem;align-items:flex-start;${n.read ? 'opacity:0.65;' : 'border-left:6px solid #C9962E;'}">
