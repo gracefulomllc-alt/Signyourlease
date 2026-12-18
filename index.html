@@ -663,7 +663,8 @@
     if (hash === '#/prop-new') { if (!landlordAuthed()) { renderGate('#/prop-new'); return; }
       let om = false; try { om = localStorage.getItem('ld_owner_mode') === '1' && !!ownerCode(); } catch (e) {}
       if (om) { location.replace('#/owner/prop-new-pf'); return; } owPropNew({}); return; }
-    if (hash === '#/portfolio') { if (!landlordAuthed()) { renderGate('#/portfolio'); return; } renderPortfolio(); return; }
+    if (hash === '#/portfolio') { if (!landlordAuthed()) { renderGate('#/portfolio'); return; } if (!ownerCode()) { goHash('#/owner'); return; } renderPortfolio(); return; }
+    if (hash.startsWith('#/hub/')) { if (!landlordAuthed()) { renderGate(hash); return; } renderHub(hash.slice(6)); return; }
     if (hash === '#/staff') { if (!landlordAuthed()) { renderGate('#/staff'); return; } renderStaffMenu(); return; }
     renderHome();
   }
@@ -676,6 +677,22 @@
   function goHash(hsh) { if (location.hash === hsh || (hsh === '' && !location.hash)) route(); else location.hash = hsh; }
   window.goHash = goHash;
 
+  // ---------- STAFF HUBS: one tile per job on the home screen, the choices inside ----------
+  const HUBS = {
+    leases: { title: 'Leases', items: [['#/new', 'Start a lease', 'Start blank, or pick up a tenant who already sent their info.', true], ['#/status', 'Waiting to sign', 'Who still needs to sign or countersign.'], ['#/archive', 'Signed leases', 'Every fully signed lease. Download any as a PDF.'], ['#/renewals', 'Renewals', 'Who is past due to re-sign, what\u2019s expiring next, and how to renew, raise rent, or end it.']] },
+    receipts: { title: 'Receipts', items: [['#/receipt', 'Make a receipt', 'Full rent, partial payment, deposit, or installment.', true], ['#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.']] },
+    evict: { title: 'Evictions', items: [['#/evict', 'Make an eviction notice', 'Answer a few questions and get the right notice, filled in.', true], ['#/evict/files', 'Eviction files', 'Every eviction in progress: notices, steps, court dates, serving log.'], ['#/serve', 'Serve papers', 'Step-by-step for whoever delivers the notice or court papers (Josh, Garrett).']] },
+    listings: { title: 'Listings & inquiries', items: [['#/listings', 'Property listings', 'Mark properties available or not for the website map.', true], ['#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.']] },
+  };
+  function renderHub(name) {
+    const h = HUBS[name]; if (!h) { goHash(''); return; }
+    app.innerHTML = header() + `<div style="max-width:520px;margin:1.2rem auto;">
+      <button class="step-back" onclick="goHash('')">&larr; Home</button>
+      <div class="card"><div class="section-label">${esc(h.title)}</div><div style="display:flex;flex-direction:column;gap:0.6rem;">
+      ${h.items.map(([hsh, t, sub, primary]) => `<button class="btn ${primary ? 'btn-primary' : 'btn-ghost'}" style="width:100%;text-align:left;display:block;padding:0.9rem 1rem;" onclick="goHash('${hsh}')"><strong style="display:block;">${esc(t)}</strong><span style="font-size:0.82rem;opacity:.85;font-weight:normal;">${esc(sub)}</span></button>`).join('')}
+      </div></div></div>`;
+    window.scrollTo(0, 0);
+  }
   // ---------- WELCOME PAGE ----------
   function renderHome() {
     const tile = (hsh, title, sub, primary) => `
@@ -716,17 +733,11 @@
         ${landlordAuthed() ? `<div class="card">
           <div class="section-label">Landlord or staff</div>
           <div style="display:flex;flex-direction:column;gap:0.6rem;">
-            ${tile('#/portfolio', 'Portfolio', 'Every property on one page: who is in it, when the lease is up, the mortgage, and what you still owe.', false)}
             ${tile('#/assist', 'On-site help', 'A worker helps a tenant sign their lease or records a payment on site.', true)}
-            ${tile('#/new', 'Create a lease', 'Start blank, or pick up a tenant who already sent their info.', false)}
-            ${tile('#/receipt', 'Create a receipt', 'Any tenant: full rent, partial payment, deposit, or installment.', false)}
-            ${tile('#/receipts', 'Find a receipt', 'Every receipt you have made, listed by property.', false)}
-            ${tile('#/status', 'Lease status', 'See who still needs to sign or countersign.', false)}
-            ${tile('#/archive', 'Completed leases', 'Every fully signed lease, saved until you delete it. Download any as a PDF.', false)}
-            ${tile('#/renewals', 'Lease renewals', 'Who is past due to re-sign, what\'s expiring next, and how to renew, raise rent, or end it.', false)}
-            ${tile('#/evict', 'Eviction notice', 'Answer a few questions and get the right notice, filled in.', false)}
-            ${tile('#/inquiries', 'Inquiries', 'People who asked about renting or buying a property.', false)}
-            ${tile('#/listings', 'Property listings', 'Mark properties available or not for the website map.', false)}
+            ${tile('#/hub/receipts', 'Receipts', 'Make a receipt, or find one you already made.', false)}
+            ${tile('#/hub/leases', 'Leases', 'Start a lease, see who still needs to sign, signed leases, and renewals.', false)}
+            ${tile('#/hub/evict', 'Evictions', 'Make a notice, open eviction files, and serve papers.', false)}
+            ${tile('#/hub/listings', 'Listings & inquiries', 'What shows on the website, and who asked about renting or buying.', false)}
           </div>
           <p style="text-align:center;margin:0.75rem 0 0;"><a href="#" style="font-size:0.82rem;" onclick="lockDevice();return false;">Sign out on this device</a></p>
         </div>` : `<p style="text-align:center;margin-top:1.5rem;"><a href="#" style="font-size:0.85rem;color:var(--ink-soft);" onclick="goHash('#/staff');return false;">Landlord sign-in</a></p>`}
