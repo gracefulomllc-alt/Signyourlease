@@ -11,6 +11,9 @@ import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 export function serverCodes() { try { const o = JSON.parse(process.env.SERVER_CODES || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
 export function serverName(code) { const c = String(code || ''); if (!c) return ''; const hit = Object.entries(serverCodes()).find(([, v]) => String(v) === c); return hit ? hit[0] : ''; }
+// People who serve papers, picked by name inside the staff side
+export const SERVER_NAMES = ['Terel', 'Josh', 'Garrett', 'Eddie'];
+const pickName = (v) => SERVER_NAMES.find(n => n.toLowerCase() === String(v || '').toLowerCase()) || '';
 const S = (v, n) => String(v == null ? '' : v).slice(0, n);
 const denverToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date());
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -70,12 +73,12 @@ export default async (req) => {
     }
     const { blobs } = await cases.list(); const all = [];
     for (const b of blobs) { const c = await cases.get(b.key, { type: 'json' }).catch(() => null); if (c) all.push(c); }
-    return json({ name: who || 'Staff', jobs: jobsFrom(all), today: denverToday() });
+    return json({ name: who || pickName(url.searchParams.get('as')) || '', names: SERVER_NAMES, jobs: jobsFrom(all), today: denverToday() });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const text = await req.text(); if (text.length > 4.5e6) return json({ error: 'Photos are too big. Take fewer or smaller photos.' }, 413);
   let b; try { b = JSON.parse(text); } catch (e) { return json({ error: 'bad json' }, 400); }
-  const who = serverName(b.key) || (isStaff(b.key) ? 'Staff' : ''); if (!who) return json({ error: 'unauthorized' }, 401);
+  const who = serverName(b.key) || (isStaff(b.key) ? (pickName(b.as) || 'Staff') : ''); if (!who) return json({ error: 'unauthorized' }, 401);
   if (b.action !== 'log') return json({ error: 'unknown action' }, 400);
   const RESULTS = ['tenant', 'household', 'noanswer', 'refused', 'posted'];
   if (!RESULTS.includes(b.result) || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) return json({ error: 'missing details' }, 400);

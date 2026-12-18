@@ -2365,23 +2365,33 @@
         <div>${(r.photos || []).map(img).join('')}${r.signature ? `<span class="hint" style="display:inline-block;vertical-align:top;margin-left:0.3rem;">Signed:</span>${img(r.signature)}` : ''}</div></div>`).join('')}</div>`;
   }
   const svKey = () => { try { return localStorage.getItem('ld_server') || (landlordAuthed() ? staffKey() : ''); } catch (e) { return ''; } };
+  const svAs = () => { try { return localStorage.getItem('ld_server_as') || ''; } catch (e) { return ''; } };
+  const SV_OWNERS = ['Terel', 'Eddie']; // part of the case: may deliver notices, not court papers
   let __sv = null; // { name, jobs, today }
   const svShell = (inner, back) => `<div style="max-width:560px;margin:0 auto;padding:0.6rem 0.9rem 2.5rem;font-size:1.12rem;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin:0.4rem 0 0.8rem;">${back ? `<a href="${back}" onclick="goHash('${back}');return false;" style="font-weight:700;color:#6E1F2F;text-decoration:none;">&larr; Back</a>` : '<span></span>'}
-        <strong style="color:#6E1F2F;letter-spacing:0.08em;">SERVING PAPERS</strong>${__sv && __sv.name ? `<a href="#" onclick="try{localStorage.removeItem('ld_server')}catch(e){};__svReset();return false;" style="color:#6E1F2F;font-size:0.9rem;">${esc(__sv.name)} &middot; Sign out</a>` : '<span></span>'}</div>${inner}</div>`;
+        <strong style="color:#6E1F2F;letter-spacing:0.08em;">SERVING PAPERS</strong>${__sv && __sv.name ? `<a href="#" onclick="try{localStorage.removeItem('ld_server_as')}catch(e){};__svReset();return false;" style="color:#6E1F2F;font-size:0.9rem;">${esc(__sv.name)} &middot; Not you?</a>` : '<span></span>'}</div>${inner}</div>`;
   window.__svReset = () => { __sv = null; goHash('#/serve'); renderServe(''); };
   const svBtn = (id, label, style) => `<button class="btn" id="${id}" style="width:100%;font-size:1.15rem;padding:0.95rem;margin-top:0.6rem;font-weight:700;${style || 'background:#6E1F2F;color:#FFF3E6;border:none;'}">${label}</button>`;
   const svOpt = (v, label, sub) => `<button class="btn sv-opt" data-v="${esc(v)}" style="display:block;width:100%;text-align:left;font-size:1.1rem;padding:0.9rem 1rem;margin-top:0.55rem;background:#fff;border:2px solid #E2D3B7;border-radius:12px;color:#2B1A1F;"><strong>${label}</strong>${sub ? `<span style="display:block;font-size:0.92rem;color:#6b5b5f;margin-top:0.2rem;">${sub}</span>` : ''}</button>`;
   async function svLoad(force) {
     const key = svKey(); if (!key) return null;
     if (__sv && !force) return __sv;
-    const r = await fetch('/api/serve?key=' + encodeURIComponent(key)).catch(() => null);
+    const r = await fetch('/api/serve?key=' + encodeURIComponent(key) + '&as=' + encodeURIComponent(svAs())).catch(() => null);
     if (!r || r.status === 401) { try { localStorage.removeItem('ld_server'); } catch (e) {} return null; }
     __sv = await r.json(); return __sv;
   }
   async function renderServe(sub) {
     window.scrollTo(0, 0);
+    if (!svKey()) { renderGate('#/serve'); return; }
     let S = await svLoad(!sub);
+    // staff side: tap your name (no extra code)
+    if (S && !S.name && !sub) {
+      app.innerHTML = svShell(`<h1 style="margin:0.4rem 0;">Who&rsquo;s serving?</h1><p>Tap your name.</p>${(S.names || ['Terel', 'Josh', 'Garrett', 'Eddie']).map(n => svBtn('sv-n-' + n, esc(n), 'background:#fff;color:#6E1F2F;border:2px solid #C9962E;')).join('')}`, '#/hub/evict');
+      (S.names || ['Terel', 'Josh', 'Garrett', 'Eddie']).forEach(n => { document.getElementById('sv-n-' + n).onclick = () => { try { localStorage.setItem('ld_server_as', n); } catch (e) {} __sv = null; renderServe(''); }; });
+      return;
+    }
+    if (S && !S.name && sub) { goHash('#/serve'); return; }
     if (!S) {
       app.innerHTML = svShell(`<h1 style="margin:0.4rem 0;">Sign in</h1><p>Enter the code Terel gave you.</p>
         <input id="sv-code" inputmode="numeric" autocomplete="off" style="width:100%;font-size:1.6rem;padding:0.7rem;text-align:center;letter-spacing:0.3em;border:2px solid #E2D3B7;border-radius:12px;">
@@ -2396,6 +2406,7 @@
         ${S.jobs.map((j, i) => `<a href="#/serve/${i}" onclick="goHash('#/serve/${i}');return false;" style="display:block;text-decoration:none;color:inherit;background:#fff;border:2px solid ${late(j) ? '#B3261E' : '#E2D3B7'};border-left:8px solid ${j.kind === 'court' ? '#6E1F2F' : '#C9962E'};border-radius:12px;padding:0.9rem 1rem;margin-top:0.7rem;">
           <span style="font-size:0.85rem;font-weight:800;letter-spacing:0.06em;color:${j.kind === 'court' ? '#6E1F2F' : '#8A6D2B'};">${j.kind === 'court' ? 'COURT PAPERS' : 'NOTICE'}</span>
           <strong style="display:block;font-size:1.2rem;">${esc(j.address)}</strong><span style="display:block;">${esc(j.tenants.join(' and '))}</span>
+          ${j.kind === 'court' && SV_OWNERS.includes(S.name) ? `<span style="display:block;font-size:0.92rem;color:#B3261E;font-weight:700;margin-top:0.2rem;">Reminder: ${esc(S.name)} can&rsquo;t serve court papers</span>` : ''}
           <span style="display:block;font-size:0.95rem;color:${late(j) ? '#B3261E' : '#6b5b5f'};margin-top:0.25rem;">${j.kind === 'court' ? (late(j) ? 'Too late to serve (serve-by was ' + esc(fmtDate(j.serveBy)) + '). Call Terel.' : 'Serve by ' + esc(fmtDate(j.serveBy))) : (j.attempts.length ? j.attempts.length + ' tr' + (j.attempts.length === 1 ? 'y' : 'ies') + ' so far' : 'Not tried yet')}${j.mayPost ? ' &middot; may post now' : ''}</span></a>`).join('') || '<p style="font-size:1.15rem;margin-top:1.5rem;">Nothing to serve right now. &#128077;</p>'}
         ${svBtn('sv-ref', '&#8635; Refresh', 'background:#fff;color:#6E1F2F;border:2px solid #C9962E;')}`);
       document.getElementById('sv-ref').onclick = () => renderServe('');
@@ -2424,6 +2435,7 @@
               <li>Check the address and unit on the notice match this door: <strong>${esc(j.address)}</strong>.</li>`}
             <li>Have your phone ready to take photos.</li></ul></div>
           ${j.attempts.length ? `<p style="margin:0.8rem 0 0;"><strong>Tries so far:</strong><br>${j.attempts.map(a => esc(fmtDate(a.date)) + (a.time ? ' ' + esc(a.time) : '') + ' &middot; ' + ({ noanswer: 'nobody answered', refused: 'would not take it', tenant: 'handed to tenant', household: 'handed to household member', posted: 'posted' }[a.result] || a.result) + (a.by ? ' (' + esc(a.by) + ')' : '')).join('<br>')}</p>` : ''}
+          ${court && SV_OWNERS.includes(__sv.name) ? `<p style="background:#FDECEA;border:2px solid #B3261E;border-radius:12px;padding:0.75rem 0.9rem;color:#7A1C14;"><strong>Reminder: ${esc(__sv.name)} can&rsquo;t serve court papers.</strong> Colorado requires someone 18+ who isn&rsquo;t part of the case: Josh, Garrett, the sheriff, or a process server.</p>` : ''}
           ${court && j.serveBy < today ? `<p style="color:#B3261E;font-weight:700;">It's past the serve-by date. Don't serve. Call Terel.</p>` : svBtn('sv-next', 'I&rsquo;m at the door &rarr;')}`;
       } else if (W.step === 'who') {
         h = head + `<strong style="font-size:1.15rem;">Step 2 of 4 &middot; Knock. Who answered?</strong>
@@ -2490,7 +2502,7 @@
           if (!inked) { $('sv-err').textContent = 'Please sign first.'; return; }
           W.date = $('sv-d').value || W.date; W.time = $('sv-t').value || W.time;
           $('sv-save').disabled = true; $('sv-save').textContent = 'Saving…';
-          const res = await fetch('/api/serve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: svKey(), action: 'log', id: j.id, nid: j.nid || '', kind: j.kind, result: W.result, date: W.date, time: W.time, who: W.result === 'tenant' ? W.tenant : W.who, note: W.note, photos: W.photos, signature: cv.toDataURL('image/png') }) }).then(x => x.json()).catch(e => ({ error: 'No connection. Try again when you have signal.' }));
+          const res = await fetch('/api/serve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: svKey(), as: svAs(), action: 'log', id: j.id, nid: j.nid || '', kind: j.kind, result: W.result, date: W.date, time: W.time, who: W.result === 'tenant' ? W.tenant : W.who, note: W.note, photos: W.photos, signature: cv.toDataURL('image/png') }) }).then(x => x.json()).catch(e => ({ error: 'No connection. Try again when you have signal.' }));
           if (!res.ok) { $('sv-err').textContent = res.error || 'Couldn\u2019t save.'; $('sv-save').disabled = false; $('sv-save').textContent = 'Save'; return; }
           __sv = null; W.step = 'done'; draw(); };
       }
