@@ -5140,11 +5140,15 @@
   const OW_BOTTOM = [['#/owner/overview', '&#128269;', 'Overview'], ['#/owner', '&#9733;', 'To-do'], ['#/owner/innago', '&#128176;', 'Rent'], ['#/evict', '&#9878;', 'Evictions'], ['#/owner/more', '&#9776;', 'More']];
   function owBottomNav(hash, isOn) {
     let nav = document.getElementById('ow-bottom');
-    if (!hash) { if (nav) nav.style.display = 'none'; document.body.style.paddingBottom = ''; return; }
+    if (!hash) { if (nav) nav.style.display = 'none'; const pl = document.getElementById('ow-plus'); if (pl) pl.style.display = 'none'; document.body.style.paddingBottom = ''; return; }
     if (!nav) { nav = document.createElement('nav'); nav.id = 'ow-bottom'; nav.className = 'no-print'; nav.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:50;background:#4A0F1C;border-top:2px solid #C9962E;display:flex;justify-content:space-around;padding:0.35rem 0.2rem calc(0.35rem + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.18);'; document.body.appendChild(nav); }
     const on = (h) => h === '#/owner' ? hash === '#/owner' : h === '#/owner/more' ? hash === h : isOn(h);
     nav.innerHTML = OW_BOTTOM.map(([h, ic, l]) => `<a href="${h}" onclick="goHash('${h}');return false;" style="flex:1;text-align:center;text-decoration:none;color:${on(h) ? '#4A0F1C' : '#FFF1D6'};background:${on(h) ? '#E8C77A' : 'transparent'};border-radius:10px;margin:0 0.15rem;padding:0.35rem 0;font-weight:800;font-size:0.82rem;line-height:1.2;"><span style="display:block;font-size:1.35rem;">${ic}</span>${l}</a>`).join('');
     nav.style.display = 'flex'; document.body.style.paddingBottom = '5.2rem';
+    let plus = document.getElementById('ow-plus');
+    if (!plus) { plus = document.createElement('button'); plus.id = 'ow-plus'; plus.className = 'no-print'; plus.setAttribute('aria-label', 'Add or start'); plus.innerHTML = '+'; plus.onclick = () => owPlusMenu();
+      plus.style.cssText = 'position:fixed;right:1rem;bottom:calc(5.2rem + env(safe-area-inset-bottom));z-index:51;width:3.6rem;height:3.6rem;border-radius:50%;border:none;background:linear-gradient(180deg,#F0D48A,#C9962E);color:#4A0F1C;font-size:2.2rem;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(0,0,0,.28);'; document.body.appendChild(plus); }
+    plus.style.display = '';
   }
 
   // ---- Innago (read only): who paid this month, who's behind, open repair requests, contact info
@@ -5423,7 +5427,7 @@
     const row = (r) => { const bad = r.short > 1; const prof = byPid.get(r.pid);
       return `<div class="ow-row" style="border-left:6px solid ${r.late ? '#C0392B' : bad ? '#C9962E' : '#2E7D4F'};">
         <strong style="display:block;font-size:1.12rem;">${esc(r.property)}</strong>
-        <span style="display:block;font-size:1.05rem;">${esc(r.tenant || 'No name')}</span>
+        <a href="#" data-tmenu="${esc(r.pid)}" style="display:block;font-size:1.05rem;color:#6E1F2F;font-weight:700;">${esc(r.tenant || 'No name')} &#9656;</a>
         <span class="ow-sub">Paid ${rrMoney(r.paid)} of ${r.rent ? rrMoney(r.rent) : 'rent not set'}${bad ? ` &middot; <strong style="color:${r.late ? '#C0392B' : '#8A6D2B'};">${rrMoney(r.short)} ${r.late ? 'late' : 'still due'}</strong>` : r.rent ? ' &middot; <strong style="color:#2E7D4F;">paid in full</strong>' : ''}${r.mismatch ? ` &middot; <strong style="color:#8F2B3D;">Innago rent ${rrMoney(r.innagoRent)}</strong>` : ''}</span>
         ${rrPayLines(r)}${r.autoPaid ? `<span class="ow-sub" style="font-size:0.88rem;">Pays you directly, counted as paid each month &middot; <a href="#" data-rr-auto="${esc(r.key)}" data-on="" onclick="return false;">turn off</a></span>` : !r.innago ? '<span class="ow-sub" style="font-size:0.88rem;">Not found in Innago (receipts only)</span>' : ''}
         ${rrActions(r, prof)}</div>`; };
@@ -5798,6 +5802,87 @@
       try { await o.onYes(); } catch (e) { const er = document.getElementById('oc-err'); if (er) { er.textContent = e.message || 'Could not finish. Try again.'; er.style.display = ''; } this.disabled = false; this.textContent = o.yes; } });
   }
   // ===== OVERVIEW: every property, unit and tenant on one page, with the buttons you need right there =====
+  // ===== ONE MENU FOR ANY TENANT, FROM ANY PAGE =====
+  // tap a tenant anywhere (Overview, Tenants, Rent, Evictions) -> the same list of everything you can do for them
+  async function tenantMenu(pid) {
+    const { box, close, btnRow, done } = rrSheet(); box.innerHTML = '<p>Loading&hellip;</p>';
+    const k = encodeURIComponent(staffKey());
+    const [list, S, ren] = await Promise.all([tpProfiles().catch(() => []), innLoad().catch(() => ({})), fetch('/api/renewals?key=' + k).then(r => r.json()).catch(() => ({ items: [] }))]);
+    const p = list.find(x => x.pid === pid); if (!p) { box.innerHTML = '<p>That tenant isn&rsquo;t on file anymore.</p>'; return; }
+    const lease = (ren.items || []).filter(i => tenantPid(i.property, i.tenant) === pid).sort((a, b) => (b.current - a.current) || String(b.startDate || '').localeCompare(String(a.startDate || '')))[0] || null;
+    const row = ((S && S.roll && S.roll.rows) || []).find(r => r.pid === pid) || null;
+    const ph = (p.phones || []).filter(Boolean), em = (p.emails || []).filter(Boolean);
+    const b = (id, label, strong) => `<button class="btn" data-tm="${id}" style="font-size:1rem;font-weight:700;padding:0.7rem 0.9rem;${strong ? 'background:#6E1F2F;color:#FFF3E6;border:none;' : 'border:1px solid #C9962E;background:#fff;color:#6E1F2F;'}">${label}</button>`;
+    const a = (href, label) => `<a class="btn" href="${href}" style="font-size:1rem;font-weight:700;padding:0.7rem 0.9rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;text-decoration:none;">${label}</a>`;
+    const g = (title, items) => items.filter(Boolean).length ? `<div style="margin-top:0.8rem;"><div style="font-size:0.8rem;font-weight:800;letter-spacing:0.07em;color:#8A6D2B;margin-bottom:0.35rem;">${title}</div><div style="display:flex;gap:0.45rem;flex-wrap:wrap;">${items.filter(Boolean).join('')}</div></div>` : '';
+    const names = tpNames(p).join(' and ') || p.tenant;
+    const draw = () => {
+      box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:0.6rem;align-items:flex-start;"><div><h3 style="margin:0;color:#6E1F2F;font-size:1.3rem;">${esc(names)}</h3><div class="hint" style="font-size:1rem;">&#127968; ${esc(p.property || '')}</div></div><button class="btn" data-tm="x" style="border:none;background:none;font-size:1.6rem;line-height:1;color:#6E1F2F;">&times;</button></div>
+        ${row && row.tracked ? `<div style="background:#FAF5EC;border-radius:10px;padding:0.55rem 0.7rem;margin-top:0.6rem;">${esc(rrMonth())}: paid ${rrMoney(row.paid)} of ${rrMoney(row.rent)}${row.short > 1 ? ` &middot; <strong style="color:${row.late ? '#B3261E' : '#8A6D2B'};">${rrMoney(row.short)} ${row.late ? 'late' : 'still due'}</strong>` : ''}</div>` : ''}
+        ${g('TENANT', [b('prof', 'Open profile', true), b('edit', 'Edit'), b('note', 'Add a note'), b('del', '&#128465; Delete')])}
+        ${g('CONTACT', [ph[0] ? a('tel:' + String(ph[0]).replace(/[^\d+]/g, ''), '&#128222; Call') : '', ph.length ? a('sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(','), '&#128172; Text') : '', em.length ? a('mailto:' + em.join(','), '&#9993;&#65039; Email') : '', b('notice', 'Send a notice')])}
+        ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease)])}
+        ${g('MONEY', [b('rcpt', 'Make a receipt'), row && row.short > 1 ? b('paid', '&#10003; They paid', true) : '', row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
+        ${g('PROBLEMS', [b('evict', '&#128220; Eviction notice'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
+      box.querySelectorAll('[data-tm]').forEach(el => el.addEventListener('click', () => act(el.dataset.tm)));
+    };
+    const go = (h) => { close(false); goHash(h); };
+    const act = async (x) => {
+      if (x === 'x') return close(false);
+      if (x === 'prof') return go('#/owner/tenant/' + encodeURIComponent(pid));
+      if (x === 'edit') return go('#/owner/tenant-edit/' + encodeURIComponent(pid));
+      if (x === 'note') return go('#/owner/tenant-log/' + encodeURIComponent(pid));
+      if (x === 'notice') return go('#/owner/tenant-notice/' + encodeURIComponent(pid));
+      if (x === 'lease' || x === 'renew') return go('#/renewals/' + encodeURIComponent(lease.key));
+      if (x === 'newlease') { close(false); return window.leaseForTenant(pid); }
+      if (x === 'rcpt') { window.__rcPre = { tenantName: p.tenant || names, propertyAddress: p.property || '', entity: p.entity || '' }; return go('#/receipt'); }
+      if (x === 'paid') return rrPaidSheet(row);
+      if (x === 'charge') return rrChargeSheet(row);
+      if (x === 'repair') return rrRepairSheet(row);
+      if (x === 'evict') { window.__wzPre = { pid }; return go('#/evict'); }
+      if (x === 'del') {
+        box.innerHTML = `<div class="ow-card" style="border-left:6px solid #B3261E;"><strong style="font-size:1.15rem;">Delete ${esc(names)}&rsquo;s profile?</strong>
+          <p style="margin:0.5rem 0 0;">This removes the profile, contact info and history notes. Their leases, receipts and eviction files stay. This can&rsquo;t be undone.</p></div>${btnRow('Yes, delete the profile', 'No, keep it')}`;
+        box.querySelector('#sh-no').onclick = draw;
+        box.querySelector('#sh-yes').onclick = async () => { box.querySelector('#sh-yes').disabled = true;
+          const r = await fetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'delete', pid }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+          __tpCache = null; if (r.ok === false || r.error) return done(`<p style="color:#B3261E;">Couldn&rsquo;t delete: ${esc(r.error || '')}</p>`, false);
+          done(`<p style="color:#2E7D4F;font-size:1.1rem;"><strong>&#10003; ${esc(names)}&rsquo;s profile was deleted.</strong></p>`); };
+      }
+    };
+    draw();
+  }
+  window.tenantMenu = tenantMenu;
+  // pick any tenant (for an eviction notice, a receipt, a lease...) from one searchable list
+  async function tenantPicker(title, onPick) {
+    const { box, close } = rrSheet(); box.innerHTML = '<p>Loading&hellip;</p>';
+    const list = (await tpProfiles().catch(() => [])).filter(p => p.current).sort((a, b) => String(a.property).localeCompare(String(b.property)));
+    box.innerHTML = `<h3 style="margin:0 0 0.5rem;color:#6E1F2F;">${esc(title)}</h3><input id="tpk-q" type="search" placeholder="Search a name or address" style="width:100%;font-size:1.1rem;padding:0.7rem;border:2px solid #E2D3B7;border-radius:10px;box-sizing:border-box;">
+      <div id="tpk-l" style="margin-top:0.5rem;">${list.map(p => `<button class="btn tpk" data-pid="${esc(p.pid)}" data-q="${esc((p.property + ' ' + p.tenant).toLowerCase())}" style="display:block;width:100%;text-align:left;margin-top:0.4rem;padding:0.7rem 0.9rem;border:1px solid #E2D3B7;background:#fff;"><strong style="display:block;">${esc(tpNames(p).join(' and ') || p.tenant)}</strong><span class="hint">${esc(p.property || '')}</span></button>`).join('') || '<p class="hint">No current tenants.</p>'}</div>
+      <button class="btn" id="tpk-x" style="margin-top:0.8rem;width:100%;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Cancel</button>`;
+    box.querySelector('#tpk-x').onclick = () => close(false);
+    box.querySelector('#tpk-q').addEventListener('input', (e) => { const v = e.target.value.trim().toLowerCase(); box.querySelectorAll('.tpk').forEach(el => { el.style.display = !v || v.split(/\s+/).every(w => el.dataset.q.includes(w)) ? '' : 'none'; }); });
+    box.querySelectorAll('.tpk').forEach(el => el.addEventListener('click', () => { close(false); onPick(el.dataset.pid); }));
+  }
+  window.startEvictionPick = () => tenantPicker('Start an eviction: pick the tenant', (pid) => { window.__wzPre = { pid }; goHash('#/evict'); if (location.hash === '#/evict') renderEvictWizard(); });
+  // the gold + button on every owner screen
+  function owPlusMenu() {
+    const { box, close } = rrSheet();
+    const it = (h, ic, t, sub) => `<button class="btn" data-plus="${h}" style="display:flex;gap:0.8rem;align-items:center;width:100%;text-align:left;margin-top:0.45rem;padding:0.8rem 0.9rem;border:1px solid #E2D3B7;background:#fff;"><span style="font-size:1.5rem;">${ic}</span><span><strong style="display:block;font-size:1.08rem;">${t}</strong><span class="hint">${sub}</span></span></button>`;
+    box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Add or start&hellip;</h3>
+      ${it('#/owner/tenant-new', '&#128100;', 'Add a tenant', 'A new tenant profile')}
+      ${it('#/new', '&#128196;', 'New lease', 'Start a lease to sign')}
+      ${it('#/receipt', '&#36;', 'Receipt', 'Record a payment')}
+      ${it('evict', '&#128220;', 'Eviction notice', 'Pick any tenant')}
+      ${it('#/owner/prop-new', '&#8962;', 'Add a property', 'Bought a new one')}
+      ${it('#/owner/remind-new', '&#128197;', 'Reminder', 'Anything to remember')}
+      <button class="btn" id="pl-x" style="margin-top:0.8rem;width:100%;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Close</button>`;
+    box.querySelector('#pl-x').onclick = () => close(false);
+    box.querySelectorAll('[data-plus]').forEach(el => el.addEventListener('click', () => { close(false); const h = el.dataset.plus; if (h === 'evict') return startEvictionPick(); goHash(h); }));
+  }
+  window.owPlusMenu = owPlusMenu;
+  // any element with data-tmenu="<pid>" opens the tenant menu
+  document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-tmenu]'); if (!el) return; if (window.__tpPicking) return; e.preventDefault(); e.stopPropagation(); tenantMenu(el.dataset.tmenu); }, true);
   async function owOverview() {
     app.innerHTML = owShell('Overview', '<p class="hint" style="font-size:1.1rem;">Loading everything&hellip;</p>'); window.scrollTo(0, 0);
     const k = encodeURIComponent(staffKey());
@@ -5847,7 +5932,8 @@
         + g('MONEY', x.lease ? [btn('Make a receipt', `data-ov="rcpt" data-i="${i}"`), r && r.short > 1 ? btn('&#10003; They paid', `data-ov="paid" data-i="${i}"`, true) : '', r && r.innago && (r.innago.tenants || []).length ? btn('&#10133; Add a charge', `data-ov="charge" data-i="${i}"`) : ''] : [])
         + g('PROBLEMS', x.lease ? [btn('&#128220; Notice / eviction', `data-ov="evict" data-i="${i}"`), r && r.innago && r.innago.propertyUid ? btn('&#128295; Log a repair', `data-ov="repair" data-i="${i}"`) : ''] : []);
     };
-    const open = (i) => { const el = document.getElementById('ov-acts-' + i); if (!el) return; const on = el.style.display === 'none'; el.style.display = on ? '' : 'none'; if (on && !el.dataset.done) { el.innerHTML = actions(units[i], i); el.dataset.done = '1'; wireActs(el); } };
+    const open = (i) => { const x0 = units[i]; if (x0 && x0.lease) { const pid = (x0.prof && x0.prof.pid) || tenantPid(x0.lease.property, x0.lease.tenant); return tenantMenu(pid); }
+      const el = document.getElementById('ov-acts-' + i); if (!el) return; const on = el.style.display === 'none'; el.style.display = on ? '' : 'none'; if (on && !el.dataset.done) { el.innerHTML = actions(units[i], i); el.dataset.done = '1'; wireActs(el); } };
     const wireActs = (root) => root.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => {
       const x = units[+b.dataset.i]; const a = b.dataset.ov;
       if (a === 'view' || a === 'renew') return goHash('#/renewals/' + encodeURIComponent(x.lease.key));
@@ -6415,7 +6501,7 @@
     tpCss();
     const cur = list.filter(p => p.current), past = list.filter(p => !p.current);
     const row = (p) => { const names = tpNames(p); const open = (p.cases || []).some(c => c.open); const ph = (p.phones || []).filter(Boolean)[0];
-      return `<a class="ow-row tp-row" data-pid="${esc(p.pid)}" data-q="${esc((p.property + ' ' + p.tenant + ' ' + (p.cityZip || '') + ' ' + (p.phones || []).join(' ') + ' ' + (p.emails || []).join(' ')).toLowerCase())}" href="#/owner/tenant/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant/${encodeURIComponent(p.pid)}');return false;">
+      return `<a class="ow-row tp-row" data-tmenu="${esc(p.pid)}" data-pid="${esc(p.pid)}" data-q="${esc((p.property + ' ' + p.tenant + ' ' + (p.cityZip || '') + ' ' + (p.phones || []).join(' ') + ' ' + (p.emails || []).join(' ')).toLowerCase())}" href="#/owner/tenant/${encodeURIComponent(p.pid)}" onclick="goHash('#/owner/tenant/${encodeURIComponent(p.pid)}');return false;">
         <span class="tp-pick" style="display:none;float:right;"><input type="checkbox" tabindex="-1" style="width:1.6rem;height:1.6rem;pointer-events:none;"></span><span class="tp-addr">&#127968; ${esc(p.property || 'No address')}${tpCity(p) ? ', ' + esc(tpCity(p)) : ''}</span>
         <span class="tp-who">${esc(names.join(' and ') || 'No name')}</span>
         <span class="ow-sub">${open ? '<span class="tp-pill red">Eviction open</span>' : ''}${ph ? '&#128222; ' + esc(ph) : '<span style="color:#8F2B3D;">No phone on file</span>'}${p.lastAt ? ' &middot; Last activity ' + esc(tpDay(p.lastAt)) : ''}</span></a>`; };
@@ -6455,7 +6541,7 @@
     app.innerHTML = owShell('Tenants', body); window.scrollTo(0, 0);
     // pick several and delete them together
     let picking = false; const picked = new Set();
-    const syncPick = () => { document.querySelectorAll('.tp-row').forEach(r => { r.querySelector('.tp-pick').style.display = picking ? '' : 'none'; const on = picked.has(r.dataset.pid); r.querySelector('.tp-pick input').checked = on; r.style.borderColor = on ? '#8F2B3D' : ''; r.style.background = on ? '#FCEDEF' : ''; });
+    const syncPick = () => { window.__tpPicking = picking; document.querySelectorAll('.tp-row').forEach(r => { r.querySelector('.tp-pick').style.display = picking ? '' : 'none'; const on = picked.has(r.dataset.pid); r.querySelector('.tp-pick input').checked = on; r.style.borderColor = on ? '#8F2B3D' : ''; r.style.background = on ? '#FCEDEF' : ''; });
       const sb = document.getElementById('tp-selbar'); sb.style.display = picking ? '' : 'none'; const ob = document.getElementById('ow-bar'); sb.style.top = ((ob && ob.offsetHeight) || 0) + 8 + 'px';
       document.getElementById('tp-selcount').textContent = picked.size ? picked.size + ' tenant' + (picked.size === 1 ? '' : 's') + ' picked' : 'Tap tenants to pick them';
       const d = document.getElementById('tp-seldel'); d.disabled = !picked.size; d.textContent = picked.size ? 'Delete ' + picked.size + ' tenant' + (picked.size === 1 ? '' : 's') : 'Delete selected'; };
