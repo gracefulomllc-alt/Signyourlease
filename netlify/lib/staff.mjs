@@ -11,5 +11,8 @@ export const STAFF_CODES = (process.env.LEASE_DESK_STAFF_CODES || '')
 
 // Pueblo-only owner codes (PUEBLO_OWNER_CODES) also open the staff APIs, but every list they get back is cut to Pueblo
 const PUEBLO = () => String(process.env.PUEBLO_OWNER_CODES || '').split(',').map(x => x.trim()).filter(Boolean);
-export const staffCodes = () => (STAFF_CODES.length ? STAFF_CODES : BUILT_IN).concat(PUEBLO());
-export const isStaff = (v) => staffCodes().includes(String(v == null ? '' : v));
+// A full-access key can ask for the Pueblo-only view by adding "~pueblo" (the main owner's "Pueblo only" button).
+// It only ever narrows what comes back, so the suffix is stripped for the access check.
+export const baseKey = (v) => String(v == null ? '' : v).trim().replace(/~pueblo$/, '');
+export const staffCodes = () => { const a = (STAFF_CODES.length ? STAFF_CODES : BUILT_IN).concat(PUEBLO()); a.includes = (v) => Array.prototype.includes.call(a, baseKey(v)); return a; };
+export const isStaff = (v) => staffCodes().includes(v);

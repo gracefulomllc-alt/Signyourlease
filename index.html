@@ -374,7 +374,10 @@
   const propGroupOf = (p) => Object.keys(PROP_GROUPS).find(g => PROP_GROUPS[g].test(p)) || '';
   // One entry per property that keeps its own records; grouped units count once
   // Pueblo-only owner login (its own owner code): show only the Pueblo properties
-  const ownerScope = () => { try { return localStorage.getItem('ld_scope') || ''; } catch (e) { return ''; } };
+  // ld_scope: the login itself is Pueblo-only (code 1321). ld_view: the main owner chose "Pueblo only" for now.
+  const ownerBaseScope = () => { try { return localStorage.getItem('ld_scope') || ''; } catch (e) { return ''; } };
+  const ownerView = () => { try { return localStorage.getItem('ld_view') || ''; } catch (e) { return ''; } };
+  const ownerScope = () => ownerBaseScope() || (ownerView() === 'pueblo' ? 'pueblo' : '');
   const PUEBLO_RE_C = /\b411\s+(thunder\s*wolf|troy)\b|\b204[35]\s+(e\.?|east)\s*4(th)?\b|tldr\s*enterprise/i;
   const inScopeP = (p) => ownerScope() !== 'pueblo' || PUEBLO_RE_C.test([p.street, p.cityZip, p.entity].join(' '));
   function applyOwnerCheck(r) {
@@ -631,6 +634,7 @@
     if (pathMatch) { loadShortLease(pathMatch[1]); return; }
 
     const hash = location.hash;
+    { const sh = document.getElementById('rr-sheet'); if (sh && window.__lastRouteHash !== hash) sh.remove(); window.__lastRouteHash = hash; }
     { const ow = hash === '#/owner' || hash.startsWith('#/owner/');
       const om = ownerMode() && !hash.startsWith('#lease=') && !hash.startsWith('#/ad/');
       if (om && (hash === '' || hash === '#' || hash === '#/')) { location.hash = '#/owner'; return; }
@@ -651,6 +655,8 @@
     }
     if (hash === '#/receipt') { if (!landlordAuthed()) { renderGate('#/receipt'); return; } const rp = window.__rcPre; window.__rcPre = null; renderReceiptForm(rp || undefined); return; }
     if (hash === '#/rent') { if (!ownerCode()) { goHash('#/owner'); return; } renderRentWizard(); return; }
+    if (hash === '#/moveout') { if (!ownerCode()) { goHash('#/owner'); return; } renderMoveOut(); return; }
+    if (hash.startsWith('#/go/')) { if (!ownerCode()) { goHash('#/owner'); return; } const j = hash.slice(5); if (j === 'renew') return goRenew(); if (j === 'paid') return goPaid(); if (j === 'evict') return goEvict(); goHash('#/owner'); return; }
     if (hash === '#/new') { if (!landlordAuthed()) { renderGate('#/new'); return; } renderNewLeaseChooser(); return; }
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
@@ -5133,7 +5139,7 @@
   }
   // where am I: a plain name for every owner-side screen
   function owTitle(h) {
-    const T = [['#/rent', 'Rent out a unit'], ['#/owner/overview', 'Overview'], ['#/owner/innago', 'Rent'], ['#/owner/tenants', 'Tenants'], ['#/owner/tenant', 'Tenant'], ['#/owner/props', 'Properties'], ['#/owner/prop', 'Property'], ['#/owner/deadlines', 'Deadlines'], ['#/owner/more', 'More'], ['#/owner/notices', 'Notifications'], ['#/owner/people', 'People'],
+    const T = [['#/rent', 'Rent out a unit'], ['#/moveout', 'Moving out'], ['#/go/renew', 'Renew a lease'], ['#/go/paid', 'Record rent'], ['#/go/evict', 'Start an eviction'], ['#/owner/overview', 'Overview'], ['#/owner/innago', 'Rent'], ['#/owner/tenants', 'Tenants'], ['#/owner/tenant', 'Tenant'], ['#/owner/props', 'Properties'], ['#/owner/prop', 'Property'], ['#/owner/deadlines', 'Deadlines'], ['#/owner/more', 'More'], ['#/owner/notices', 'Notifications'], ['#/owner/people', 'People'],
       ['#/evict/files', 'Eviction files'], ['#/evict/steps', 'Eviction steps'], ['#/evict', 'Evictions'], ['#/serve', 'Serve papers'], ['#/renewals', 'Leases'], ['#/archive', 'Signed leases'], ['#/status', 'Waiting to sign'], ['#/new', 'New lease'], ['#/addendum', 'Lease change'], ['#/receipts', 'Receipts'], ['#/receipt', 'New receipt'], ['#/portfolio', 'Portfolio'], ['#/listings', 'Listings'], ['#/inquiries', 'Inquiries'], ['#/owner/', 'Owner'], ['#/owner', 'Today']];
     const hit = T.find(([k]) => h === k || h.startsWith(k + '/') || (k.endsWith('/') && h.startsWith(k))); return hit ? hit[1] : '';
   }
@@ -5601,6 +5607,15 @@
     document.getElementById('ow-go').addEventListener('click', go);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   }
+  window.setOwnerView = (v) => { try { localStorage.setItem('ld_view', v); } catch (e) {} __inn.at = 0; __inn.snap = null; __inn.roll = null; __tpCache = null;
+    if (location.hash === '#/owner') route(); else goHash('#/owner'); };
+  function renderViewChooser() {
+    app.innerHTML = owHeader() + `<div class="ow-wrap rw">${RW_CSS}
+      <h2 style="margin-top:0.6rem;">Which properties do you want to see?</h2><p class="rw-why">You can switch any time from the top of Today.</p>
+      <button class="rw-choice" onclick="setOwnerView('pueblo')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127968; Pueblo only<small>411 Thunderwolf Dr and 2043 / 2045 E 4th St (TLDR Enterprise)</small></button>
+      <button class="rw-choice" onclick="setOwnerView('all')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127757; View all<small>Every property: Pueblo, Colorado Springs and Fountain</small></button></div>`;
+    window.scrollTo(0, 0);
+  }
   async function renderOwner(justChecked) {
     if (!ownerCode()) { renderOwnerGate(); return; }
     app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading your dashboard&hellip;</p>`;
@@ -5610,6 +5625,7 @@
       if (!r.ok) { if (r.status === 401) { setOwnerCode(''); renderOwnerGate(); } else app.innerHTML = header() + badBox('Could not reach Lease Desk. Check your connection and try again.'); return; }
       applyOwnerCheck(r);
     }
+    if (!ownerBaseScope() && !ownerView()) return renderViewChooser();
     const k = encodeURIComponent(staffKey());
     const get = (u) => fetch(u).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }));
     const [cases, ren, ads, inq, arch, od, S, profs] = await Promise.all([fetchCases().catch(() => []), get('/api/renewals?key=' + k), get('/api/addenda?key=' + k), get('/api/inquiries?key=' + k), get('/api/archive?key=' + k), ownerData(), innLoad().catch(() => ({})), tpProfiles().catch(() => [])]);
@@ -5662,6 +5678,7 @@
           <a class="ow-crest" href="#/owner" onclick="goHash('#/owner');return false;" style="text-decoration:none;">${OW_CREST}<span>Today</span></a>
           <h1 class="ow-hello">${(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; })()}</h1>
           <div class="ow-date">${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div>
+          ${ownerBaseScope() ? '' : `<button onclick="setOwnerView('${ownerView() === 'pueblo' ? 'all' : 'pueblo'}')" style="margin:0.5rem 0 0.2rem;padding:0.45rem 0.8rem;border-radius:20px;border:1.5px solid #E8C77A;background:rgba(255,255,255,.12);color:#FFF3E6;font-weight:800;font-size:1rem;cursor:pointer;">Showing: ${ownerView() === 'pueblo' ? 'Pueblo only' : 'All properties'} &middot; <u>switch to ${ownerView() === 'pueblo' ? 'all' : 'Pueblo only'}</u></button>`}
           <div class="ow-snap">
             <a href="#ow-today" onclick="document.getElementById('ow-today').scrollIntoView({behavior:'smooth'});return false;"><b>${todo.length}</b><span>Need you</span></a>
             <a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;"><b style="${lateAmt ? 'color:#FFB4A8;' : ''}">${lateAmt ? rrMoney(lateAmt).replace(/\.00$/, '') : '$0'}</b><span>Rent late</span></a>
@@ -5670,6 +5687,7 @@
           </div>
         </div>
         <button onclick="rentOutUnit()" style="display:block;width:100%;margin:0.2rem 0 0.4rem;padding:1rem 1.1rem;border:none;border-radius:16px;background:#C9962E;color:#3A1A0A;text-align:left;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.12);"><span style="font-size:1.35rem;font-weight:800;">&#128273; Rent out a unit</span><span style="display:block;font-size:1rem;font-weight:600;margin-top:0.15rem;">New tenant? Step by step: pick the home, add the tenant, rent and dates, then sign and send.</span></button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin:0 0 0.6rem;">${[['#/go/paid', '&#36;', 'Record rent'], ['#/go/renew', '&#128260;', 'Renew a lease'], ['moveout', '&#128666;', 'Moving out'], ['#/go/evict', '&#128220;', 'Start an eviction']].map(([h, ic, l]) => `<button onclick="${h === 'moveout' ? 'moveOutStart()' : `goHash('${h}')`}" style="padding:0.85rem 0.6rem;border:2px solid #C9962E;border-radius:14px;background:#fff;color:#6E1F2F;font-size:1.08rem;font-weight:800;cursor:pointer;"><span style="display:block;font-size:1.4rem;">${ic}</span>${l}</button>`).join('')}</div>
         <div class="ow-sec" id="ow-today">Needs you today${todo.length ? ' (' + todo.length + ')' : ''}</div>
         <p class="ow-intro">Most urgent first. Tap an item to open it, or use its buttons.</p>
         ${todoHtml}
@@ -5763,7 +5781,7 @@
     return out;
   }
   // Sign out of the owner side on this device (a Pueblo login also drops its staff access)
-  window.ownerSignOut = () => setTimeout(() => { try { if (localStorage.getItem('ld_scope')) { localStorage.removeItem('ld_landlord'); localStorage.removeItem('ld_landlord_ok'); } localStorage.removeItem('ld_scope'); localStorage.removeItem('ld_owner'); localStorage.removeItem('ld_owner_mode'); } catch (e) {} window.__ownerCode = ''; goHash(''); });
+  window.ownerSignOut = () => setTimeout(() => { try { if (localStorage.getItem('ld_scope')) { localStorage.removeItem('ld_landlord'); localStorage.removeItem('ld_landlord_ok'); } localStorage.removeItem('ld_scope'); localStorage.removeItem('ld_view'); localStorage.removeItem('ld_owner'); localStorage.removeItem('ld_owner_mode'); } catch (e) {} window.__ownerCode = ''; goHash(''); });
   const OW_SIGNOUT = `<button class="btn" onclick="ownerSignOut()" style="display:block;width:100%;margin:2rem 0 1rem;font-size:1.2rem;font-weight:800;padding:0.95rem;background:#fff;color:#6E1F2F;border:2px solid #6E1F2F;border-radius:12px;">Sign out of the owner dashboard</button>`;
   function owShell(title, body, back) {
     return owHeader() + `<div class="ow-wrap ow-form">
@@ -5830,7 +5848,7 @@
         ${host ? '<div style="font-size:0.8rem;font-weight:800;letter-spacing:0.07em;color:#8A6D2B;margin-top:1rem;">EVERYTHING YOU CAN DO</div>' : ''}
         ${g('TENANT', [host ? '' : b('prof', 'Open profile', true), b('edit', 'Edit'), b('note', 'Add a note'), b('del', '&#128465; Delete')])}
         ${host ? '' : g('CONTACT', [ph[0] ? a('tel:' + String(ph[0]).replace(/[^\d+]/g, ''), '&#128222; Call') : '', ph.length ? a('sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(','), '&#128172; Text') : '', em.length ? a('mailto:' + em.join(','), '&#9993;&#65039; Email') : '', b('notice', 'Send a notice')])}
-        ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease)])}
+        ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease), p.current ? b('moveout', '&#128666; Moving out') : ''])}
         ${g('MONEY', [b('paid', '&#10003; Record a payment', true), b('rcpt', 'Full receipt (deposit, partial month)'), row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
         ${g('PROBLEMS', [ev ? b('evsteps', '&#9878; Open the eviction', true) : '', b('evict', '&#128220; Eviction notice'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
       box.querySelectorAll('[data-tm]').forEach(el => el.addEventListener('click', () => act(el.dataset.tm)));
@@ -5849,6 +5867,7 @@
       if (x === 'charge') return rrChargeSheet(row);
       if (x === 'repair') return rrRepairSheet(row);
       if (x === 'evict') { window.__wzPre = { pid }; return go('#/evict'); }
+      if (x === 'moveout') { close(false); return moveOutStart({ pid }); }
       if (x === 'evsteps') return go('#/evict/steps/' + encodeURIComponent(ev.id));
       if (x === 'del') {
         box.innerHTML = `<div class="ow-card" style="border-left:6px solid #B3261E;"><strong style="font-size:1.15rem;">Delete ${esc(names)}&rsquo;s profile?</strong>
@@ -5881,14 +5900,16 @@
     const it = (h, ic, t, sub) => `<button class="btn" data-plus="${h}" style="display:flex;gap:0.8rem;align-items:center;width:100%;text-align:left;margin-top:0.45rem;padding:0.8rem 0.9rem;border:1px solid #E2D3B7;background:#fff;"><span style="font-size:1.5rem;">${ic}</span><span><strong style="display:block;font-size:1.08rem;">${t}</strong><span class="hint">${sub}</span></span></button>`;
     box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Add or start&hellip;</h3>
       ${it('rent', '&#128273;', 'Rent out a unit', 'Step by step: home, tenant, rent, sign and send')}
+      ${it('#/go/paid', '&#36;', 'Record rent', 'Someone paid: receipt + Innago')}
+      ${it('#/go/renew', '&#128260;', 'Renew a lease', 'Keep or raise rent, new dates')}
+      ${it('moveout', '&#128666;', 'Tenant moving out', 'Move-out date and the deposit letter')}
+      ${it('#/go/evict', '&#128220;', 'Start an eviction', 'Pick the tenant, the guide does the rest')}
       ${it('#/owner/tenant-new', '&#128100;', 'Add a tenant', 'Just save their contact info (no lease)')}
-      ${it('#/receipt', '&#36;', 'Receipt', 'Record a payment')}
-      ${it('evict', '&#128220;', 'Eviction notice', 'Pick any tenant')}
       ${it('#/owner/prop-new', '&#8962;', 'Add a property', 'Bought a new one')}
       ${it('#/owner/remind-new', '&#128197;', 'Reminder', 'Anything to remember')}
       <button class="btn" id="pl-x" style="margin-top:0.8rem;width:100%;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Close</button>`;
     box.querySelector('#pl-x').onclick = () => close(false);
-    box.querySelectorAll('[data-plus]').forEach(el => el.addEventListener('click', () => { close(false); const h = el.dataset.plus; if (h === 'evict') return startEvictionPick(); if (h === 'rent') return rentOutUnit(); goHash(h); }));
+    box.querySelectorAll('[data-plus]').forEach(el => el.addEventListener('click', () => { close(false); const h = el.dataset.plus; if (h === 'evict') return startEvictionPick(); if (h === 'rent') return rentOutUnit(); if (h === 'moveout') return moveOutStart(); goHash(h); }));
   }
   window.owPlusMenu = owPlusMenu;
   // any element with data-tmenu="<pid>" opens the tenant menu
@@ -7643,7 +7664,9 @@
   }
 
   // ---------- LANDLORD PENDING QUEUE ----------
-  function staffKey() { try { return localStorage.getItem('ld_landlord') || ''; } catch (e) { return '1208'; } }
+  function staffKey() { let k = ''; try { k = localStorage.getItem('ld_landlord') || ''; } catch (e) { return '1208'; }
+    try { if (k && localStorage.getItem('ld_owner') && !ownerBaseScope() && ownerView() === 'pueblo') return k + '~pueblo'; } catch (e) {}
+    return k; }
   async function loadPendingIntakes() {
     const wrap = document.getElementById('pending-intakes');
     if (!wrap) return;
@@ -8493,6 +8516,185 @@ ${steps(0, LL_STEPS)}
       <p style="margin:0.2rem 0 0.6rem;">Innago doesn&rsquo;t let other apps add leases, so this part is by hand. In Innago: <strong>Tenants &rarr; Add tenant</strong>, then <strong>Leases &rarr; Add lease</strong>. Tap a box to copy it.</p>
       ${rows.map(([k, v]) => `<button class="btn btn-ghost" data-rwcopy="${esc(v)}" style="display:block;width:100%;text-align:left;margin:0.3rem 0;"><span class="hint" style="display:block;margin:0;">${esc(k)}</span><strong>${esc(v)}</strong></button>`).join('')}
       <p class="hint">When it&rsquo;s fully signed, download the PDF from Lease status and upload it to the lease in Innago. Lease Desk picks up the Innago lease on its next sync.</p></div>`;
+  }
+
+  // ===================== GUIDED JOBS: one front door for each common job =====================
+  function gSteps(list, n, quitTo) {
+    return `<div class="no-print" style="margin:0.2rem 0 1rem;"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem;"><span style="font-weight:800;color:#6E1F2F;font-size:1.05rem;">Step ${n} of ${list.length}: ${list[n - 1]}</span><a href="#" onclick="if(confirm('Stop here? Nothing is saved until the last step.'))goHash('${quitTo || '#/owner'}');return false;" style="color:#6B6257;font-size:0.95rem;">Stop</a></div>
+      <div style="height:10px;background:#EFE2CC;border-radius:6px;margin-top:0.4rem;overflow:hidden;"><div style="height:100%;width:${Math.round(n / list.length * 100)}%;background:#C9962E;"></div></div>
+      <div style="display:flex;gap:0.25rem;margin-top:0.35rem;flex-wrap:wrap;">${list.map((s, i) => `<span style="font-size:0.78rem;padding:0.1rem 0.45rem;border-radius:20px;${i + 1 < n ? 'background:#E6F2EA;color:#2E7D4F;' : i + 1 === n ? 'background:#6E1F2F;color:#FFF3E6;' : 'background:#F5EEE2;color:#8A7F72;'}">${i + 1 < n ? '&#10003; ' : ''}${s}</span>`).join('')}</div></div>`;
+  }
+  function gShell(list, n, inner) { app.innerHTML = owHeader() + `<div class="ow-wrap rw">${RW_CSS}${list ? gSteps(list, n) : ''}${inner}</div>`; window.scrollTo(0, 0); }
+  // a full-screen "who is this for?" list
+  function gPick(o) {
+    // o: { steps, title, why, items:[{title, sub, chip, chipColor, q, go}], empty }
+    gShell(o.steps, 1, `<h2>${o.title}</h2>${o.why ? `<p class="rw-why">${o.why}</p>` : ''}
+      ${o.items.length > 6 ? '<input class="ri" id="gp-q" type="search" placeholder="Search a name or address" autocomplete="off">' : ''}
+      <div id="gp-l" style="margin-top:0.4rem;">${o.items.length ? o.items.map((x, i) => `<button class="rw-choice" data-i="${i}" data-q="${esc(String(x.q || x.title + ' ' + (x.sub || '')).toLowerCase())}">${esc(x.title)}<small>${esc(x.sub || '')}</small>${x.chip ? `<small style="font-weight:800;color:${x.chipColor || '#8A6D2B'};">${x.chip}</small>` : ''}</button>`).join('') : `<p class="rw-why">${o.empty || 'Nobody to show here.'}</p>`}</div>
+      <div class="rw-nav"><button class="rw-back" onclick="goHash('#/owner')">&larr; Back to Today</button></div>`);
+    const q = document.getElementById('gp-q'); if (q) q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); document.querySelectorAll('#gp-l .rw-choice').forEach(el => { el.style.display = !v || v.split(/\s+/).every(w => el.dataset.q.includes(w)) ? '' : 'none'; }); });
+    document.querySelectorAll('#gp-l .rw-choice').forEach(el => el.addEventListener('click', () => o.items[+el.dataset.i].go()));
+  }
+  const gLeases = async () => { try { return ((await fetch('/api/renewals?key=' + encodeURIComponent(staffKey())).then(r => r.json())).items || []).filter(i => i.current); } catch (e) { return []; } };
+  const gWhere = (i) => i.property + (i.cityZip ? ', ' + String(i.cityZip).split(',')[0] : '');
+
+  // ---- Renew a lease: pick whose, then the renewal questions (already one per screen)
+  async function goRenew() {
+    gShell(null, 0, '<p class="hint">Loading leases&hellip;</p>');
+    const L = (await gLeases()).sort((a, b) => (a.endDate ? a.daysLeft : 9999) - (b.endDate ? b.daysLeft : 9999));
+    gPick({ title: 'Whose lease are you renewing?', why: 'Leases ending soonest are at the top. Next you&rsquo;ll answer a few questions: keep the rent or raise it, how long, and Lease Desk checks the Colorado notice rules for you.',
+      items: L.map(i => ({ title: i.tenant || 'Tenant not set', sub: gWhere(i), q: i.tenant + ' ' + i.property,
+        chip: !i.endDate ? 'Month to month' : i.daysLeft < 0 ? 'Ended ' + fmtDate(i.endDate) + ' (month to month now)' : i.daysLeft + ' days left (ends ' + fmtDate(i.endDate) + ')',
+        chipColor: i.endDate && i.daysLeft <= 60 ? '#B3261E' : '#8A6D2B', go: () => goHash('#/renewals/' + encodeURIComponent(i.key)) })),
+      empty: 'There are no current leases yet. Use &ldquo;Rent out a unit&rdquo; to make one.' });
+  }
+
+  // ---- Record rent: pick who paid, then the payment form (adds to Innago too)
+  async function goPaid() {
+    gShell(null, 0, '<p class="hint">Loading this month&rsquo;s rent&hellip;</p>');
+    const [S, L] = await Promise.all([innLoad().catch(() => ({})), gLeases()]);
+    const rows = ((S && S.roll && S.roll.rows) || []).slice(); const seen = new Set(rows.map(r => r.pid));
+    L.forEach(i => { const pid = tenantPid(i.property, i.tenant); if (!seen.has(pid)) { seen.add(pid); rows.push({ pid, tenant: i.tenant, property: i.property, entity: i.entity, rent: parseFloat(i.rent) || 0, paid: 0, short: 0, payments: [], untracked: true }); } });
+    rows.sort((a, b) => (b.late - a.late) || ((b.short > 1) - (a.short > 1)) || String(a.property).localeCompare(String(b.property)));
+    gPick({ title: 'Who paid?', why: 'Tap the tenant. Next you type the amount and how they paid. It saves a receipt and adds the payment to Innago.',
+      items: rows.map(r => ({ title: r.tenant, sub: r.property, q: r.tenant + ' ' + r.property,
+        chip: r.untracked ? (r.rent ? rrMoney(r.rent) + '/mo &middot; not in Innago' : '') : r.short > 1 ? rrMoney(r.short) + (r.late ? ' late' : ' still due') + ' for ' + rrMonth() : '&#10003; ' + rrMonth() + ' paid',
+        chipColor: r.late ? '#B3261E' : r.short > 1 ? '#8A6D2B' : '#2E7D4F', go: () => rrPaidSheet(r, { auto: true }) })),
+      empty: 'No tenants with leases yet.' });
+  }
+
+  // ---- Start an eviction: pick who, then the eviction guide
+  async function goEvict() {
+    gShell(null, 0, '<p class="hint">Loading tenants&hellip;</p>');
+    const list = (await tpProfiles().catch(() => [])).filter(p => p.current).sort((a, b) => String(a.property).localeCompare(String(b.property)));
+    gPick({ title: 'Who is the eviction for?', why: 'Tap the tenant. The guide then asks what&rsquo;s going on (rent not paid, a broken rule, or ending the lease) and makes the right Colorado notice. It stops you if something isn&rsquo;t allowed.',
+      items: list.map(p => ({ title: tpNames(p).join(' and ') || p.tenant, sub: p.property, q: p.tenant + ' ' + p.property, go: () => { window.__wzPre = { pid: p.pid }; goHash('#/evict'); } })),
+      empty: 'No current tenants on file.' });
+  }
+
+  // ---- Tenant moving out: date, keys, forwarding address, deposit deductions, the deposit letter, then close it out
+  const MO_STEPS = ['Who is moving out', 'Move-out details', 'The deposit', 'The deposit letter'];
+  const MO_REASONS = [['rent', 'Unpaid rent'], ['util', 'Unpaid utilities'], ['charge', 'Other charge the lease allows'], ['damage', 'Damage beyond normal wear and tear'], ['clean', 'Cleaning (much dirtier than at move-in)']];
+  function moState() { if (!window.__mo) { try { window.__mo = JSON.parse(sessionStorage.getItem('ld_mo') || 'null'); } catch (e) {} } if (!window.__mo) window.__mo = { step: 1, ded: [] }; return window.__mo; }
+  function moSave() { try { sessionStorage.setItem('ld_mo', JSON.stringify(window.__mo)); } catch (e) {} }
+  window.moveOutStart = (pre) => { window.__mo = Object.assign({ step: 1, ded: [] }, pre || {}); moSave(); goHash('#/moveout'); if (location.hash === '#/moveout') renderMoveOut(); };
+  function moNav(next) { return `<p class="rw-err" id="rw-err"></p><div class="rw-nav">${moState().step > 1 ? '<button class="rw-back" id="rw-back">&larr; Back</button>' : ''}<button class="rw-next" id="rw-next">${next || 'Next &rarr;'}</button></div>`; }
+  function moWire(onNext) {
+    const S = moState(); const b = document.getElementById('rw-back'); if (b) b.onclick = () => { S.step--; moSave(); renderMoveOut(); };
+    document.getElementById('rw-next').onclick = async () => { const err = document.getElementById('rw-err'); err.textContent = ''; const r = await onNext(); if (typeof r === 'string') { err.textContent = r; return; } if (r === false) return; S.step++; moSave(); renderMoveOut(); };
+  }
+  const moDeadline = (S) => { const base = [S.out, S.keys].filter(Boolean).sort().pop(); return base ? addDaysISO(base, 30) : ''; };
+  async function renderMoveOut() {
+    const S = moState();
+    if (S.step === 1) {
+      gShell(MO_STEPS, 1, '<p class="hint">Loading tenants&hellip;</p>');
+      const [list, L] = await Promise.all([tpProfiles().catch(() => []), gLeases()]);
+      const cur = list.filter(p => p.current).sort((a, b) => String(a.property).localeCompare(String(b.property)));
+      gShell(MO_STEPS, 1, `<h2>Who is moving out?</h2><p class="rw-why">Tap the tenant. Next: the move-out date, where to mail their deposit, and anything you&rsquo;re keeping from the deposit.</p>
+        ${cur.length > 6 ? '<input class="ri" id="gp-q" type="search" placeholder="Search a name or address">' : ''}
+        <div id="gp-l">${cur.map((p, i) => `<button class="rw-choice${S.pid === p.pid ? ' on' : ''}" data-i="${i}" data-q="${esc((p.tenant + ' ' + p.property).toLowerCase())}">${esc(tpNames(p).join(' and ') || p.tenant)}<small>${esc(p.property)}</small></button>`).join('') || '<p class="rw-why">No current tenants on file.</p>'}</div>${moNav()}`);
+      let pick = cur.findIndex(p => p.pid === S.pid);
+      const q = document.getElementById('gp-q'); if (q) q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); document.querySelectorAll('#gp-l .rw-choice').forEach(el => { el.style.display = !v || v.split(/\s+/).every(w => el.dataset.q.includes(w)) ? '' : 'none'; }); });
+      document.querySelectorAll('#gp-l .rw-choice').forEach(el => el.addEventListener('click', () => { pick = +el.dataset.i; document.querySelectorAll('#gp-l .rw-choice').forEach(x => x.classList.toggle('on', x === el)); document.getElementById('rw-next').scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
+      return moWire(async () => {
+        if (pick < 0) return 'Tap the tenant who is moving out.';
+        const p = cur[pick]; const lease = L.filter(i => tenantPid(i.property, i.tenant) === p.pid).sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')))[0] || null;
+        Object.assign(S, { pid: p.pid, names: tpNames(p).length ? tpNames(p) : [p.tenant], property: p.property, cityZip: p.cityZip || (lease && lease.cityZip) || '', entity: (lease && lease.entity) || p.entity || '', leaseKey: lease ? lease.key : '', leaseEnd: lease ? lease.endDate : '' });
+        if (lease && S.held == null) { try { const j = await fetch('/api/renewals?id=' + encodeURIComponent(lease.key) + '&key=' + encodeURIComponent(staffKey())).then(r => r.json()); const d = j.lease || {}; const deps = (d.deposits || []).filter(x => x.status !== 'nonrefundable'); const sum = deps.reduce((t, x) => t + (parseFloat(x.amount) || 0), 0) || parseFloat(d.deposit) || 0; if (sum) S.held = String(sum); } catch (e) {} }
+        return true;
+      });
+    }
+    if (S.step === 2) {
+      gShell(MO_STEPS, 2, `<h2>Move-out details</h2><p class="rw-why">${esc(S.names.join(' and '))} &middot; ${esc(S.property)}</p>
+        <label class="rl" for="mo-out">Move-out day <span style="font-weight:500;">(the day they left, or will leave)</span></label><input class="ri" id="mo-out" type="date" value="${esc(S.out || '')}">
+        <div class="rw-yn" style="margin-top:0.4rem;"><button type="button" data-d="${todayISO()}">Today</button>${S.leaseEnd ? `<button type="button" data-d="${S.leaseEnd}">Lease end (${esc(fmtDate(S.leaseEnd))})</button>` : ''}</div>
+        <label class="rl" for="mo-keys">Day they gave back the keys</label><input class="ri" id="mo-keys" type="date" value="${esc(S.keys || '')}"><p class="rw-hint">Leave empty if they haven&rsquo;t yet.</p>
+        <label class="rl" for="mo-addr">Where should their deposit letter go? <span style="font-weight:500;">(their new mailing address)</span></label><input class="ri" id="mo-addr" value="${esc(S.addr || '')}" placeholder="Street, city, state ZIP">
+        <label style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem;font-size:1.05rem;"><input type="checkbox" id="mo-noaddr" style="width:1.3rem;height:1.3rem;" ${S.noAddr ? 'checked' : ''}> They didn&rsquo;t give a new address (mail it to the rental)</label>
+        <p class="rw-hint" id="mo-dl"></p>${moNav()}`);
+      const sync = () => { const t = { out: document.getElementById('mo-out').value, keys: document.getElementById('mo-keys').value }; const dl = moDeadline(t); document.getElementById('mo-dl').innerHTML = dl ? `<strong style="color:#B3261E;font-size:1.05rem;">Colorado law: mail the deposit letter (and any refund) by ${esc(fmtDate(dl))}.</strong> That&rsquo;s 30 days after the later of move-out or keys returned.` : ''; };
+      ['mo-out', 'mo-keys'].forEach(id => document.getElementById(id).addEventListener('change', sync)); document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { document.getElementById('mo-out').value = b.dataset.d; sync(); }); sync();
+      const na = document.getElementById('mo-noaddr'), ad = document.getElementById('mo-addr'); const syncA = () => { ad.disabled = na.checked; if (na.checked) ad.value = S.property + (S.cityZip ? ', ' + S.cityZip : ''); }; na.addEventListener('change', syncA); if (S.noAddr) syncA();
+      return moWire(() => {
+        const out = document.getElementById('mo-out').value; if (!out) return rwMiss('mo-out', 'Pick the move-out day.');
+        const keys = document.getElementById('mo-keys').value; if (keys && keys < addDaysISO(out, -60)) return rwMiss('mo-keys', 'That key date looks wrong.');
+        const addr = ad.value.trim(); if (!addr || addr.length < 10) return rwMiss('mo-addr', 'Type their new mailing address, or check the box to use the rental\u2019s address.');
+        Object.assign(S, { out, keys, addr, noAddr: na.checked }); return true;
+      });
+    }
+    if (S.step === 3) {
+      const ded = S.ded || (S.ded = []); if (!ded.length) ded.push({ r: '', what: '', amt: '' });
+      const rowH = (d, i) => `<div class="rw-q" data-row="${i}"><select class="ri" data-f="r"><option value="">Why are you keeping it?</option>${MO_REASONS.map(([v, l]) => `<option value="${v}"${d.r === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <input class="ri" data-f="what" style="margin-top:0.4rem;" value="${esc(d.what || '')}" placeholder="What exactly (e.g. December rent, broken bedroom door)">
+        <div style="display:flex;gap:0.5rem;margin-top:0.4rem;"><input class="ri" data-f="amt" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(d.amt || '')}" placeholder="Amount $" style="flex:1;"><button type="button" class="rw-back" data-del="${i}" style="padding:0.6rem 0.9rem;">Remove</button></div></div>`;
+      gShell(MO_STEPS, 3, `<h2>The deposit</h2><p class="rw-why">How much deposit are you holding, and is any of it being kept? If nothing is kept, leave the list empty and the whole deposit goes back.</p>
+        <label class="rl" for="mo-held">Deposit you&rsquo;re holding ($)</label><input class="ri" id="mo-held" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(S.held || '')}">
+        <label class="rl">Anything you&rsquo;re keeping from it</label><div id="mo-rows">${ded.map(rowH).join('')}</div>
+        <button class="rw-choice" id="mo-add" style="border-style:dashed;">&#10133; Keep money for something else too</button>
+        <div class="rw-q" style="background:#FAF5EC;"><b id="mo-sum"></b><span class="rw-hint" id="mo-sum2"></span></div>
+        <div class="rw-q" style="border-left:6px solid #C9962E;"><b>Colorado rules (2026)</b><ul style="margin:0.3rem 0 0;padding-left:1.1rem;font-size:1rem;line-height:1.45;">
+          <li>You can keep money only for unpaid rent, unpaid utilities, other charges the lease allows, and real damage beyond normal wear and tear.</li>
+          <li>You <strong>can&rsquo;t</strong> charge for normal wear and tear (worn carpet, small nail holes, faded paint) or for damage that was there before they moved in.</li>
+          <li>Charge only what it actually costs. Keep the receipts and dated photos: the tenant can ask to see them.</li>
+          <li>Miss the deadline or keep too much, and you can lose the right to keep any of it and owe up to 3 times the amount.</li></ul>
+          <p class="rw-hint" style="margin-top:0.4rem;">This is a summary, not legal advice. If a deduction is big or disputed, check with a Colorado attorney first.</p></div>${moNav()}`);
+      const read = () => { document.querySelectorAll('#mo-rows [data-row]').forEach(el => { const d = ded[+el.dataset.row]; el.querySelectorAll('[data-f]').forEach(f => { d[f.dataset.f] = f.value; }); }); };
+      const sum = () => { read(); const held = parseFloat(document.getElementById('mo-held').value) || 0; const kept = ded.reduce((t, d) => t + (parseFloat(d.amt) || 0), 0); const back = held - kept;
+        document.getElementById('mo-sum').innerHTML = back >= 0 ? `Refund to ${esc(S.names[0].split(' ')[0])}: <span style="color:#2E7D4F;">${fmtMoney(back)}</span>` : `${esc(S.names[0].split(' ')[0])} still owes: <span style="color:#B3261E;">${fmtMoney(-back)}</span>`;
+        document.getElementById('mo-sum2').textContent = 'Deposit ' + fmtMoney(held) + ', keeping ' + fmtMoney(kept) + '.'; };
+      const wireRows = () => { document.querySelectorAll('#mo-rows [data-f]').forEach(f => f.addEventListener('input', sum)); document.querySelectorAll('#mo-rows [data-f]').forEach(f => f.addEventListener('change', sum));
+        document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { read(); ded.splice(+b.dataset.del, 1); document.getElementById('mo-rows').innerHTML = ded.map(rowH).join(''); wireRows(); sum(); }); };
+      wireRows(); document.getElementById('mo-held').addEventListener('input', sum); sum();
+      document.getElementById('mo-add').onclick = () => { read(); ded.push({ r: '', what: '', amt: '' }); document.getElementById('mo-rows').innerHTML = ded.map(rowH).join(''); wireRows(); sum(); };
+      return moWire(() => {
+        read(); const held = document.getElementById('mo-held').value.trim(); if (held === '') return rwMiss('mo-held', 'Type the deposit you\u2019re holding (0 if none).');
+        S.held = held; S.ded = ded.filter(d => d.r || d.what || parseFloat(d.amt) > 0);
+        for (const d of S.ded) { if (!d.r) return 'Pick a reason for each amount you\u2019re keeping.'; if (!d.what.trim()) return 'Say exactly what each amount is for.'; if (!(parseFloat(d.amt) > 0)) return 'Type the amount for each item.'; }
+        return true;
+      });
+    }
+    return moLetter();
+  }
+  function moLetterHtml(S) {
+    const held = parseFloat(S.held) || 0; const kept = (S.ded || []).reduce((t, d) => t + (parseFloat(d.amt) || 0), 0); const back = held - kept;
+    const lab = (r) => (MO_REASONS.find(x => x[0] === r) || ['', ''])[1];
+    return `<div class="paper" id="mo-paper" style="font-size:1.02rem;line-height:1.5;">
+      <p style="margin:0;">${esc(fmtDate(todayISO()))}</p>
+      <p style="margin:0.8rem 0 0;">${esc(S.names.join(' and '))}<br>${esc(S.addr).replace(/, /g, '<br>')}</p>
+      <h3 style="margin:1rem 0 0.4rem;">Security deposit statement</h3>
+      <p style="margin:0;">Rental: ${esc(S.property)}${S.cityZip ? ', ' + esc(S.cityZip) : ''}<br>Moved out: ${esc(fmtDate(S.out))}${S.keys ? '<br>Keys returned: ' + esc(fmtDate(S.keys)) : ''}</p>
+      <table style="width:100%;border-collapse:collapse;margin:0.8rem 0;font-size:1rem;"><tr><td style="padding:0.3rem 0;">Security deposit held</td><td style="text-align:right;">${fmtMoney(held)}</td></tr>
+        ${(S.ded || []).map(d => `<tr><td style="padding:0.3rem 0;border-top:1px solid #ddd;">Less: ${esc(lab(d.r))} &ndash; ${esc(d.what)}</td><td style="text-align:right;border-top:1px solid #ddd;">&minus;${fmtMoney(parseFloat(d.amt) || 0)}</td></tr>`).join('')}
+        <tr><td style="padding:0.4rem 0;border-top:2px solid #333;font-weight:700;">${back >= 0 ? 'Amount returned to you' : 'Balance you still owe'}</td><td style="text-align:right;border-top:2px solid #333;font-weight:700;">${fmtMoney(Math.abs(back))}</td></tr></table>
+      <p>${back > 0 ? 'A payment for ' + fmtMoney(back) + ' is enclosed.' : back < 0 ? 'The deposit did not cover what is owed. Please pay the balance of ' + fmtMoney(-back) + ' within 30 days, or contact us to discuss it.' : 'The full deposit was applied as listed above.'}${(S.ded || []).length ? ' Receipts, estimates or photos for the amounts above are available on request.' : ''}</p>
+      <p style="margin-top:1.4rem;">${esc(S.entity || 'Landlord')}<br><br>______________________________<br>Signature</p></div>`;
+  }
+  function moLetter() {
+    const S = moState(); const dl = moDeadline(S); const held = parseFloat(S.held) || 0; const kept = (S.ded || []).reduce((t, d) => t + (parseFloat(d.amt) || 0), 0);
+    gShell(MO_STEPS, 4, `<div class="no-print"><h2>The deposit letter</h2><p class="rw-why">Print it, sign it, and mail it${held - kept > 0 ? ' with the refund' : ''} by <strong style="color:#B3261E;">${esc(fmtDate(dl))}</strong>. Keep a copy and proof of mailing.</p></div>
+      ${moLetterHtml(S)}
+      <div class="no-print"><div class="rw-yn" style="margin-top:0.8rem;"><button type="button" onclick="window.print()">&#128424; Print / save PDF</button><button type="button" id="mo-copy">Copy the text</button></div>
+      <div class="rw-q" style="margin-top:1rem;"><b>When you tap Finish, Lease Desk will:</b><ul style="margin:0.3rem 0 0;padding-left:1.1rem;font-size:1.02rem;line-height:1.5;">
+        ${S.leaseKey ? '<li>End the lease, so the unit shows as empty</li>' : ''}<li>Move ${esc(S.names.join(' and '))} to past tenants</li><li>Save this letter in their history</li><li>Add a reminder to mail it by ${esc(fmtDate(dl))}</li></ul>
+        <p class="rw-hint" style="margin-top:0.4rem;">In Innago, end the lease and record the deposit refund yourself: Innago doesn&rsquo;t let other apps do that.</p></div>
+      ${moNav('&#10003; Finish move-out')}</div>`);
+    document.getElementById('mo-copy').onclick = function () { copyLinkText(document.getElementById('mo-paper').innerText, this); };
+    document.getElementById('rw-back').onclick = () => { S.step = 3; moSave(); renderMoveOut(); };
+    document.getElementById('rw-next').onclick = async function () {
+      this.disabled = true; this.textContent = 'Finishing…'; const err = document.getElementById('rw-err'); const k = staffKey(); const fails = [];
+      const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k, ...b }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+      if (S.leaseKey) { const r = await post('/api/renewals', { action: 'state', id: S.leaseKey, state: { status: 'ended', endedAt: Date.now(), moveOut: S.out, decision: 'moved-out' } }); if (!r.ok) fails.push('end the lease'); }
+      { const r = await post('/api/tenants', { action: 'edit', pid: S.pid, names: S.names, property: S.property, cityZip: S.cityZip, status: 'past' }); if (r.ok === false || r.error) fails.push('mark them as past tenants'); }
+      const back = (parseFloat(S.held) || 0) - kept;
+      await tLog({ pid: S.pid, property: S.property, tenant: S.names.join(' and '), kind: 'letter', title: 'Moved out ' + fmtDate(S.out) + ': deposit statement', detail: 'Deposit ' + fmtMoney(parseFloat(S.held) || 0) + ', kept ' + fmtMoney(kept) + ', ' + (back >= 0 ? 'refund ' + fmtMoney(back) : 'they owe ' + fmtMoney(-back)) + '. Mail to: ' + S.addr + '. Due by ' + fmtDate(dl) + '.' });
+      try { await ownerPost({ action: 'todo-save', todo: { title: 'Mail deposit letter' + (back > 0 ? ' and ' + fmtMoney(back) + ' refund' : '') + ' to ' + S.names.join(' and '), due: addDaysISO(dl, -3) < todayISO() ? todayISO() : addDaysISO(dl, -3), repeat: 'none' } }); } catch (e) { fails.push('add the reminder'); }
+      __tpCache = null; try { sessionStorage.removeItem('ld_mo'); } catch (e) {} window.__mo = null;
+      gShell(null, 0, `<div style="text-align:center;padding:1rem 0;"><div style="font-size:3rem;color:#2E7D4F;line-height:1;">&#10003;</div><h2 style="color:#2E7D4F;">Move-out done</h2>
+        <p style="font-size:1.1rem;">${esc(S.names.join(' and '))} ${fails.length ? '' : 'is now a past tenant' + (S.leaseKey ? ' and the unit shows as empty' : '') + '.'}</p>
+        ${fails.length ? `<p style="color:#B3261E;font-weight:700;">Couldn&rsquo;t ${esc(fails.join(', '))}. Try again from their tenant card.</p>` : ''}
+        <p style="font-size:1.1rem;"><strong>Don&rsquo;t forget:</strong> mail the letter by <strong>${esc(fmtDate(dl))}</strong>. It&rsquo;s on your reminders.</p></div>
+        <div class="rw-nav" style="position:static;"><button class="rw-next" onclick="goHash('#/owner')">Back to Today</button></div>`);
+    };
   }
 
   async function renderNewLeaseChooser() {
