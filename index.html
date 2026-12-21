@@ -5811,6 +5811,7 @@
     const p = list.find(x => x.pid === pid); if (!p) { box.innerHTML = '<p>That tenant isn&rsquo;t on file anymore.</p>'; return; }
     const lease = (ren.items || []).filter(i => tenantPid(i.property, i.tenant) === pid).sort((a, b) => (b.current - a.current) || String(b.startDate || '').localeCompare(String(a.startDate || '')))[0] || null;
     const row = ((S && S.roll && S.roll.rows) || []).find(r => r.pid === pid) || null;
+    let ev = null; try { ev = evFor(await fetchCases(), p.property, p.tenant); } catch (e) {}
     const ph = (p.phones || []).filter(Boolean), em = (p.emails || []).filter(Boolean);
     const b = (id, label, strong) => `<button class="btn" data-tm="${id}" style="font-size:1rem;font-weight:700;padding:0.7rem 0.9rem;${strong ? 'background:#6E1F2F;color:#FFF3E6;border:none;' : 'border:1px solid #C9962E;background:#fff;color:#6E1F2F;'}">${label}</button>`;
     const a = (href, label) => `<a class="btn" href="${href}" style="font-size:1rem;font-weight:700;padding:0.7rem 0.9rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;text-decoration:none;">${label}</a>`;
@@ -5819,11 +5820,12 @@
     const draw = () => {
       box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:0.6rem;align-items:flex-start;"><div><h3 style="margin:0;color:#6E1F2F;font-size:1.3rem;">${esc(names)}</h3><div class="hint" style="font-size:1rem;">&#127968; ${esc(p.property || '')}</div></div><button class="btn" data-tm="x" style="border:none;background:none;font-size:1.6rem;line-height:1;color:#6E1F2F;">&times;</button></div>
         ${row && row.tracked ? `<div style="background:#FAF5EC;border-radius:10px;padding:0.55rem 0.7rem;margin-top:0.6rem;">${esc(rrMonth())}: paid ${rrMoney(row.paid)} of ${rrMoney(row.rent)}${row.short > 1 ? ` &middot; <strong style="color:${row.late ? '#B3261E' : '#8A6D2B'};">${rrMoney(row.short)} ${row.late ? 'late' : 'still due'}</strong>` : ''}</div>` : ''}
+        ${ev ? `<div style="background:#FDECEA;border-radius:10px;padding:0.55rem 0.7rem;margin-top:0.6rem;">${evLine(ev)}</div>` : ''}
         ${g('TENANT', [b('prof', 'Open profile', true), b('edit', 'Edit'), b('note', 'Add a note'), b('del', '&#128465; Delete')])}
         ${g('CONTACT', [ph[0] ? a('tel:' + String(ph[0]).replace(/[^\d+]/g, ''), '&#128222; Call') : '', ph.length ? a('sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(','), '&#128172; Text') : '', em.length ? a('mailto:' + em.join(','), '&#9993;&#65039; Email') : '', b('notice', 'Send a notice')])}
         ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease)])}
         ${g('MONEY', [b('rcpt', 'Make a receipt'), row && row.short > 1 ? b('paid', '&#10003; They paid', true) : '', row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
-        ${g('PROBLEMS', [b('evict', '&#128220; Eviction notice'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
+        ${g('PROBLEMS', [ev ? b('evsteps', '&#9878; Open the eviction', true) : '', b('evict', '&#128220; Eviction notice'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
       box.querySelectorAll('[data-tm]').forEach(el => el.addEventListener('click', () => act(el.dataset.tm)));
     };
     const go = (h) => { close(false); goHash(h); };
@@ -5840,6 +5842,7 @@
       if (x === 'charge') return rrChargeSheet(row);
       if (x === 'repair') return rrRepairSheet(row);
       if (x === 'evict') { window.__wzPre = { pid }; return go('#/evict'); }
+      if (x === 'evsteps') return go('#/evict/steps/' + encodeURIComponent(ev.id));
       if (x === 'del') {
         box.innerHTML = `<div class="ow-card" style="border-left:6px solid #B3261E;"><strong style="font-size:1.15rem;">Delete ${esc(names)}&rsquo;s profile?</strong>
           <p style="margin:0.5rem 0 0;">This removes the profile, contact info and history notes. Their leases, receipts and eviction files stay. This can&rsquo;t be undone.</p></div>${btnRow('Yes, delete the profile', 'No, keep it')}`;
@@ -5883,10 +5886,32 @@
   window.owPlusMenu = owPlusMenu;
   // any element with data-tmenu="<pid>" opens the tenant menu
   document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-tmenu]'); if (!el) return; if (window.__tpPicking) return; e.preventDefault(); e.stopPropagation(); tenantMenu(el.dataset.tmenu); }, true);
+  // Is this tenant under eviction, and what's the next date? (for the Overview and the tenant menu)
+  function evStatus(c) {
+    if (!c) return null; const t = c.track;
+    if (t && !t.closed) {
+      const all = trSteps(c); const cur = trCurrent(c); if (!cur) return { text: 'Eviction: all steps done', id: c.id, court: t.f && t.f.returnISO };
+      let due = null; try { due = cur.due(c, t); } catch (e) {}
+      if ((!due || !due.iso) && cur.id === 'notice' && t.f && t.f.servedISO) due = { iso: t.f.servedISO, label: 'Delivery day' };
+      const late = due && due.iso && due.iso < todayISO();
+      const since = c.createdAt ? isoOf(new Date(c.createdAt)) : '';
+      return { id: c.id, since, step: (all.indexOf(cur) + 1) + ' of ' + all.length, title: cur.title, date: due && due.iso, label: due && due.label, late, court: t.f && t.f.returnISO };
+    }
+    if (t && t.closed) return null;
+    const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open'); const n = open[open.length - 1];
+    if (!n) return null;
+    return { id: c.id, title: 'Notice made, steps not started', date: n.plannedServiceISO || '', label: 'Planned delivery', since: n.createdAt ? isoOf(new Date(n.createdAt)) : '' };
+  }
+  function evFor(cases, property, tenant) {
+    const key = pfNorm(property); const last = String(tenant || '').split(/\s+and\s+/)[0].trim().split(/\s+/).pop().toLowerCase();
+    const hits = (cases || []).filter(c => pfNorm(c.propertyLine || '') === key || (last && String(c.tenantName || '').toLowerCase().includes(last) && pfNorm(c.propertyLine || '').startsWith(key.slice(0, 6))));
+    for (const c of hits) { const st = evStatus(c); if (st) return st; } return null;
+  }
+  const evLine = (e) => !e ? '' : `<span style="display:block;margin-top:0.25rem;font-size:0.9rem;color:#B3261E;font-weight:700;">&#9878; Under eviction${e.step ? ' &middot; step ' + esc(e.step) : ''}: ${esc(e.title)}${e.date ? ' &middot; ' + esc((e.label || 'due').toLowerCase()) + ' ' + esc(fmtDate(e.date)) + (e.late ? ' (past)' : '') : ''}${e.court ? ' &middot; court ' + esc(fmtDate(e.court)) : ''}${e.since ? ' &middot; started ' + esc(fmtDate(e.since)) : ''}</span>`;
   async function owOverview() {
     app.innerHTML = owShell('Overview', '<p class="hint" style="font-size:1.1rem;">Loading everything&hellip;</p>'); window.scrollTo(0, 0);
     const k = encodeURIComponent(staffKey());
-    const [ren, profs, S] = await Promise.all([fetch('/api/renewals?key=' + k).then(r => r.json()).catch(() => ({ items: [] })), tpLoad().catch(() => []), innLoad().catch(() => ({}))]);
+    const [ren, profs, S, cases] = await Promise.all([fetch('/api/renewals?key=' + k).then(r => r.json()).catch(() => ({ items: [] })), tpLoad().catch(() => []), innLoad().catch(() => ({})), fetchCases().catch(() => [])]);
     if (location.hash !== '#/owner/overview') return;
     const cur = (ren.items || []).filter(i => i.current);
     const rows = (S && S.roll && S.roll.rows) || [];
@@ -5897,7 +5922,7 @@
       const lease = cur.find(i => pfNorm(i.property) === key);
       const prof = lease ? profs.find(p => p.pid === tenantPid(lease.property, lease.tenant)) || profs.find(p => p.current && pfNorm(p.property) === key) : profs.find(p => p.current && pfNorm(p.property) === key);
       const row = lease ? rows.find(r => r.key === lease.key) : null;
-      units.push({ h, u, addr: u.street + (u.unit ? ', ' + u.unit : ''), lease, prof, row });
+      units.push({ h, u, addr: u.street + (u.unit ? ', ' + u.unit : ''), lease, prof, row, ev: lease ? evFor(cases, lease.property, lease.tenant) : null });
     }));
     const chip = (x) => { const r = x.row;
       if (!x.lease) return `<span style="background:#EEE;color:#555;border-radius:999px;padding:0.1rem 0.55rem;font-size:0.82rem;font-weight:700;">Vacant</span>`;
@@ -5907,17 +5932,17 @@
     const unitRow = (x, i, full) => `<div class="ov-unit" data-i="${i}" style="border-top:1px solid #EFE4D2;">
         <button class="ov-open" data-i="${i}" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:0.6rem;width:100%;padding:0.75rem 0.2rem;box-sizing:border-box;">
           <span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.05rem;">${esc(full ? x.addr : (x.u.unit || x.addr))}</strong><span style="display:block;color:#4a3b3f;">${x.lease ? esc(x.lease.tenant) : '<em style="color:#888;">No tenant</em>'}</span>
-            <span style="display:block;font-size:0.88rem;color:#6b5b5f;">${x.lease ? (x.lease.rent ? rrMoney(parseFloat(x.lease.rent)) + '/mo' : '') + (x.lease.endDate ? ' &middot; ends ' + esc(fmtDate(x.lease.endDate)) : x.lease.termType === 'mtm' ? ' &middot; month to month' : '') : ''}</span></span>
+            <span style="display:block;font-size:0.88rem;color:#6b5b5f;">${x.lease ? (x.lease.rent ? rrMoney(parseFloat(x.lease.rent)) + '/mo' : '') + (x.lease.endDate ? ' &middot; ends ' + esc(fmtDate(x.lease.endDate)) : x.lease.termType === 'mtm' ? ' &middot; month to month' : '') : ''}</span>${evLine(x.ev)}</span>
           ${chip(x)}<span style="color:#C9962E;font-size:1.3rem;">&#9656;</span></button>
         <div class="ov-acts" id="ov-acts-${i}" style="display:none;padding:0 0 0.9rem;"></div></div>`;
     const body = `<div style="position:sticky;top:0;z-index:5;background:#FFFDF8;padding:0.3rem 0 0.6rem;">
         <input id="ov-q" type="search" placeholder="Search a name, address, unit, phone or email" autocomplete="off" style="width:100%;font-size:1.1rem;padding:0.8rem 1rem;border:2px solid #E2D3B7;border-radius:12px;box-sizing:border-box;"></div>
       <div id="ov-res"></div>
       <div id="ov-list">${propHolders().map(h => { const us = units.map((x, i) => [x, i]).filter(([x]) => x.h.slug === h.slug); if (!us.length) return '';
-        const rented = us.filter(([x]) => x.lease).length; const late = us.filter(([x]) => x.row && x.row.late).length;
+        const rented = us.filter(([x]) => x.lease).length; const late = us.filter(([x]) => x.row && x.row.late).length; const evs = us.filter(([x]) => x.ev).length;
         return `<details class="ow-card" style="margin:0 0 0.7rem;padding:0.2rem 1rem;">
           <summary style="cursor:pointer;list-style:none;padding:0.7rem 0;display:flex;align-items:center;gap:0.6rem;"><span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.15rem;">${esc(h.name)}</strong>
-            <span style="font-size:0.9rem;color:#6b5b5f;">${esc((h.p.cityZip || '').split(',')[0])}${h.p.entity ? ' &middot; ' + esc(h.p.entity) : ''} &middot; ${rented} of ${us.length} rented${late ? ` &middot; <strong style="color:#B3261E;">${late} late</strong>` : ''}</span></span><span style="color:#C9962E;">&#9662;</span></summary>
+            <span style="font-size:0.9rem;color:#6b5b5f;">${esc((h.p.cityZip || '').split(',')[0])}${h.p.entity ? ' &middot; ' + esc(h.p.entity) : ''} &middot; ${rented} of ${us.length} rented${late ? ` &middot; <strong style="color:#B3261E;">${late} late</strong>` : ''}${evs ? ` &middot; <strong style="color:#B3261E;">&#9878; ${evs} eviction${evs === 1 ? '' : 's'}</strong>` : ''}</span></span><span style="color:#C9962E;">&#9662;</span></summary>
           ${us.map(([x, i]) => unitRow(x, i)).join('')}
           <div style="padding:0.5rem 0 0.8rem;"><button class="btn" onclick="goHash('#/owner/prop/${encodeURIComponent(h.slug)}')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Property page &rarr;</button></div></details>`; }).join('')}</div>`;
     app.innerHTML = owShell('Overview', body); window.scrollTo(0, 0);
