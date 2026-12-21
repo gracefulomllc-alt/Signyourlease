@@ -636,7 +636,7 @@
       if (om && (hash === '' || hash === '#' || hash === '#/')) { location.hash = '#/owner'; return; }
       window.__owMode = om || ow;
       [document.body, document.documentElement].forEach(el => { el.classList.toggle('ow-site', ow); el.classList.toggle('ow-mode', om || ow); });
-      if (om || ow) drawOwnerBar(hash, !!ownerCode() && landlordAuthed()); else { const b = document.getElementById('ow-bar'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } } }
+      if (om || ow) drawOwnerBar(hash, !!ownerCode() && landlordAuthed()); else { const b = document.getElementById('ow-bar'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } owBottomNav(null); } }
     if (hash.startsWith('#lease=')) {
       const state = decodeState(hash.slice(7));
       if (!state) { renderBadLink(); return; }
@@ -5118,10 +5118,33 @@
           <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>${ownerScope() === 'pueblo' ? 'Pueblo' : 'Dashboard'}</small></span></a>
           ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;font-weight:800;white-space:nowrap;" href="#" onclick="ownerSignOut();return false;">Sign out</a></span>` : '<span></span>'}
         </div>
-        ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
+        ${authed ? `<div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.5rem;">
+          ${hash !== '#/owner' ? `<button onclick="owBack()" style="flex:none;background:#FFF3E6;color:#4A0F1C;border:none;border-radius:10px;font-weight:800;font-size:1rem;padding:0.55rem 0.75rem;">&larr; Back</button>` : ''}
+          <span style="flex:none;color:#E8C77A;font-weight:800;font-size:0.95rem;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(owTitle(hash))}</span>
+          <input id="ow-find" type="search" placeholder="Find a tenant or address" autocomplete="off" style="flex:1;min-width:0;font-size:1rem;padding:0.55rem 0.7rem;border:none;border-radius:10px;"></div>` : ''}
       </div>`;
     bar.style.display = '';
-    if (authed) refreshBell();
+    if (authed) { refreshBell(); owBottomNav(hash, isOn);
+      const f = document.getElementById('ow-find'); if (f) { if (hash === '#/owner/overview' && window.__ovQ) f.value = window.__ovQ;
+        f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { window.__ovQ = f.value.trim(); if (location.hash === '#/owner/overview') { const q = document.getElementById('ov-q'); if (q) { q.value = window.__ovQ; q.dispatchEvent(new Event('input')); } } else goHash('#/owner/overview'); f.blur(); } }); } }
+    else owBottomNav(null);
+  }
+  // where am I: a plain name for every owner-side screen
+  function owTitle(h) {
+    const T = [['#/owner/overview', 'Overview'], ['#/owner/innago', 'Rent'], ['#/owner/tenants', 'Tenants'], ['#/owner/tenant', 'Tenant'], ['#/owner/props', 'Properties'], ['#/owner/prop', 'Property'], ['#/owner/deadlines', 'Deadlines'], ['#/owner/more', 'More'], ['#/owner/notices', 'Notifications'], ['#/owner/people', 'People'],
+      ['#/evict/files', 'Eviction files'], ['#/evict/steps', 'Eviction steps'], ['#/evict', 'Evictions'], ['#/serve', 'Serve papers'], ['#/renewals', 'Leases'], ['#/archive', 'Signed leases'], ['#/status', 'Waiting to sign'], ['#/new', 'New lease'], ['#/addendum', 'Lease change'], ['#/receipts', 'Receipts'], ['#/receipt', 'New receipt'], ['#/portfolio', 'Portfolio'], ['#/listings', 'Listings'], ['#/inquiries', 'Inquiries'], ['#/owner/', 'Owner'], ['#/owner', 'To-do']];
+    const hit = T.find(([k]) => h === k || h.startsWith(k + '/') || (k.endsWith('/') && h.startsWith(k))); return hit ? hit[1] : '';
+  }
+  window.owBack = () => { if (history.length > 1 && document.referrer !== undefined) history.back(); else goHash('#/owner'); };
+  // the same 5 buttons at the bottom of every owner screen
+  const OW_BOTTOM = [['#/owner/overview', '&#128269;', 'Overview'], ['#/owner', '&#9733;', 'To-do'], ['#/owner/innago', '&#128176;', 'Rent'], ['#/evict', '&#9878;', 'Evictions'], ['#/owner/more', '&#9776;', 'More']];
+  function owBottomNav(hash, isOn) {
+    let nav = document.getElementById('ow-bottom');
+    if (!hash) { if (nav) nav.style.display = 'none'; document.body.style.paddingBottom = ''; return; }
+    if (!nav) { nav = document.createElement('nav'); nav.id = 'ow-bottom'; nav.className = 'no-print'; nav.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:50;background:#4A0F1C;border-top:2px solid #C9962E;display:flex;justify-content:space-around;padding:0.35rem 0.2rem calc(0.35rem + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.18);'; document.body.appendChild(nav); }
+    const on = (h) => h === '#/owner' ? hash === '#/owner' : h === '#/owner/more' ? hash === h : isOn(h);
+    nav.innerHTML = OW_BOTTOM.map(([h, ic, l]) => `<a href="${h}" onclick="goHash('${h}');return false;" style="flex:1;text-align:center;text-decoration:none;color:${on(h) ? '#4A0F1C' : '#FFF1D6'};background:${on(h) ? '#E8C77A' : 'transparent'};border-radius:10px;margin:0 0.15rem;padding:0.35rem 0;font-weight:800;font-size:0.82rem;line-height:1.2;"><span style="display:block;font-size:1.35rem;">${ic}</span>${l}</a>`).join('');
+    nav.style.display = 'flex'; document.body.style.paddingBottom = '5.2rem';
   }
 
   // ---- Innago (read only): who paid this month, who's behind, open repair requests, contact info
@@ -5839,6 +5862,7 @@
     const wireOpen = (root) => root.querySelectorAll('.ov-open').forEach(b => b.addEventListener('click', () => open(+b.dataset.i)));
     wireOpen(document.getElementById('ov-list'));
     const q = document.getElementById('ov-q');
+    setTimeout(() => { if (window.__ovQ) { q.value = window.__ovQ; window.__ovQ = ''; q.dispatchEvent(new Event('input')); } }, 0);
     q.addEventListener('input', () => {
       const v = q.value.trim().toLowerCase(); const res = document.getElementById('ov-res'), list = document.getElementById('ov-list');
       if (!v) { res.innerHTML = ''; list.style.display = ''; return; }
@@ -6319,8 +6343,9 @@
   function owMore() {
     const g = (title, items) => `<div class="ow-sec">${title}</div><div class="ow-grid">${items.map(([h, l, sub]) => `<a class="ow-tile" href="${h}" onclick="goHash('${h}');return false;"><span class="ow-n">${l[0]}</span><span class="ow-l">${l[1]}</span><span class="ow-s">${sub}</span></a>`).join('')}</div>`;
     const body = `<p style="font-size:1.1rem;margin-top:0;">Every tool in one place. Each one opens inside the Owner site.</p>
-      ${g('Leases and tenants', [['#/owner/tenants', ['&#128100;', 'Tenants'], 'Phone, email, notices, and everything sent'], ['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
-      ${g('Innago', [['#/owner/innago', ['&#128241;', 'Innago'], 'Who paid, who\u2019s behind, repair requests']])}
+      ${g('Find', [['#/owner/overview', ['&#128269;', 'Overview'], 'Every property, unit and tenant with their buttons'], ['#/owner/props', ['&#8962;', 'Properties'], 'Each property\u2019s page'], ['#/portfolio', ['&#128200;', 'Portfolio'], 'Loans, values, equity']])}
+      ${g('Leases and tenants', [['#/renewals', ['&#128196;', 'Leases'], 'Current, ending soon, renewals'], ['#/owner/tenants', ['&#128100;', 'Tenants'], 'Phone, email, notices, and everything sent'], ['#/new', ['&#43;', 'Create a lease'], 'Start a new lease or pick up a tenant\u2019s info'], ['#/status', ['&#9998;', 'Lease status'], 'Who still needs to sign'], ['#/archive', ['&#10003;', 'Completed leases'], 'Download, change, or delete a lease'], ['#/renewals', ['&#8635;', 'Renewals and uploads'], 'Expiring leases, upload old ones'], ['#/assist', ['&#9786;', 'On-site help'], 'Help a tenant sign in person']])}
+      ${g('Rent', [['#/owner/innago', ['&#128176;', 'Rent & Innago'], 'Who paid, who\u2019s behind, repair requests']])}
       ${g('Money', [['#/receipt', ['&#43;', 'Create a receipt'], 'Rent, partial, or deposit'], ['#/receipts', ['&#36;', 'Find a receipt'], 'Every receipt by property'], ['#/portfolio', ['&#128200;', 'Portfolio'], 'Mortgages, values, what is owed']])}
       ${g('Evictions', [['#/evict', ['&#9878;', 'Eviction notices'], 'Current evictions and new notices'], ['#/evict/files', ['&#128194;', 'All eviction files'], 'Past evictions and records']])}
       ${g('Properties', [['#/owner/props', ['&#8962;', 'Properties and LLCs'], 'Owners, signers, insurance'], ['#/owner/prop-new', ['&#43;', 'Add a property'], 'Bought a new one'], ['#/listings', ['&#9873;', 'Website listings'], 'What shows as available'], ['#/inquiries', ['&#9993;', 'Inquiries'], 'People asking to rent or buy']])}
