@@ -5116,7 +5116,7 @@
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
           <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>${ownerScope() === 'pueblo' ? 'Pueblo' : 'Dashboard'}</small></span></a>
-          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{if(localStorage.getItem('ld_scope')){localStorage.removeItem('ld_landlord');localStorage.removeItem('ld_landlord_ok');}localStorage.removeItem('ld_scope');localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
+          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;font-size:1.1rem;font-weight:800;" href="#" onclick="ownerSignOut();return false;">Sign out</a></span>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
@@ -5685,6 +5685,7 @@
         </div>
       </div>`;
     wireNotices(document.getElementById('ow-notecard')); refreshBell(true);
+    { const w = document.querySelector('.ow-wrap'); if (w && !w.querySelector('[onclick="ownerSignOut()"]')) w.insertAdjacentHTML('beforeend', OW_SIGNOUT); }
     innagoDashCard();
     window.scrollTo(0, 0);
     document.getElementById('ow-lock').addEventListener('click', () => { setOwnerCode(''); setOwnerMode(false); goHash(''); });
@@ -5752,10 +5753,13 @@
     });
     return out;
   }
+  // Sign out of the owner side on this device (a Pueblo login also drops its staff access)
+  window.ownerSignOut = () => setTimeout(() => { try { if (localStorage.getItem('ld_scope')) { localStorage.removeItem('ld_landlord'); localStorage.removeItem('ld_landlord_ok'); } localStorage.removeItem('ld_scope'); localStorage.removeItem('ld_owner'); localStorage.removeItem('ld_owner_mode'); } catch (e) {} window.__ownerCode = ''; goHash(''); });
+  const OW_SIGNOUT = `<button class="btn" onclick="ownerSignOut()" style="display:block;width:100%;margin:2rem 0 1rem;font-size:1.2rem;font-weight:800;padding:0.95rem;background:#fff;color:#6E1F2F;border:2px solid #6E1F2F;border-radius:12px;">Sign out of the owner dashboard</button>`;
   function owShell(title, body, back) {
     return owHeader() + `<div class="ow-wrap ow-form">
       ${back && back !== '#/owner' ? `<button class="btn ow-home" onclick="goHash('${back}')">&larr; Back</button>` : ''}
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;"><h1 class="ow-title" style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1><button class="btn ow-print-hide" style="flex:none;font-size:1rem;border:1px solid #C9962E;background:#FFFFFF;color:#6E1F2F;font-weight:600;" onclick="window.print()">&#128424; Print</button></div>${body}</div>`;
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;"><h1 class="ow-title" style="font-size:2rem;color:#6E1F2F;margin:0.3rem 0 0.8rem;">${title}</h1><button class="btn ow-print-hide" style="flex:none;font-size:1rem;border:1px solid #C9962E;background:#FFFFFF;color:#6E1F2F;font-weight:600;" onclick="window.print()">&#128424; Print</button></div>${body}${OW_SIGNOUT}</div>`;
   }
   // a plain "Are you sure?" screen
   function ownerConfirm(o) {
