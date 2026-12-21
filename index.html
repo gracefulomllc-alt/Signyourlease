@@ -650,6 +650,7 @@
       return;
     }
     if (hash === '#/receipt') { if (!landlordAuthed()) { renderGate('#/receipt'); return; } const rp = window.__rcPre; window.__rcPre = null; renderReceiptForm(rp || undefined); return; }
+    if (hash === '#/rent') { if (!ownerCode()) { goHash('#/owner'); return; } renderRentWizard(); return; }
     if (hash === '#/new') { if (!landlordAuthed()) { renderGate('#/new'); return; } renderNewLeaseChooser(); return; }
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
@@ -5132,7 +5133,7 @@
   }
   // where am I: a plain name for every owner-side screen
   function owTitle(h) {
-    const T = [['#/owner/overview', 'Overview'], ['#/owner/innago', 'Rent'], ['#/owner/tenants', 'Tenants'], ['#/owner/tenant', 'Tenant'], ['#/owner/props', 'Properties'], ['#/owner/prop', 'Property'], ['#/owner/deadlines', 'Deadlines'], ['#/owner/more', 'More'], ['#/owner/notices', 'Notifications'], ['#/owner/people', 'People'],
+    const T = [['#/rent', 'Rent out a unit'], ['#/owner/overview', 'Overview'], ['#/owner/innago', 'Rent'], ['#/owner/tenants', 'Tenants'], ['#/owner/tenant', 'Tenant'], ['#/owner/props', 'Properties'], ['#/owner/prop', 'Property'], ['#/owner/deadlines', 'Deadlines'], ['#/owner/more', 'More'], ['#/owner/notices', 'Notifications'], ['#/owner/people', 'People'],
       ['#/evict/files', 'Eviction files'], ['#/evict/steps', 'Eviction steps'], ['#/evict', 'Evictions'], ['#/serve', 'Serve papers'], ['#/renewals', 'Leases'], ['#/archive', 'Signed leases'], ['#/status', 'Waiting to sign'], ['#/new', 'New lease'], ['#/addendum', 'Lease change'], ['#/receipts', 'Receipts'], ['#/receipt', 'New receipt'], ['#/portfolio', 'Portfolio'], ['#/listings', 'Listings'], ['#/inquiries', 'Inquiries'], ['#/owner/', 'Owner'], ['#/owner', 'Today']];
     const hit = T.find(([k]) => h === k || h.startsWith(k + '/') || (k.endsWith('/') && h.startsWith(k))); return hit ? hit[1] : '';
   }
@@ -5149,7 +5150,7 @@
     let plus = document.getElementById('ow-plus');
     if (!plus) { plus = document.createElement('button'); plus.id = 'ow-plus'; plus.className = 'no-print'; plus.setAttribute('aria-label', 'Add or start'); plus.innerHTML = '+'; plus.onclick = () => owPlusMenu();
       plus.style.cssText = 'position:fixed;right:1rem;bottom:calc(5.2rem + env(safe-area-inset-bottom));z-index:51;width:3.6rem;height:3.6rem;border-radius:50%;border:none;background:linear-gradient(180deg,#F0D48A,#C9962E);color:#4A0F1C;font-size:2.2rem;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(0,0,0,.28);'; document.body.appendChild(plus); }
-    plus.style.display = '';
+    plus.style.display = hash === '#/rent' || window.__rwOn ? 'none' : '';
   }
 
   // ---- Innago (read only): who paid this month, who's behind, open repair requests, contact info
@@ -5668,6 +5669,7 @@
             <a href="#/renewals" onclick="goHash('#/renewals');return false;"><b>${expiring.filter(i => i.daysLeft <= 60).length + pastDue.length}</b><span>Leases to decide</span></a>
           </div>
         </div>
+        <button onclick="rentOutUnit()" style="display:block;width:100%;margin:0.2rem 0 0.4rem;padding:1rem 1.1rem;border:none;border-radius:16px;background:#C9962E;color:#3A1A0A;text-align:left;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.12);"><span style="font-size:1.35rem;font-weight:800;">&#128273; Rent out a unit</span><span style="display:block;font-size:1rem;font-weight:600;margin-top:0.15rem;">New tenant? Step by step: pick the home, add the tenant, rent and dates, then sign and send.</span></button>
         <div class="ow-sec" id="ow-today">Needs you today${todo.length ? ' (' + todo.length + ')' : ''}</div>
         <p class="ow-intro">Most urgent first. Tap an item to open it, or use its buttons.</p>
         ${todoHtml}
@@ -5878,15 +5880,15 @@
     const { box, close } = rrSheet();
     const it = (h, ic, t, sub) => `<button class="btn" data-plus="${h}" style="display:flex;gap:0.8rem;align-items:center;width:100%;text-align:left;margin-top:0.45rem;padding:0.8rem 0.9rem;border:1px solid #E2D3B7;background:#fff;"><span style="font-size:1.5rem;">${ic}</span><span><strong style="display:block;font-size:1.08rem;">${t}</strong><span class="hint">${sub}</span></span></button>`;
     box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Add or start&hellip;</h3>
-      ${it('#/owner/tenant-new', '&#128100;', 'Add a tenant', 'A new tenant profile')}
-      ${it('#/new', '&#128196;', 'New lease', 'Start a lease to sign')}
+      ${it('rent', '&#128273;', 'Rent out a unit', 'Step by step: home, tenant, rent, sign and send')}
+      ${it('#/owner/tenant-new', '&#128100;', 'Add a tenant', 'Just save their contact info (no lease)')}
       ${it('#/receipt', '&#36;', 'Receipt', 'Record a payment')}
       ${it('evict', '&#128220;', 'Eviction notice', 'Pick any tenant')}
       ${it('#/owner/prop-new', '&#8962;', 'Add a property', 'Bought a new one')}
       ${it('#/owner/remind-new', '&#128197;', 'Reminder', 'Anything to remember')}
       <button class="btn" id="pl-x" style="margin-top:0.8rem;width:100%;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Close</button>`;
     box.querySelector('#pl-x').onclick = () => close(false);
-    box.querySelectorAll('[data-plus]').forEach(el => el.addEventListener('click', () => { close(false); const h = el.dataset.plus; if (h === 'evict') return startEvictionPick(); goHash(h); }));
+    box.querySelectorAll('[data-plus]').forEach(el => el.addEventListener('click', () => { close(false); const h = el.dataset.plus; if (h === 'evict') return startEvictionPick(); if (h === 'rent') return rentOutUnit(); goHash(h); }));
   }
   window.owPlusMenu = owPlusMenu;
   // any element with data-tmenu="<pid>" opens the tenant menu
@@ -5968,7 +5970,7 @@
       const x = units[+b.dataset.i]; const a = b.dataset.ov;
       if (a === 'view' || a === 'renew') return goHash('#/renewals/' + encodeURIComponent(x.lease.key));
       if (a === 'prof') return goHash('#/owner/tenant/' + encodeURIComponent(x.prof.pid));
-      if (a === 'new') { if (x.prof && !x.lease) return window.leaseForTenant(x.prof.pid); window.__leasePropPre = { street: x.u.street, unit: x.u.unit || '' }; landlordDraft = null; return goHash('#/new'); }
+      if (a === 'new') { if (x.prof && !x.lease) return window.leaseForTenant(x.prof.pid); return rentOutUnit({ step: 2, prop: { street: x.u.street, unit: x.u.unit || '', cityZip: x.u.cityZip || '', entity: x.u.entity || '' } }); }
       if (a === 'rcpt') { window.__rcPre = { tenantName: x.lease.tenant, propertyAddress: x.addr, entity: x.u.entity || '' }; return goHash('#/receipt'); }
       if (a === 'paid' && x.row) return rrPaidSheet(x.row);
       if (a === 'charge' && x.row) return rrChargeSheet(x.row);
@@ -8281,6 +8283,218 @@ ${steps(0, LL_STEPS)}
     }
   }
 
+  // ===================== GUIDED: RENT OUT A UNIT =====================
+  // One question per screen for someone walking in cold. Steps 1-4 here; 5 (check) and 6 (sign & send) reuse the lease pages.
+  const RW_STEPS = ['Which home', 'Who is moving in', 'Rent and dates', 'A few questions', 'Check it', 'Sign and send'];
+  function rwState() { if (!window.__rw) { try { window.__rw = JSON.parse(sessionStorage.getItem('ld_rw') || 'null'); } catch (e) {} } if (!window.__rw) window.__rw = { step: 1, t: {}, q: {} }; return window.__rw; }
+  function rwSave() { try { sessionStorage.setItem('ld_rw', JSON.stringify(window.__rw)); } catch (e) {} }
+  function rwReset(pre) { window.__rw = Object.assign({ step: 1, t: {}, q: {} }, pre || {}); rwSave(); }
+  function rwSteps(n) {
+    return `<div class="no-print" style="margin:0.2rem 0 1rem;"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem;"><span style="font-weight:800;color:#6E1F2F;font-size:1.05rem;">Step ${n} of ${RW_STEPS.length}: ${RW_STEPS[n - 1]}</span>${n < 5 ? `<a href="#" onclick="rwQuit();return false;" style="color:#6B6257;font-size:0.95rem;">Stop</a>` : ''}</div>
+      <div style="height:10px;background:#EFE2CC;border-radius:6px;margin-top:0.4rem;overflow:hidden;"><div style="height:100%;width:${Math.round(n / RW_STEPS.length * 100)}%;background:#C9962E;"></div></div>
+      <div style="display:flex;gap:0.25rem;margin-top:0.35rem;flex-wrap:wrap;">${RW_STEPS.map((s, i) => `<span style="font-size:0.78rem;padding:0.1rem 0.45rem;border-radius:20px;${i + 1 < n ? 'background:#E6F2EA;color:#2E7D4F;' : i + 1 === n ? 'background:#6E1F2F;color:#FFF3E6;' : 'background:#F5EEE2;color:#8A7F72;'}">${i + 1 < n ? '&#10003; ' : ''}${s}</span>`).join('')}</div></div>`;
+  }
+  window.rwQuit = () => { if (confirm('Stop renting out this unit? What you typed is kept for an hour if you come back.')) goHash('#/owner'); };
+  const RW_CSS = `<style>.rw h2{font-size:1.7rem;color:#5E1626;margin:0.2rem 0 0.3rem;line-height:1.2}.rw .rw-why{font-size:1.05rem;color:#5B5249;margin:0 0 1rem}.rw label.rl{display:block;font-weight:800;font-size:1.1rem;margin:0.9rem 0 0.3rem;color:#3A2A2A}.rw input.ri,.rw select.ri{width:100%;box-sizing:border-box;font-size:1.25rem;padding:0.75rem 0.8rem;border:2px solid #E2D3B7;border-radius:12px;background:#fff}.rw input.ri:focus{border-color:#C9962E;outline:none}.rw .rw-hint{font-size:0.95rem;color:#6B6257;margin:0.25rem 0 0}.rw .rw-choice{display:block;width:100%;text-align:left;margin:0.45rem 0;padding:0.85rem 1rem;font-size:1.15rem;font-weight:700;border:2px solid #E2D3B7;border-radius:14px;background:#fff;color:#3A2A2A;cursor:pointer}.rw .rw-choice.on{border-color:#6E1F2F;background:#FBF1F3;color:#6E1F2F}.rw .rw-choice small{display:block;font-weight:500;font-size:0.95rem;color:#6B6257;margin-top:0.15rem}.rw .rw-nav{display:flex;gap:0.6rem;margin-top:1.4rem;position:sticky;bottom:72px;background:linear-gradient(transparent,#FFFBF4 30%);padding-top:0.8rem}.rw .rw-next{flex:1;font-size:1.25rem;padding:0.95rem;border:none;border-radius:14px;background:#C9962E;color:#3A1A0A;font-weight:800;cursor:pointer}.rw .rw-back{font-size:1.1rem;padding:0.95rem 1.1rem;border:2px solid #C9962E;border-radius:14px;background:#fff;color:#6E1F2F;font-weight:800;cursor:pointer}.rw .rw-err{color:#B3261E;font-weight:700;font-size:1.05rem;margin:0.6rem 0 0;min-height:1.2rem}.rw .rw-q{border:1px solid #EAD9BD;border-radius:14px;padding:0.8rem 0.9rem;margin:0.7rem 0;background:#FFFDF9}.rw .rw-q b{font-size:1.15rem;display:block}.rw .rw-yn{display:flex;gap:0.5rem;margin-top:0.5rem;flex-wrap:wrap}.rw .rw-yn button{flex:1;min-width:6rem;padding:0.7rem;font-size:1.1rem;font-weight:800;border:2px solid #E2D3B7;border-radius:12px;background:#fff;color:#3A2A2A;cursor:pointer}.rw .rw-yn button.on{border-color:#6E1F2F;background:#6E1F2F;color:#FFF3E6}</style>`;
+  function rwShell(n, inner) {
+    app.innerHTML = owHeader() + `<div class="ow-wrap rw">${RW_CSS}${rwSteps(n)}${inner}</div>`; window.scrollTo(0, 0);
+  }
+  function rwNav(nextLabel) { return `<p class="rw-err" id="rw-err"></p><div class="rw-nav">${rwState().step > 1 ? '<button class="rw-back" id="rw-back">&larr; Back</button>' : ''}<button class="rw-next" id="rw-next">${nextLabel || 'Next &rarr;'}</button></div>`; }
+  function rwWire(onNext) {
+    const S = rwState(); const b = document.getElementById('rw-back'); if (b) b.onclick = () => { S.step--; rwSave(); renderRentWizard(); };
+    document.getElementById('rw-next').onclick = async () => { const err = document.getElementById('rw-err'); err.textContent = ''; const r = await onNext(); if (typeof r === 'string') { err.textContent = r; return; } if (r === false) return; S.step++; rwSave(); renderRentWizard(); };
+  }
+  const rwMiss = (id, msg) => { const el = document.getElementById(id); if (el) { el.style.borderColor = '#B3261E'; el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return msg; };
+  window.rentOutUnit = (pre) => { rwReset(pre); window.__rwOn = true; goHash('#/rent'); if (location.hash === '#/rent') renderRentWizard(); };
+
+  async function renderRentWizard() {
+    const S = rwState(); window.__rwOn = true;
+    if (S.step === 1) return rwStepHome();
+    if (S.step === 2) return rwStepWho();
+    if (S.step === 3) return rwStepMoney();
+    if (S.step === 4) return rwStepQs();
+    return rwHandoff();
+  }
+
+  async function rwStepHome() {
+    const S = rwState();
+    rwShell(1, '<p class="hint">Loading your properties&hellip;</p>');
+    let book = []; try { book = ((await fetch('/api/renewals?key=' + encodeURIComponent(staffKey())).then(r => r.json())).items || []).filter(i => i.current); } catch (e) {}
+    const units = []; propHolders().forEach(h => h.units.forEach(u => { const l = book.find(i => pfNorm(i.property) === pfNorm(u.street + ' ' + (u.unit || ''))); units.push({ u, l, ix: PROPERTIES.indexOf(u) }); }));
+    units.sort((a, b) => (!!a.l - !!b.l) || String(a.u.street).localeCompare(String(b.u.street)) || String(a.u.unit || '').localeCompare(String(b.u.unit || ''), undefined, { numeric: true }));
+    const isSel = (x) => S.prop && !S.prop.isNew && pfNorm(S.prop.street + ' ' + (S.prop.unit || '')) === pfNorm(x.u.street + ' ' + (x.u.unit || ''));
+    rwShell(1, `<h2>Which home are you renting out?</h2><p class="rw-why">Tap the home or unit. Empty ones are at the top.</p>
+      <input class="ri" id="rw-find" type="search" placeholder="Search an address" autocomplete="off">
+      <div id="rw-list" style="margin-top:0.4rem;">${units.map((x, i) => `<button class="rw-choice${isSel(x) ? ' on' : ''}" data-i="${i}" data-q="${esc((x.u.street + ' ' + (x.u.unit || '') + ' ' + x.u.cityZip + ' ' + (x.l ? x.l.tenant : '')).toLowerCase())}">&#127968; ${esc(x.u.street + (x.u.unit ? ', ' + x.u.unit : ''))}<small>${esc(x.u.cityZip || '')}${x.u.entity ? ' &middot; ' + esc(x.u.entity) : ''}</small><small style="font-weight:700;color:${x.l ? '#8A6D2B' : '#2E7D4F'};">${x.l ? 'Rented to ' + esc(x.l.tenant) + (x.l.endDate ? ' until ' + esc(fmtDate(x.l.endDate)) : '') : '&#10003; Empty'}</small></button>`).join('')}</div>
+      <button class="rw-choice${S.prop && S.prop.isNew ? ' on' : ''}" id="rw-new" style="border-style:dashed;">&#10133; A home that&rsquo;s not on this list<small>Add it here. It&rsquo;s saved to your properties too.</small></button>
+      <div id="rw-newbox" style="display:${S.prop && S.prop.isNew ? '' : 'none'};" class="rw-q">
+        <label class="rl" for="rw-st">Street address</label><input class="ri" id="rw-st" placeholder="1234 Main St" value="${esc(S.prop && S.prop.isNew ? S.prop.street : '')}">
+        <label class="rl" for="rw-un">Unit <span style="font-weight:500;">(leave empty if it&rsquo;s a whole house)</span></label><input class="ri" id="rw-un" placeholder="Unit 2" value="${esc(S.prop && S.prop.isNew ? S.prop.unit || '' : '')}">
+        <label class="rl" for="rw-cz">City, state and ZIP</label><input class="ri" id="rw-cz" placeholder="Colorado Springs, CO 80909" value="${esc(S.prop && S.prop.isNew ? S.prop.cityZip : '')}">
+        <label class="rl" for="rw-en">Who owns it? <span style="font-weight:500;">(the name on the deed)</span></label>
+        <select class="ri" id="rw-en"><option value="">Choose&hellip;</option>${ENTITIES.map(e => `<option${S.prop && S.prop.isNew && S.prop.entity === e ? ' selected' : ''}>${esc(e)}</option>`).join('')}<option value="__new__">Someone else (type the name)</option></select>
+        <input class="ri" id="rw-en2" placeholder="Name exactly as on the deed" style="display:none;margin-top:0.5rem;">
+        <p class="rw-hint">The lease has to be in the owner&rsquo;s exact name. If you&rsquo;re not sure, check the county tax bill.</p>
+      </div>
+      ${rwNav()}`);
+    let pick = S.prop && !S.prop.isNew ? units.findIndex(isSel) : -1, isNew = !!(S.prop && S.prop.isNew);
+    const list = document.getElementById('rw-list'), nb = document.getElementById('rw-newbox'), nw = document.getElementById('rw-new');
+    document.getElementById('rw-find').addEventListener('input', (e) => { const v = e.target.value.trim().toLowerCase(); list.querySelectorAll('.rw-choice').forEach(el => { el.style.display = !v || v.split(/\s+/).every(w => el.dataset.q.includes(w)) ? '' : 'none'; }); });
+    list.querySelectorAll('.rw-choice').forEach(el => el.addEventListener('click', () => { pick = +el.dataset.i; isNew = false; list.querySelectorAll('.rw-choice').forEach(x => x.classList.toggle('on', x === el)); nw.classList.remove('on'); nb.style.display = 'none';
+      const x = units[pick]; if (x.l) document.getElementById('rw-err').textContent = 'Heads up: ' + x.l.tenant + ' still has a lease here. That\u2019s fine if they\u2019re moving out or signing a new one.'; else document.getElementById('rw-err').textContent = '';
+      document.getElementById('rw-next').scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
+    nw.addEventListener('click', () => { isNew = true; pick = -1; list.querySelectorAll('.rw-choice').forEach(x => x.classList.remove('on')); nw.classList.add('on'); nb.style.display = ''; document.getElementById('rw-st').focus(); });
+    const en = document.getElementById('rw-en'), en2 = document.getElementById('rw-en2'); en.addEventListener('change', () => { en2.style.display = en.value === '__new__' ? '' : 'none'; });
+    if (S.prop && S.prop.isNew && S.prop.entity && !ENTITIES.includes(S.prop.entity)) { en.value = '__new__'; en2.style.display = ''; en2.value = S.prop.entity; }
+    rwWire(async () => {
+      if (!isNew) { if (pick < 0) return 'Tap the home you\u2019re renting out, or add a new one.'; const u = units[pick].u; S.prop = { street: u.street, unit: u.unit || '', cityZip: u.cityZip || '', entity: u.entity || '' }; return true; }
+      const v = (id) => document.getElementById(id).value.trim(); const ent = en.value === '__new__' ? v('rw-en2') : en.value;
+      if (!v('rw-st')) return rwMiss('rw-st', 'Type the street address.'); if (!v('rw-cz')) return rwMiss('rw-cz', 'Type the city, state and ZIP.'); if (!ent) return rwMiss(en.value === '__new__' ? 'rw-en2' : 'rw-en', 'Pick who owns it.');
+      S.prop = { isNew: true, street: v('rw-st'), unit: v('rw-un'), cityZip: v('rw-cz'), entity: ent };
+      if (!PROPERTIES.some(p => propSlug(p) === propSlug(S.prop))) {
+        document.getElementById('rw-next').disabled = true; document.getElementById('rw-next').textContent = 'Saving the home…';
+        try { const j = await ownerPost({ action: 'prop-add', prop: { street: S.prop.street, unit: S.prop.unit, cityZip: S.prop.cityZip, entity: ent } }); applyOwnerProps(j.props); }
+        catch (e) { document.getElementById('rw-next').disabled = false; document.getElementById('rw-next').innerHTML = 'Next &rarr;'; return 'Couldn\u2019t save the home: ' + e.message; }
+      }
+      return true;
+    });
+  }
+
+  function rwStepWho() {
+    const S = rwState(); const t = S.t || (S.t = {}); const two = !!(t.n2 || t.two);
+    rwShell(2, `<h2>Who is moving in?</h2><p class="rw-why">Every adult who will live there signs the lease. We send them a link to sign on their own phone.</p>
+      <label class="rl" for="rw-n1">Full legal name</label><input class="ri" id="rw-n1" autocomplete="off" value="${esc(t.n1 || '')}" placeholder="First and last name">
+      <label class="rl" for="rw-p1">Cell phone</label><input class="ri" id="rw-p1" type="tel" inputmode="tel" value="${esc(t.p1 || '')}" placeholder="719-555-0123">
+      <p class="rw-hint">The last 4 digits become their code to open the lease.</p>
+      <label class="rl" for="rw-e1">Email <span style="font-weight:500;">(if they have one)</span></label><input class="ri" id="rw-e1" type="email" value="${esc(t.e1 || '')}" placeholder="name@example.com">
+      <div id="rw-two" style="display:${two ? '' : 'none'};" class="rw-q"><b>Second adult</b>
+        <label class="rl" for="rw-n2">Full legal name</label><input class="ri" id="rw-n2" value="${esc(t.n2 || '')}">
+        <label class="rl" for="rw-p2">Cell phone</label><input class="ri" id="rw-p2" type="tel" inputmode="tel" value="${esc(t.p2 || '')}">
+        <label class="rl" for="rw-e2">Email</label><input class="ri" id="rw-e2" type="email" value="${esc(t.e2 || '')}"></div>
+      <button class="rw-choice" id="rw-add2" style="border-style:dashed;display:${two ? 'none' : ''};">&#10133; Another adult is moving in too</button>
+      ${rwNav()}`);
+    document.getElementById('rw-add2').onclick = (e) => { e.target.style.display = 'none'; document.getElementById('rw-two').style.display = ''; t.two = true; document.getElementById('rw-n2').focus(); };
+    if (!t.n1) document.getElementById('rw-n1').focus();
+    rwWire(() => {
+      const v = (id) => document.getElementById(id).value.trim();
+      Object.assign(t, { n1: v('rw-n1'), p1: v('rw-p1'), e1: v('rw-e1'), n2: v('rw-n2'), p2: v('rw-p2'), e2: v('rw-e2') });
+      if (!t.n1 || t.n1.split(/\s+/).length < 2) return rwMiss('rw-n1', 'Type their first and last name.');
+      if (t.p1.replace(/\D/g, '').length < 10 && !/@/.test(t.e1)) return rwMiss('rw-p1', 'Add a cell phone (or an email) so we can send them the lease.');
+      if (t.p1 && t.p1.replace(/\D/g, '').length < 10) return rwMiss('rw-p1', 'That phone number looks short. Use all 10 digits.');
+      if (t.e1 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.e1)) return rwMiss('rw-e1', 'That email doesn\u2019t look right.');
+      if (t.two && t.n2 && t.n2.split(/\s+/).length < 2) return rwMiss('rw-n2', 'Type the second adult\u2019s first and last name.');
+      return true;
+    });
+  }
+
+  function rwEndFor(start, len) { const d = parseISO(start); if (!d) return ''; const e = addMonths(d, len === '6' ? 6 : 12); e.setDate(e.getDate() - 1); return isoOf(e); }
+  function rwStepMoney() {
+    const S = rwState(); const t = new Date(); const first = isoOf(new Date(t.getFullYear(), t.getMonth() + 1, 1));
+    const len = S.len || '12';
+    const ch = (v, label, sub) => `<button class="rw-choice${len === v ? ' on' : ''}" data-len="${v}">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    rwShell(3, `<h2>Rent and dates</h2><p class="rw-why">Just the basics. You&rsquo;ll see the whole lease before anything is sent.</p>
+      <label class="rl" for="rw-rent">Monthly rent ($)</label><input class="ri" id="rw-rent" type="number" inputmode="decimal" min="0" step="1" value="${esc(S.rent || '')}" placeholder="1200">
+      <label class="rl" for="rw-start">Move-in day</label><input class="ri" id="rw-start" type="date" value="${esc(S.start || '')}">
+      <div class="rw-yn" style="margin-top:0.4rem;"><button type="button" data-d="${todayISO()}">Today</button><button type="button" data-d="${first}">1st of next month</button></div>
+      <div id="rw-pro" class="rw-q" style="display:none;"><b>They&rsquo;re moving in mid-month. Charge only part of the first month?</b><span class="rw-hint" id="rw-pro-amt"></span>
+        <div class="rw-yn"><button type="button" data-pro="1" class="${S.prorate !== false ? 'on' : ''}">Yes, part of the month</button><button type="button" data-pro="0" class="${S.prorate === false ? 'on' : ''}">No, full month</button></div></div>
+      <label class="rl">How long is the lease?</label>
+      ${ch('12', '1 year', 'Most common')}${ch('6', '6 months')}${ch('mtm', 'Month to month', 'No end date. Either side can end it with written notice.')}${ch('pick', 'I&rsquo;ll pick the end date')}
+      <div id="rw-endw" style="display:${len === 'pick' ? '' : 'none'};"><label class="rl" for="rw-end">Last day of the lease</label><input class="ri" id="rw-end" type="date" value="${esc(S.end || '')}"></div>
+      <p class="rw-hint" id="rw-endtxt"></p>
+      <label class="rl" for="rw-dep">Security deposit ($)</label><input class="ri" id="rw-dep" type="number" inputmode="decimal" min="0" step="1" value="${esc(S.dep != null ? S.dep : '')}" placeholder="Same as one month&rsquo;s rent is common">
+      <p class="rw-hint">Type 0 if there&rsquo;s no deposit. Payment plans and other deposits can be added on the next screens.</p>
+      ${rwNav()}`);
+    let L = len; let pro = S.prorate !== false;
+    const st = document.getElementById('rw-start'), rent = document.getElementById('rw-rent');
+    const sync = () => { const s = st.value; const mid = s && +s.slice(8, 10) !== 1; document.getElementById('rw-pro').style.display = mid ? '' : 'none';
+      if (mid && parseFloat(rent.value) > 0) { const d = parseISO(s); const days = 30 - d.getDate() + 1; document.getElementById('rw-pro-amt').textContent = 'Part-month rent would be about ' + fmtMoney(Math.round(parseFloat(rent.value) / 30 * Math.max(days, 1) * 100) / 100) + ' (' + Math.max(days, 1) + ' days, on a 30-day month).'; } else document.getElementById('rw-pro-amt').textContent = '';
+      const e = L === 'pick' ? document.getElementById('rw-end').value : L === 'mtm' ? '' : rwEndFor(s, L);
+      document.getElementById('rw-endtxt').textContent = s ? (L === 'mtm' ? 'Month to month starting ' + fmtDate(s) + '.' : e ? 'Lease runs ' + fmtDate(s) + ' to ' + fmtDate(e) + '.' : '') : ''; };
+    st.addEventListener('change', sync); st.addEventListener('input', sync); rent.addEventListener('input', sync); document.getElementById('rw-end').addEventListener('change', sync);
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { st.value = b.dataset.d; sync(); });
+    document.querySelectorAll('[data-pro]').forEach(b => b.onclick = () => { pro = b.dataset.pro === '1'; document.querySelectorAll('[data-pro]').forEach(x => x.classList.toggle('on', x === b)); });
+    document.querySelectorAll('[data-len]').forEach(b => b.onclick = () => { L = b.dataset.len; document.querySelectorAll('[data-len]').forEach(x => x.classList.toggle('on', x === b)); document.getElementById('rw-endw').style.display = L === 'pick' ? '' : 'none'; sync(); });
+    sync(); if (!S.rent) rent.focus();
+    rwWire(() => {
+      const r = parseFloat(rent.value); if (!(r > 0)) return rwMiss('rw-rent', 'Type the monthly rent.');
+      if (!st.value) return rwMiss('rw-start', 'Pick the move-in day.');
+      const dep = document.getElementById('rw-dep').value.trim(); if (dep === '') return rwMiss('rw-dep', 'Type the deposit, or 0 if there isn\u2019t one.');
+      let end = ''; if (L === 'pick') { end = document.getElementById('rw-end').value; if (!end) return rwMiss('rw-end', 'Pick the last day of the lease.'); if (end <= st.value) return rwMiss('rw-end', 'The end date has to be after move-in.'); } else if (L !== 'mtm') end = rwEndFor(st.value, L);
+      Object.assign(S, { rent: String(r), start: st.value, len: L, end, dep, prorate: +st.value.slice(8, 10) !== 1 ? pro : false });
+      return true;
+    });
+  }
+
+  function rwStepQs() {
+    const S = rwState(); const q = S.q || (S.q = {});
+    const yn = (key, opts) => `<div class="rw-yn">${opts.map(([v, l]) => `<button type="button" data-q="${key}" data-v="${v}" class="${q[key] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    rwShell(4, `<h2>A few quick questions</h2><p class="rw-why">Tap an answer for each. These change what the lease says.</p>
+      <div class="rw-q"><b>Will they have pets?</b>${yn('pets', [['no', 'No pets'], ['yes', 'Yes']])}
+        <div id="rw-petbox" style="display:${q.pets === 'yes' ? '' : 'none'};"><label class="rl" for="rw-petn">How many pets?</label><input class="ri" id="rw-petn" type="number" min="1" value="${esc(q.petN || '1')}">
+        <label class="rl" for="rw-petr">Monthly pet rent, per pet ($)</label><input class="ri" id="rw-petr" type="number" min="0" value="${esc(q.petR != null ? q.petR : '')}" placeholder="0 if none"></div></div>
+      <div class="rw-q"><b>Who pays the utilities?</b>${yn('util', [['tenant', 'Tenant pays'], ['included', 'Included in rent'], ['landlord', 'Owner pays']])}<p class="rw-hint">&ldquo;Included in rent&rdquo; means one flat price covers them.</p></div>
+      <div class="rw-q"><b>Is this a housing voucher (Section 8)?</b>${yn('voucher', [['no', 'No'], ['yes', 'Yes']])}
+        <div id="rw-vbox" style="display:${q.voucher === 'yes' ? '' : 'none'};"><label class="rl" for="rw-pha">Housing authority</label><input class="ri" id="rw-pha" value="${esc(q.pha || '')}" placeholder="Pueblo Housing Authority">
+        <label class="rl" for="rw-tp">Tenant pays each month ($)</label><input class="ri" id="rw-tp" type="number" min="0" value="${esc(q.tp || '')}">
+        <label class="rl" for="rw-hp">Housing authority pays each month ($)</label><input class="ri" id="rw-hp" type="number" min="0" value="${esc(q.hp || '')}"></div></div>
+      <div class="rw-q"><b>Was the home built before 1978?</b>${yn('old', [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']])}<p class="rw-hint">Older homes need a lead paint notice by law. If you&rsquo;re not sure, we include it to be safe.</p></div>
+      <div class="rw-q"><b>Where should the tenant mail written notices to the owner?</b><p class="rw-hint">Colorado leases must list it. Usually the owner&rsquo;s or the LLC&rsquo;s mailing address. We remember it for next time.</p>
+        <input class="ri" id="rw-addr" style="margin-top:0.4rem;" value="${esc(q.addr || (() => { try { const m = JSON.parse(localStorage.getItem('ld_noticeaddr') || '{}'); return m[(S.prop || {}).entity || ''] || m._last || ''; } catch (e) { return ''; } })())}" placeholder="Street, city, state ZIP"></div>
+      <p class="rw-hint" style="margin-top:1rem;">Need something unusual (storage unit, payment plan, extra rules)? You can add it on the next screen with &ldquo;Change more details&rdquo;.</p>
+      ${rwNav('Show me the lease &rarr;')}`);
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { q[b.dataset.q] = b.dataset.v; document.querySelectorAll(`[data-q="${b.dataset.q}"]`).forEach(x => x.classList.toggle('on', x === b));
+      document.getElementById('rw-petbox').style.display = q.pets === 'yes' ? '' : 'none'; document.getElementById('rw-vbox').style.display = q.voucher === 'yes' ? '' : 'none'; });
+    rwWire(() => {
+      const v = (id) => document.getElementById(id).value.trim();
+      for (const [k, m] of [['pets', 'Answer: will they have pets?'], ['util', 'Answer: who pays the utilities?'], ['voucher', 'Answer: is this a housing voucher?'], ['old', 'Answer: was the home built before 1978?']]) if (!q[k]) return m;
+      q.addr = v('rw-addr'); if (!q.addr || !/\d/.test(q.addr) || q.addr.length < 12) return rwMiss('rw-addr', 'Type the full mailing address for notices (street, city, state ZIP).');
+      try { const m = JSON.parse(localStorage.getItem('ld_noticeaddr') || '{}'); m[(S.prop || {}).entity || ''] = q.addr; m._last = q.addr; localStorage.setItem('ld_noticeaddr', JSON.stringify(m)); } catch (e) {}
+      if (q.pets === 'yes') { q.petN = v('rw-petn') || '1'; q.petR = v('rw-petr') || '0'; }
+      if (q.voucher === 'yes') { q.pha = v('rw-pha'); q.tp = v('rw-tp'); q.hp = v('rw-hp'); if (!q.pha) return rwMiss('rw-pha', 'Type the housing authority\u2019s name.'); if (q.tp === '' || q.hp === '') return rwMiss(q.tp === '' ? 'rw-tp' : 'rw-hp', 'Type both monthly amounts.'); }
+      return true;
+    });
+  }
+
+  // Steps 5-6: fill the full lease form behind a cover, then show its check page and sign & send page.
+  function rwHandoff() {
+    const S = rwState(); window.__rwOn = true;
+    window.__intakeId = null; window.__intakeName = ''; window.__intakeUnit = ''; window.__intakePrefill = null; window.__restoreDraft = false; window.__leaseFromTenant = null; window.__leasePropPre = null;
+    renderForm();
+    const cover = document.createElement('div'); cover.id = 'rw-cover'; cover.style.cssText = 'position:fixed;inset:0;z-index:9990;background:#FFFBF4;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;color:#6E1F2F;';
+    cover.textContent = 'Getting your lease ready…'; document.body.appendChild(cover);
+    const g = (id) => document.getElementById(id);
+    const set = (id, v) => { const el = g(id); if (el && v != null) { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); } };
+    const chk = (id, on) => { const el = g(id); if (el) { el.checked = !!on; el.dispatchEvent(new Event('change')); } };
+    const P = S.prop || {}; const ps = g('f-property-select');
+    const ix = PROPERTIES.findIndex(p => pfNorm(p.street + ' ' + (p.unit || '')) === pfNorm(P.street + ' ' + (P.unit || '')));
+    if (ps) { ps.value = ix >= 0 ? String(ix) : '__manual__'; ps.dispatchEvent(new Event('change')); }
+    setTimeout(() => {
+      set('f-address', P.street); set('f-unit', P.unit || ''); set('f-cityzip', P.cityZip);
+      if (P.entity && !g('f-entity').value) { const es = g('f-entity-select'); if (es) { es.value = ENTITIES.includes(P.entity) ? P.entity : '__other__'; es.dispatchEvent(new Event('change')); } set('f-entity', P.entity); }
+      const t = S.t || {}; set('f-tenant', t.n1); set('f-phone', t.p1); set('f-email', t.e1); set('f-tenant2', t.n2 || ''); set('f-phone2', t.p2 || ''); set('f-email2', t.e2 || '');
+      const tt = document.querySelector(`input[name="f-termtype"][value="${S.len === 'mtm' ? 'mtm' : 'fixed'}"]`); if (tt) { tt.checked = true; tt.dispatchEvent(new Event('change')); }
+      set('f-start', S.start); set('f-end', S.len === 'mtm' ? '' : S.end); set('f-rent', S.rent); set('f-dueday', '1');
+      const dep = document.querySelector('#deposit-rows .deposit-row [data-field="amount"]'); if (dep) { dep.value = S.dep; dep.dispatchEvent(new Event('input')); }
+      const q = S.q || {};
+      if (q.pets === 'yes') { chk('f-haspetrent', parseFloat(q.petR) > 0); set('f-petrentamount', q.petR || '0'); set('f-petcount', q.petN || '1'); set('f-pets', 'The Tenant may keep ' + (q.petN || '1') + ' pet' + ((+q.petN || 1) > 1 ? 's' : '') + ' at the Leased Property with the Landlord\u2019s written approval. No other animals are permitted without the Landlord\u2019s prior written approval.'); }
+      if (g('f-utilmode') && q.util) { g('f-utilmode').value = q.util; g('f-utilmode').dispatchEvent(new Event('change')); }
+      chk('f-voucher', q.voucher === 'yes'); if (q.voucher === 'yes') { set('f-pha', q.pha); set('f-tenantportion', q.tp); set('f-happortion', q.hp); }
+      chk('f-pre1978', q.old !== 'no'); if (q.addr) set('f-landlordaddr', q.addr);
+      chk('f-prorate', !!S.prorate);
+      setTimeout(() => { const f = g('lease-form'); cover.remove(); if (f) { if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true })); } }, 250);
+    }, 120);
+  }
+  window.rwBackToQs = () => { const S = rwState(); S.step = 4; rwSave(); goHash('#/rent'); if (location.hash === '#/rent') renderRentWizard(); };
+  window.rwMoreDetails = () => { window.__rwOn = false; window.__restoreDraft = true; renderForm(); window.scrollTo(0, 0); };
+  function rwInnagoCard(d) {
+    const rows = [['Tenant', [d.tenantName, d.tenantName2].filter(Boolean).join(' and ')], ['Phone', [d.tenantPhone, d.tenantPhone2].filter(Boolean).join(', ')], ['Email', [d.tenantEmail, d.tenantEmail2].filter(Boolean).join(', ')], ['Property', (d.propertyAddress || '') + (d.unitLabel ? ', ' + d.unitLabel : '') + (d.cityZip ? ', ' + d.cityZip : '')], ['Monthly rent', d.rent ? fmtMoney(parseFloat(d.rent)) : ''], ['Lease', d.termType === 'mtm' ? 'Month to month from ' + fmtDate(d.startDate) : fmtDate(d.startDate) + ' to ' + fmtDate(d.endDate)], ['Deposit', (d.deposits || []).map(x => x.label + ' ' + fmtMoney(parseFloat(x.amount) || 0)).join(', ')]].filter(r => r[1]);
+    return `<div class="card no-print" style="margin-top:1rem;border-top-color:#C9962E;"><div class="section-label">Put it in Innago too</div>
+      <p style="margin:0.2rem 0 0.6rem;">Innago doesn&rsquo;t let other apps add leases, so this part is by hand. In Innago: <strong>Tenants &rarr; Add tenant</strong>, then <strong>Leases &rarr; Add lease</strong>. Tap a box to copy it.</p>
+      ${rows.map(([k, v]) => `<button class="btn btn-ghost" data-rwcopy="${esc(v)}" style="display:block;width:100%;text-align:left;margin:0.3rem 0;"><span class="hint" style="display:block;margin:0;">${esc(k)}</span><strong>${esc(v)}</strong></button>`).join('')}
+      <p class="hint">When it&rsquo;s fully signed, download the PDF from Lease status and upload it to the lease in Innago. Lease Desk picks up the Innago lease on its next sync.</p></div>`;
+  }
+
   async function renderNewLeaseChooser() {
     app.innerHTML = header() + `<p class="hint" style="text-align:center;padding:2rem 0;">Loading&hellip;</p>`;
     let pending = [];
@@ -8319,7 +8533,7 @@ ${steps(0, LL_STEPS)}
     window.scrollTo(0, 0);
   }
   function startBlankLease() {
-    window.__intakeId = null; window.__intakeName = ''; window.__intakeUnit = ''; window.__intakePrefill = null;
+    window.__rwOn = false; window.__intakeId = null; window.__intakeName = ''; window.__intakeUnit = ''; window.__intakePrefill = null;
     window.__restoreDraft = false;
     renderForm(); window.scrollTo(0, 0);
   }
@@ -8336,7 +8550,7 @@ ${steps(0, LL_STEPS)}
   }
   window.startFromIntake = startFromIntake;
 
-  function editDraft() { window.__restoreDraft = true; renderForm(); window.scrollTo(0, 0); }
+  function editDraft() { if (window.__rwOn) return rwBackToQs(); window.__restoreDraft = true; renderForm(); window.scrollTo(0, 0); }
   window.editDraft = editDraft;
 
   function restoreFormFrom(d) {
@@ -8495,8 +8709,8 @@ ${steps(0, LL_STEPS)}
       return esc(dep.label) + ': ' + fmtMoney(dep.amount) + (dep.status === 'carried' ? ' (already held)' : dep.status === 'nonrefundable' ? ' (non-refundable fee)' : ' (due at signing)');
     }).join('<br>') || 'None';
     app.innerHTML = header() + `
-      <button class="step-back" onclick="editDraft()">&larr; Go back and fix</button>
-${steps(1, LL_STEPS)}
+      ${window.__rwOn ? '' : '<button class="step-back" onclick="editDraft()">&larr; Go back and fix</button>'}
+${window.__rwOn ? rwSteps(5) : steps(1, LL_STEPS)}
       <h1>Check before sending</h1>
       <div class="card" style="border-left:4px solid ${errors.length ? '#b3261e' : warns.length ? '#a8803c' : 'green'};">
         ${clean ? `<p style="color:green;margin:0;"><strong>&#10003; Everything checks out.</strong> Give the summary below one last look.</p>` : `
@@ -8521,7 +8735,7 @@ ${steps(1, LL_STEPS)}
         ${d.isVoucher ? row('Housing voucher', 'Tenant pays ' + fmtMoney(parseFloat(d.tenantPortion) || 0) + ' &middot; ' + esc(d.phaName || 'housing authority') + ' pays ' + fmtMoney(parseFloat(d.hapPortion) || 0)) : ''}
       </div>
       <div class="btn-row">
-        <button class="btn btn-ghost" onclick="editDraft()">&larr; Go back and fix</button>
+        ${window.__rwOn ? '<button class="btn btn-ghost" onclick="rwBackToQs()">&larr; Back</button><button class="btn btn-ghost" onclick="rwMoreDetails()">Change more details</button>' : '<button class="btn btn-ghost" onclick="editDraft()">&larr; Go back and fix</button>'}
         <button class="btn ${errors.length ? 'btn-brass' : 'btn-primary'}" id="review-continue">${clean ? 'Looks right, continue' : 'Send anyway'}</button>
       </div>`;
     window.scrollTo(0, 0);
@@ -9217,10 +9431,10 @@ ${steps(1, LL_STEPS)}
     const digits = String(d.tenantPhone || '').replace(/\D/g, '');
     const code = digits.length >= 4 ? digits.slice(-4) : '';
     app.innerHTML = header() + `
-      <button class="step-back" onclick="editDraft()">&larr; Edit details</button>
-${steps(2, LL_STEPS)}
+      ${window.__rwOn ? '<button class="step-back" id="rw-back5">&larr; Back to the check</button>' : '<button class="step-back" onclick="editDraft()">&larr; Edit details</button>'}
+${window.__rwOn ? rwSteps(6) : steps(2, LL_STEPS)}
       <div class="banner banner-brass">Last step: sign as landlord, then the lease goes into ${esc(d.tenantName || 'the tenant')}'s portal for their signature.</div>
-      <div class="paper">${leaseBody(d)}</div>
+      ${window.__rwOn ? `<details class="card no-print" style="margin:0 0 1rem;"><summary style="cursor:pointer;font-weight:800;font-size:1.15rem;color:#6E1F2F;">&#128196; Read the whole lease (tap to open)</summary><div class="paper" style="margin-top:0.8rem;">${leaseBody(d)}</div></details><p id="rw-signhint" style="font-size:1.1rem;margin:0 0 0.6rem;">Sign below with your finger or type your name, then tap the big button. That sends it to ${esc(d.tenantName || 'the tenant')} to sign.</p>` : `<div class="paper">${leaseBody(d)}</div>`}
       <div id="publish-area">
         ${signPanelHtml('llpre', 'Sign as landlord', d.agent || '')}
         <div class="btn-row">
@@ -9238,6 +9452,7 @@ ${steps(2, LL_STEPS)}
       </div>
     `;
     setupSignPanel('llpre');
+    { const b5 = document.getElementById('rw-back5'); if (b5) b5.onclick = () => renderReview(d); }
     const area = document.getElementById('publish-area');
     const errEl = document.getElementById('publish-error');
     const showDone = (id) => {
@@ -9251,13 +9466,21 @@ ${steps(2, LL_STEPS)}
           <p>${d.landlordSignerName ? 'You signed. ' : ''}They can sign now: <strong>lease-desk.netlify.app &rarr; Continue my lease</strong>, then their name and ${code ? 'access code <strong>' + code + '</strong> (last 4 of their cell)' : 'the last 4 of their cell'}.</p>
           <p class="hint">${d.landlordSignerName ? 'When they sign, the lease is complete and you\'ll see it under Lease status.' : 'When they sign, it shows under Lease status for your countersignature.'}</p>
           <div class="btn-row" style="flex-wrap:wrap;">
-            ${sms ? '<a class="btn btn-primary" style="text-decoration:none;" href="' + sms + '">Text them</a>' : ''}
+            ${sms ? '<a class="btn btn-primary" style="text-decoration:none;" href="' + sms + '">&#128172; Text them the link</a>' : ''}
+            ${d.tenantEmail ? '<a class="btn btn-primary" style="text-decoration:none;" href="mailto:' + encodeURIComponent([d.tenantEmail, d.tenantEmail2].filter(Boolean).join(',')).replace(/%2C/g, ',').replace(/%40/g, '@') + '?subject=' + encodeURIComponent('Your lease for ' + propertyLine(d)) + '&body=' + encodeURIComponent(msg) + '">&#9993;&#65039; Email them the link</a>' : ''}
             <button class="btn btn-ghost" id="btn-copy-msg">Copy message</button>
             <button class="btn btn-ghost" onclick="goHash('#/status')">Lease status</button>
-            <button class="btn btn-ghost" onclick="goHash('#/new')">Start another lease</button>
+            <button class="btn btn-ghost" onclick="${window.__rwOn ? 'rentOutUnit()' : "goHash('#/new')"}">Start another lease</button>
+            ${ownerCode() ? `<button class="btn btn-ghost" onclick="goHash('#/owner')">Back to Today</button>` : ''}
           </div>
-        </div>`;
+          <p style="margin:0.8rem 0 0;"><strong>What happens next:</strong> they open the link and sign. You get a &#128276; notice when they do${d.landlordSignerName ? ', and the lease is done' : ', then you sign last'}.</p>
+        </div>${ownerCode() ? rwInnagoCard(d) : ''}`;
       document.getElementById('btn-copy-msg').addEventListener('click', function () { copyLinkText(msg, this); });
+      area.querySelectorAll('[data-rwcopy]').forEach(b => b.addEventListener('click', function () { copyLinkText(this.dataset.rwcopy, this.querySelector('strong')); }));
+      if (window.__rwOn) { window.__rwOn = false; try { sessionStorage.removeItem('ld_rw'); } catch (e) {} window.__rw = null;
+        Array.from(app.children).forEach(el => { if (el !== area && !el.contains(area) && !el.matches('header, .site-header, #ow-bar')) el.style.display = 'none'; });
+        area.insertAdjacentHTML('afterbegin', `<div style="text-align:center;padding:1rem 0 0.4rem;"><div style="font-size:3rem;line-height:1;color:#2E7D4F;">&#10003;</div><h1 style="margin:0.3rem 0 0.2rem;color:#2E7D4F;">Sent to ${esc(d.tenantName || 'the tenant')}</h1><p style="font-size:1.1rem;margin:0;">The lease is waiting for them to sign.</p></div>`);
+        window.scrollTo(0, 0); }
     };
     const publish = async (btn, withSig) => {
       if (withSig) {
