@@ -1135,8 +1135,12 @@
     // Started from "Make a 10-day notice" on the rent page: pick the tenant and the unpaid month for them
     const pre = window.__wzPre; window.__wzPre = null;
     if (pre) {
+      // already under eviction: go straight to where it was left off instead of starting over
+      const open = cases.find(c => caseOngoing(c) && tenantPid(c.propertyLine || '', c.tenantName || '') === pre.pid);
+      if (open && !pre.amount) { if (window.continueEviction) return continueEviction(open.id); }
       const i = arch.findIndex(a => tenantPid(a.property, a.tenant) === pre.pid);
-      const btn = i >= 0 && document.querySelector(`.wz-list .wz-opt[data-src="arch"][data-i="${i}"]`);
+      const ci = cases.findIndex(c => tenantPid(c.propertyLine || '', c.tenantName || '') === pre.pid);
+      const btn = (i >= 0 && document.querySelector(`.wz-list .wz-opt[data-src="arch"][data-i="${i}"]`)) || (ci >= 0 && document.querySelector(`.wz-list .wz-opt[data-src="case"][data-i="${ci}"]`));
       if (btn) { btn.click(); const t0 = Date.now(); const iv = setInterval(() => { const w = WZ();
         if (w.step === 'reason') { clearInterval(iv); if (!pre.amount) return; const rb = document.querySelector('[data-r="rent"]'); if (rb) { rb.click(); WZ().notice.rent = [{ due: pre.due, period: pre.period, amount: String(pre.amount) }]; wzDraw(); } }
         else if (Date.now() - t0 > 10000) clearInterval(iv); }, 150); }
