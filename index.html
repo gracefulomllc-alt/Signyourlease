@@ -4953,7 +4953,7 @@
           ${tile('#/hub/evict', 'Evictions', 'Make a notice, open eviction files, and serve papers.', false)}
           ${tile('#/hub/listings', 'Listings & inquiries', 'What shows on the website, and who asked about renting or buying.', false)}
         </div></div>
-        <p style="text-align:center;"><a href="#" style="font-size:0.82rem;" onclick="lockDevice();return false;">Sign out on this device</a></p>
+        <button class="btn btn-ghost" style="width:100%;font-size:1.15rem;font-weight:700;padding:0.85rem;margin-top:0.4rem;" onclick="lockDevice()">Sign out on this device</button>
       </div>`;
     window.scrollTo(0, 0);
     homeServeCard();
