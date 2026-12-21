@@ -5886,13 +5886,13 @@
     const draw = () => {
       box.innerHTML = (host ? '' : `<div style="display:flex;justify-content:space-between;gap:0.6rem;align-items:flex-start;"><div><h3 style="margin:0;color:#6E1F2F;font-size:1.3rem;">${esc(names)}</h3><div class="hint" style="font-size:1rem;">&#127968; ${esc(p.property || '')}</div></div><button class="btn" data-tm="x" style="border:none;background:none;font-size:1.6rem;line-height:1;color:#6E1F2F;">&times;</button></div>`) + `
         ${tmStatus()}
-        ${ev ? `<div style="background:#FDECEA;border-radius:10px;padding:0.55rem 0.7rem;margin-top:0.6rem;">${evLine(ev)}</div>` : ''}
+        ${ev ? `<div style="background:#FDECEA;border-radius:10px;padding:0.55rem 0.7rem;margin-top:0.6rem;">${evLine(ev)}${evButton(ev)}</div>` : ''}
         ${host ? '<div style="font-size:0.8rem;font-weight:800;letter-spacing:0.07em;color:#8A6D2B;margin-top:1rem;">EVERYTHING YOU CAN DO</div>' : ''}
         ${g('TENANT', [host ? '' : b('prof', 'Open profile', true), b('edit', 'Edit'), b('note', 'Add a note'), b('del', '&#128465; Delete')])}
         ${host ? '' : g('CONTACT', [ph[0] ? a('tel:' + String(ph[0]).replace(/[^\d+]/g, ''), '&#128222; Call') : '', ph.length ? a('sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(','), '&#128172; Text') : '', em.length ? a('mailto:' + em.join(','), '&#9993;&#65039; Email') : '', b('notice', 'Send a notice')])}
         ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease), p.current ? b('moveout', '&#128666; Moving out') : ''])}
         ${g('MONEY', [b('paid', '&#10003; Record a payment', true), b('rcpt', 'Full receipt (deposit, partial month)'), row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
-        ${g('PROBLEMS', [ev ? b('evsteps', '&#9878; Open the eviction', true) : '', b('evict', '&#128220; Eviction notice'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
+        ${g('PROBLEMS', [ev ? '' : b('evict', '&#128220; Start an eviction'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
       box.querySelectorAll('[data-tm]').forEach(el => el.addEventListener('click', () => act(el.dataset.tm)));
     };
     const go = (h) => { close(false); goHash(h); };
@@ -5969,7 +5969,7 @@
     }
     if (t && t.closed) return null;
     const open = (c.notices || []).filter(n => !n.outcome || n.outcome.status === 'open'); const n = open[open.length - 1];
-    if (!n) { if ((c.notices || []).some(x => x.outcome && x.outcome.status && x.outcome.status !== 'open')) return null; return { id: c.id, title: 'Eviction file open, no steps started yet', since: c.createdAt ? isoOf(new Date(c.createdAt)) : '' }; }
+    if (!n) return null; // a plain tenant file with no open notice and no steps isn't an eviction
     return { id: c.id, title: 'Notice made, steps not started', date: n.plannedServiceISO || '', label: 'Planned delivery', since: n.createdAt ? isoOf(new Date(n.createdAt)) : '' };
   }
   function evFor(cases, property, tenant) {
@@ -5978,6 +5978,12 @@
     for (const c of hits) { const st = evStatus(c); if (st) return st; } return null;
   }
   const evLine = (e) => !e ? '' : `<span style="display:block;margin-top:0.25rem;font-size:0.9rem;color:#B3261E;font-weight:700;">&#9878; Under eviction${e.step ? ' &middot; step ' + esc(e.step) : ''}: ${esc(e.title)}${e.date ? ' &middot; ' + esc((e.label || 'due').toLowerCase()) + ' ' + esc(fmtDate(e.date)) + (e.late ? ' (past)' : '') : ''}${e.court ? ' &middot; court ' + esc(fmtDate(e.court)) : ''}${e.since ? ' &middot; started ' + esc(fmtDate(e.since)) : ''}</span>`;
+  // Continue an eviction exactly where it was left off (the first unchecked step), or open its file if steps haven't started
+  window.continueEviction = (id) => { window.__trAll = false; window.__trIdx = null; window.__trFor = null; window.__trWasCur = null; const sh = document.getElementById('rr-sheet'); if (sh) sh.remove();
+    const h = '#/evict/steps/' + encodeURIComponent(id); if (location.hash === h) openTrack(id); else goHash(h); };
+  const evButton = (e) => !e ? '' : `<button type="button" data-evgo="${esc(e.id)}" onclick="event.stopPropagation();continueEviction('${esc(e.id)}')" style="display:block;width:100%;text-align:left;margin:0.5rem 0 0;padding:0.8rem 0.9rem;border:none;border-radius:12px;background:#B3261E;color:#fff;cursor:pointer;">
+      <span style="display:block;font-size:1.15rem;font-weight:800;">&#9654; ${e.step ? 'Continue the eviction' : 'Open the eviction file'}</span>
+      <span style="display:block;font-size:0.98rem;margin-top:0.15rem;opacity:0.95;">${e.step ? 'Next: ' + esc(e.title) + (e.date ? ' &middot; ' + (e.late ? 'was due ' : (e.label || 'due').toLowerCase() + ' ') + esc(fmtDate(e.date)) : '') + ' (step ' + esc(e.step) + ')' : esc(e.title)}</span></button>`;
   async function owOverview() {
     app.innerHTML = owShell('Overview', '<p class="hint" style="font-size:1.1rem;">Loading everything&hellip;</p>'); window.scrollTo(0, 0);
     const k = encodeURIComponent(staffKey());
@@ -6004,6 +6010,7 @@
           <span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.05rem;">${esc(full ? x.addr : (x.u.unit || x.addr))}</strong><span style="display:block;color:#4a3b3f;">${x.lease ? esc(x.lease.tenant) : '<em style="color:#888;">No tenant</em>'}</span>
             <span style="display:block;font-size:0.88rem;color:#6b5b5f;">${x.lease ? (x.lease.rent ? rrMoney(parseFloat(x.lease.rent)) + '/mo' : '') + (x.lease.endDate ? ' &middot; ends ' + esc(fmtDate(x.lease.endDate)) : x.lease.termType === 'mtm' ? ' &middot; month to month' : '') : ''}</span>${evLine(x.ev)}</span>
           ${chip(x)}<span style="color:#C9962E;font-size:1.3rem;">&#9656;</span></button>
+        ${x.ev ? `<div style="padding:0 0 0.7rem;">${evButton(x.ev)}</div>` : ''}
         <div class="ov-acts" id="ov-acts-${i}" style="display:none;padding:0 0 0.9rem;"></div></div>`;
     const body = `<div style="position:sticky;top:0;z-index:5;background:#FFFDF8;padding:0.3rem 0 0.6rem;">
         <input id="ov-q" type="search" placeholder="Search a name, address, unit, phone or email" autocomplete="off" style="width:100%;font-size:1.1rem;padding:0.8rem 1rem;border:2px solid #E2D3B7;border-radius:12px;box-sizing:border-box;"></div>

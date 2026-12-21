@@ -205,7 +205,7 @@ async function buildProfiles(store) {
     if (!p.leases.length && !p.manual) p.current = p.current || !(c.track && c.track.closed);
     if (!p.seedPhones.some(Boolean) && (c.phone || c.tenantPhone)) p.seedPhones = [c.phone || c.tenantPhone || ''];
     const link = '#/evict/case/' + c.id;
-    p.cases.push({ id: c.id, open: !(c.track && c.track.closed) });
+    p.cases.push({ id: c.id, open: !!((c.track && !c.track.closed) || (c.notices || []).some(n => !n.outcome || n.outcome.status === 'open')) }); // a real eviction: steps running or a notice still open
     if (c.createdAt) p.history.push(ev(c.createdAt, 'eviction', 'Eviction file opened', '', { link }));
     for (const n of c.notices || []) {
       const nm = n.kind === 'terminate' ? 'Notice to Terminate (JDF 99B)' : n.kind === 'demand' ? 'Demand for Compliance or Possession (JDF 99A)' : 'Notice';
