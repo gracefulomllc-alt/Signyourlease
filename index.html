@@ -378,6 +378,47 @@
   const ownerBaseScope = () => { try { return localStorage.getItem('ld_scope') || ''; } catch (e) { return ''; } };
   const ownerView = () => { try { return localStorage.getItem('ld_view') || ''; } catch (e) { return ''; } };
   const ownerScope = () => ownerBaseScope() || (ownerView() === 'pueblo' ? 'pueblo' : '');
+
+  // ---- Pueblo colors: CSU Rams green and gold whenever the Pueblo-only view is on (burgundy/gold everywhere else)
+  // Shift by hue so every shade follows: burgundy (hue 330-359) -> CSU green, gold/brass (hue 30-50) -> CSU gold, warm creams -> soft green-white. Error reds (hue 0-10) stay red.
+  function pbShift(r, g, b) {
+    r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, sa = 0; const l = (mx + mn) / 2; const d = mx - mn;
+    if (d) { sa = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
+    let H = h, S = sa, L = l;
+    if (sa > 0.12 && h >= 325 && h < 359.5) { H = 137; S = sa * 0.8; L = l < 0.5 ? l * 0.8 : l; }
+    else if (sa > 0.25 && h >= 30 && h <= 52 && l < 0.85) { H = 56; S = sa * 0.72; L = l >= 0.4 && l < 0.72 ? Math.min(l + 0.12, 0.74) : l; }
+    else if (sa > 0.2 && h >= 15 && h <= 55 && l >= 0.85) { H = 72; S = sa * 0.55; }
+    else return null;
+    const q = L < 0.5 ? L * (1 + S) : L + S - L * S, p2 = 2 * L - q; const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p2 + (q - p2) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p2 + (q - p2) * (2 / 3 - t) * 6 : p2; };
+    const hh = H / 360; return [f(hh + 1 / 3), f(hh), f(hh - 1 / 3)].map(x => Math.round(x * 255));
+  }
+  const pbHex = (c) => '#' + c.map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const pbRecolor = (t) => { if (!t) return t;
+    t = t.replace(/#([0-9a-fA-F]{6})\b/g, (m, h) => { const c = pbShift(parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)); return c ? pbHex(c) : m; });
+    t = t.replace(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/g, (m, r, g, b, al) => { const c = pbShift(+r, +g, +b); return c ? (al ? 'rgba(' + c.join(', ') + al + ')' : 'rgb(' + c.join(', ') + ')') : m; });
+    return t; };
+  let __pbOn = false, __pbObs = null;
+  const pbStyleEl = (el) => { if (el.__pbOrig == null) el.__pbOrig = el.textContent; el.textContent = __pbOn ? pbRecolor(el.__pbOrig) : el.__pbOrig; };
+  function pbPaint(root) {
+    if (!root || root.nodeType !== 1) return;
+    const els = [root, ...root.querySelectorAll('[style],[fill],[stroke],style')];
+    els.forEach(el => {
+      if (el.tagName === 'STYLE') { if (el.id !== 'pb-skip') pbStyleEl(el); return; }
+      const st = el.getAttribute('style'); if (st && /#|rgba/i.test(st)) { const n = pbRecolor(st); if (n !== st) el.setAttribute('style', n); }
+      ['fill', 'stroke'].forEach(a => { const v = el.getAttribute(a); if (v && v[0] === '#') { const n = pbRecolor(v); if (n !== v) el.setAttribute(a, n); } });
+    });
+  }
+  function applyPuebloTheme() {
+    let on = false; try { on = !!localStorage.getItem('ld_owner') && ownerScope() === 'pueblo'; } catch (e) {}
+    if (on === __pbOn) return; __pbOn = on;
+    ['ow-plus', 'ow-bottom'].forEach(id => { const el = document.getElementById(id); if (el) el.remove(); });
+    document.documentElement.classList.toggle('pb-theme', on);
+    document.querySelectorAll('style').forEach(pbStyleEl);
+    const mc = document.querySelector('meta[name="theme-color"]'); if (mc) { if (mc.__orig == null) mc.__orig = mc.content; mc.content = on ? '#1E4D2B' : mc.__orig; }
+    if (on) { pbPaint(document.body); if (!__pbObs) { __pbObs = new MutationObserver((ms) => { if (!__pbOn) return; ms.forEach(m => { if (m.type === 'attributes') { if (m.attributeName === 'style') { const st = m.target.getAttribute('style') || ''; const n = pbRecolor(st); if (n !== st) m.target.setAttribute('style', n); } return; } m.addedNodes.forEach(nd => { if (nd.nodeType === 1) pbPaint(nd); }); }); }); }
+      __pbObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] }); }
+    else if (__pbObs) { __pbObs.disconnect(); }
+  }
   const PUEBLO_RE_C = /\b411\s+(thunder\s*wolf|troy)\b|\b204[35]\s+(e\.?|east)\s*4(th)?\b|tldr\s*enterprise/i;
   const inScopeP = (p) => ownerScope() !== 'pueblo' || PUEBLO_RE_C.test([p.street, p.cityZip, p.entity].join(' '));
   function applyOwnerCheck(r) {
@@ -634,6 +675,7 @@
     if (pathMatch) { loadShortLease(pathMatch[1]); return; }
 
     const hash = location.hash;
+    try { applyPuebloTheme(); } catch (e) {}
     { const sh = document.getElementById('rr-sheet'); if (sh && window.__lastRouteHash !== hash) sh.remove(); window.__lastRouteHash = hash; }
     { const ow = hash === '#/owner' || hash.startsWith('#/owner/');
       const om = ownerMode() && !hash.startsWith('#lease=') && !hash.startsWith('#/ad/');
@@ -5607,7 +5649,7 @@
     document.getElementById('ow-go').addEventListener('click', go);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   }
-  window.setOwnerView = (v) => { try { localStorage.setItem('ld_view', v); } catch (e) {} __inn.at = 0; __inn.snap = null; __inn.roll = null; __tpCache = null;
+  window.setOwnerView = (v) => { try { localStorage.setItem('ld_view', v); } catch (e) {}  __inn.at = 0; __inn.snap = null; __inn.roll = null; __tpCache = null;
     if (location.hash === '#/owner') route(); else goHash('#/owner'); };
   function renderViewChooser() {
     app.innerHTML = owHeader() + `<div class="ow-wrap rw">${RW_CSS}
