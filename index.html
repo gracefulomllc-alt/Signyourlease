@@ -5276,7 +5276,7 @@
       if (auto) {
         box.innerHTML = savedTxt + '<p class="hint">Adding it to Innago&hellip;</p>';
         const rec = await fetch('/api/innago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: staffKey(), action: 'record-payment', acct: r.innago.acct, invoiceUid: inv.uid, tenantUid: tUid, amount: amt, receiptId: receiptId || '' }) }).then(x => x.json()).catch(e => ({ error: e.message }));
-        if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'innago', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt + `<p style="color:#2E7D4F;font-size:1.05rem;"><strong>&#10003; Also added to Innago</strong> on invoice #${esc(String(inv.number || ''))} for ${esc(tName)}.</p>`); }
+        if (rec.ok) { tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'innago', title: 'Recorded in Innago: ' + rrMoney(amt), detail: 'Invoice #' + (inv.number || '') }); return done(savedTxt.replace('Receipt saved in Lease Desk', 'Paid in Lease Desk and Innago') + `<p style="color:#2E7D4F;font-size:1.05rem;"><strong>&#10003; Paid in Innago</strong> on invoice #${esc(String(inv.number || ''))} for ${esc(tName)}.</p>`); }
         return done(savedTxt + `<p style="color:#8F2B3D;"><strong>Not added to Innago:</strong> ${esc(rec.error || 'Innago said no.')}</p><p class="hint">The Lease Desk receipt is kept. You can add it in Innago yourself.</p>`);
       }
       box.innerHTML = savedTxt + `<div class="ow-card" style="border-left:6px solid #C9962E;"><strong style="font-size:1.1rem;">Also record it in Innago?</strong>
@@ -5407,6 +5407,8 @@
     }));
   }
   // "They paid": save a Lease Desk receipt, then ask before recording it in Innago too
+  const innLinked = (r) => !!(r && r.innago && (r.innago.tenants || []).length);
+  window.payLabel = (r) => innLinked(r) ? '&#10003; Paid (+ Innago)' : '&#10003; Paid';
   function rrPaidSheet(r, opt) { opt = opt || {};
     const old = document.getElementById('rr-sheet'); if (old) old.remove();
     const wrap = document.createElement('div'); wrap.id = 'rr-sheet';
@@ -5423,7 +5425,7 @@
       <div class="field"><label>How they paid</label><select id="rp-m"><option>Cash</option><option>Check</option><option>Money order</option><option>Zelle / Venmo / Cash App</option><option>Other</option></select></div>
       <div class="field"><label>Date received</label><input id="rp-d" type="date" value="${todayISO()}"></div>
       <div id="rp-msg" class="hint" style="min-height:1.2rem;"></div>
-      <div style="display:flex;gap:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="rp-save" style="flex:1;">Save receipt</button><button class="btn" id="rp-x" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Cancel</button></div>`;
+      <div style="display:flex;gap:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="rp-save" style="flex:1;">${opt.auto && innLinked(r) ? 'Paid: save it here and in Innago' : 'Save the payment'}</button><button class="btn" id="rp-x" style="border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Cancel</button></div>`;
     box.querySelector('#rp-x').onclick = () => close(false);
     box.querySelector('#rp-save').onclick = async () => {
       const amt = parseFloat(box.querySelector('#rp-amt').value); const method = box.querySelector('#rp-m').value; const date = box.querySelector('#rp-d').value || todayISO();
@@ -5699,7 +5701,7 @@
     // rent that's late this month (from Innago + Lease Desk receipts)
     const rows = (S && S.roll && S.roll.rows) || []; const lateRows = rows.filter(r => r.tracked && r.late && r.short > 1 && !r.autoPaid);
     const lateAmt = lateRows.reduce((t, r) => t + r.short, 0);
-    lateRows.sort((a, b) => b.short - a.short).forEach(r => todo.push({ pid: r.pid, lvl: 'now', tag: 'Rent late', title: r.tenant + ': ' + rrMoney(r.short) + ' late for ' + rrMonth(), sub: 'Paid ' + rrMoney(r.paid) + ' of ' + rrMoney(r.rent) + '. Record it if they paid, or send a reminder.', addr: r.property, href: '#/owner/innago', extra: `<button class="btn" data-today-paid="${esc(r.pid)}" style="font-size:1rem;background:#2E7D4F;color:#fff;border:none;font-weight:700;">&#10003; They paid</button>` }));
+    lateRows.sort((a, b) => b.short - a.short).forEach(r => todo.push({ pid: r.pid, lvl: 'now', tag: 'Rent late', title: r.tenant + ': ' + rrMoney(r.short) + ' late for ' + rrMonth(), sub: 'Paid ' + rrMoney(r.paid) + ' of ' + rrMoney(r.rent) + '. Record it if they paid, or send a reminder.', addr: r.property, href: '#/owner/innago', extra: `<button class="btn" data-today-paid="${esc(r.pid)}" style="font-size:1rem;background:#2E7D4F;color:#fff;border:none;font-weight:700;">${payLabel(r)}</button>` }));
     pastDue.forEach(i => todo.push({ pid: tenantPid(i.property, i.tenant), lvl: 'now', tag: 'Lease ended', title: i.tenant + ': lease ended ' + fmtDate(i.endDate), sub: 'Now month to month. Renew, raise rent, or end it.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
     expiring.filter(i => i.daysLeft <= 30).forEach(i => todo.push({ pid: tenantPid(i.property, i.tenant), lvl: 'soon', tag: i.daysLeft + ' days', title: i.tenant + ': lease ends ' + fmtDate(i.endDate), sub: 'Decide: renew, raise rent, month to month, or don\'t renew.', addr: itemAddr(i), href: '#/renewals/' + encodeURIComponent(i.key) }));
     waiting.forEach(a => todo.push({ lvl: 'soon', tag: 'Signatures', title: (a.title || 'Lease change') + ' is waiting on signatures', sub: 'Open it to see who still needs to sign. You sign last.', href: '#/addendum/' + a.id }));
@@ -5891,7 +5893,7 @@
         ${g('TENANT', [host ? '' : b('prof', 'Open profile', true), b('edit', 'Edit'), b('note', 'Add a note'), b('del', '&#128465; Delete')])}
         ${host ? '' : g('CONTACT', [ph[0] ? a('tel:' + String(ph[0]).replace(/[^\d+]/g, ''), '&#128222; Call') : '', ph.length ? a('sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(','), '&#128172; Text') : '', em.length ? a('mailto:' + em.join(','), '&#9993;&#65039; Email') : '', b('notice', 'Send a notice')])}
         ${g('LEASE', [lease ? b('lease', 'View the lease') : '', lease ? b('renew', 'Renew / change') : '', b('newlease', lease && lease.current ? 'Start a new lease' : '&#10133; Start a lease', !lease), p.current ? b('moveout', '&#128666; Moving out') : ''])}
-        ${g('MONEY', [b('paid', '&#10003; Record a payment', true), b('rcpt', 'Full receipt (deposit, partial month)'), row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
+        ${g('MONEY', [b('paid', row && innLinked(row) ? '&#10003; Paid (+ Innago)' : '&#10003; Record a payment', true), b('rcpt', 'Full receipt (deposit, partial month)'), row && row.innago && (row.innago.tenants || []).length ? b('charge', '&#10133; Add a charge') : ''])}
         ${g('PROBLEMS', [ev ? '' : b('evict', '&#128220; Start an eviction'), row && row.innago && row.innago.propertyUid ? b('repair', '&#128295; Log a repair') : ''])}`;
       box.querySelectorAll('[data-tm]').forEach(el => el.addEventListener('click', () => act(el.dataset.tm)));
     };
@@ -6015,7 +6017,7 @@
     const pills = (x) => { const r = x.row, L = x.lease; const out = [];
       if (!L) return pill('Empty', '#EEE', '#555');
       if (x.ev) out.push(pill('&#9878; Eviction', '#B3261E', '#fff'));
-      if (r && r.tracked) out.push(r.short > 1 && !r.autoPaid ? pill(rrMoney(r.short) + (r.late ? ' late' : ' due'), r.late ? '#FDECEA' : '#FFF4D6', r.late ? '#B3261E' : '#8A6D2B') : pill('&#10003; ' + esc(mon) + ' paid', '#E6F4EA', '#2E7D4F'));
+      if (r && r.tracked) out.push(r.short > 1 && !r.autoPaid ? pill(rrMoney(r.short) + (r.late ? ' late' : ' due'), r.late ? '#FDECEA' : '#FFF4D6', r.late ? '#B3261E' : '#8A6D2B') : pill('&#10003; ' + esc(mon) + ' paid' + (innLinked(r) ? ' &middot; Innago' : ''), '#E6F4EA', '#2E7D4F'));
       else out.push(pill(r && r.autoPaid ? 'Pays direct' : 'Rent not in Innago', '#F3EDE2', '#6b5b5f'));
       if (x.dl != null) out.push(x.dl < 0 ? pill('Lease ended &middot; month to month', '#FFF4D6', '#8A6D2B') : pill(x.dl + ' days left on lease', x.dl <= 60 ? '#FFF4D6' : '#F3EDE2', x.dl <= 60 ? '#8A6D2B' : '#6b5b5f'));
       else if (L.termType === 'mtm' || !L.endDate) out.push(pill('Month to month', '#F3EDE2', '#6b5b5f'));
@@ -6025,12 +6027,12 @@
     const nextUp = (x, i) => { const r = x.row; const ph = ((x.prof || {}).phones || []).filter(Boolean);
       if (!x.lease) return `<div style="display:flex;margin-top:0.4rem;">${small('&#128273; Rent out this unit', 'rentout', i)}</div>`;
       const more = small('&#128100; Everything for this tenant &#9656;', 'card', i);
-      if (x.ev) return evButton(x.ev) + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${x.late ? small('&#10003; They paid', 'paid', i) : ''}${more}</div>`;
-      if (x.late) return big('&#10003; They paid', 'Record the ' + rrMoney(r.short) + ' (adds it to Innago)', 'paid', i, '#2E7D4F', '#fff') + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${ph.length ? small('&#128172; Text a reminder', 'remind', i) : ''}${small('&#128220; Late-rent notice', 'evict', i)}${more}</div>`;
-      if (x.ending) return big('&#128260; Decide on the lease', x.dl < 0 ? 'It ended ' + fmtDate(x.lease.endDate) + '. Renew, raise rent, or end it.' : 'Ends ' + fmtDate(x.lease.endDate) + '. Renew, raise rent, or let it go.', 'renew', i, '#6E1F2F', '#FFF3E6') + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${x.due ? small('&#10003; They paid', 'paid', i) : ''}${more}</div>`;
-      return `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.45rem;">${x.due ? small('&#10003; They paid', 'paid', i) : ''}${more}</div>`; };
+      if (x.ev) return evButton(x.ev) + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${x.late ? small(payLabel(x.row), 'paid', i) : ''}${more}</div>`;
+      if (x.late) return big(payLabel(r), 'Record the ' + rrMoney(r.short) + (innLinked(r) ? ' here and in Innago' : ' (this lease isn\u2019t in Innago)'), 'paid', i, '#2E7D4F', '#fff') + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${ph.length ? small('&#128172; Text a reminder', 'remind', i) : ''}${small('&#128220; Late-rent notice', 'evict', i)}${more}</div>`;
+      if (x.ending) return big('&#128260; Decide on the lease', x.dl < 0 ? 'It ended ' + fmtDate(x.lease.endDate) + '. Renew, raise rent, or end it.' : 'Ends ' + fmtDate(x.lease.endDate) + '. Renew, raise rent, or let it go.', 'renew', i, '#6E1F2F', '#FFF3E6') + `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;">${x.due ? small(payLabel(r), 'paid', i) : ''}${more}</div>`;
+      return `<div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:0.45rem;">${x.due ? small(payLabel(r), 'paid', i) : ''}${more}</div>`; };
     const unitRow = (x, i, full) => `<div class="ov-unit" data-i="${i}" data-tag="${x.tag}" style="border-top:1px solid #EFE4D2;padding:0.75rem 0 0.8rem;">
-        <div style="display:flex;gap:0.6rem;align-items:flex-start;"><span style="flex:1;min-width:0;">
+        <div style="display:flex;gap:0.6rem;align-items:flex-start;"><span ${x.lease ? `data-ova="card" data-i="${i}" ` : ''}style="flex:1;min-width:0;${x.lease ? 'cursor:pointer;' : ''}">
           <strong style="display:block;font-size:1.1rem;">${esc(full ? x.addr : (x.u.unit || x.addr))}</strong>
           <span style="display:block;font-size:1.08rem;color:#3A2A2A;font-weight:600;">${x.lease ? esc(x.lease.tenant) : '<em style="color:#888;font-weight:500;">No tenant</em>'}${x.lease && x.lease.rent ? ` <span style="font-weight:500;color:#6b5b5f;">&middot; ${rrMoney(parseFloat(x.lease.rent))}/mo</span>` : ''}</span>
           <div>${pills(x)}</div>${x.ev ? evLine(x.ev) : ''}</span>
