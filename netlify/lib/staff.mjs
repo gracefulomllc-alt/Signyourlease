@@ -9,5 +9,7 @@ const BUILT_IN = ['1208', '6040'];
 export const STAFF_CODES = (process.env.LEASE_DESK_STAFF_CODES || '')
   .split(',').map(s => s.trim()).filter(Boolean);
 
-export const staffCodes = () => (STAFF_CODES.length ? STAFF_CODES : BUILT_IN);
+// Pueblo-only owner codes (PUEBLO_OWNER_CODES) also open the staff APIs, but every list they get back is cut to Pueblo
+const PUEBLO = () => String(process.env.PUEBLO_OWNER_CODES || '').split(',').map(x => x.trim()).filter(Boolean);
+export const staffCodes = () => (STAFF_CODES.length ? STAFF_CODES : BUILT_IN).concat(PUEBLO());
 export const isStaff = (v) => staffCodes().includes(String(v == null ? '' : v));

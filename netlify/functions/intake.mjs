@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { fixFields } from '../lib/rename.mjs';
 import { randomBytes } from 'node:crypto';
@@ -152,7 +153,7 @@ export default async (req) => {
     if (url.searchParams.get('list') === '1') {
       if (!STAFF_CODES.includes(String(url.searchParams.get('key') || ''))) return json({ error: 'unauthorized' }, 401);
       const items = (await allIntakes(store)).map(({ pin, nameKey, ...rest }) => rest);
-      return json({ items });
+      return json({ items: scopeList(url.searchParams.get('key'), items, i => [i.property, i.propertyAddress, i.address].join(' ')) });
     }
 
     const name = url.searchParams.get('name');

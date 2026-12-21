@@ -373,9 +373,17 @@
   }
   const propGroupOf = (p) => Object.keys(PROP_GROUPS).find(g => PROP_GROUPS[g].test(p)) || '';
   // One entry per property that keeps its own records; grouped units count once
+  // Pueblo-only owner login (its own owner code): show only the Pueblo properties
+  const ownerScope = () => { try { return localStorage.getItem('ld_scope') || ''; } catch (e) { return ''; } };
+  const PUEBLO_RE_C = /\b411\s+(thunder\s*wolf|troy)\b|\b204[35]\s+(e\.?|east)\s*4(th)?\b|tldr\s*enterprise/i;
+  const inScopeP = (p) => ownerScope() !== 'pueblo' || PUEBLO_RE_C.test([p.street, p.cityZip, p.entity].join(' '));
+  function applyOwnerCheck(r) {
+    if (r.scope === 'pueblo') { try { localStorage.setItem('ld_scope', 'pueblo'); localStorage.setItem('ld_landlord_ok', r.staffKey); } catch (e) {} setLandlordAuthed(r.staffKey); }
+    else { let was = false; try { was = !!localStorage.getItem('ld_scope'); localStorage.removeItem('ld_scope'); } catch (e) {} if (r.staffKey && (!landlordAuthed() || was)) setLandlordAuthed(r.staffKey); }
+  }
   function propHolders() {
     const out = []; const seen = {};
-    PROPERTIES.forEach(p => { const g = propGroupOf(p);
+    PROPERTIES.filter(inScopeP).forEach(p => { const g = propGroupOf(p);
       if (!g) { out.push({ slug: propSlug(p), p, units: [p], name: p.street + (p.unit ? ', ' + p.unit : '') }); return; }
       if (!seen[g]) { seen[g] = { slug: g, group: g, p: { street: PROP_GROUPS[g].name, unit: '', cityZip: p.cityZip, entity: p.entity }, units: [], name: PROP_GROUPS[g].name, detail: PROP_GROUPS[g].detail }; out.push(seen[g]); }
       seen[g].units.push(p); });
@@ -5107,8 +5115,8 @@
     bar.innerHTML = `<div class="ow-bar-in">
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
-          <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>Dashboard</small></span></a>
-          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
+          <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>${ownerScope() === 'pueblo' ? 'Pueblo' : 'Dashboard'}</small></span></a>
+          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;" href="#" onclick="setTimeout(()=>{try{if(localStorage.getItem('ld_scope')){localStorage.removeItem('ld_landlord');localStorage.removeItem('ld_landlord_ok');}localStorage.removeItem('ld_scope');localStorage.removeItem('ld_owner');localStorage.removeItem('ld_owner_mode')}catch(e){}goHash('')});return false;">Lock</a></span>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
@@ -5550,7 +5558,7 @@
       const code = inp.value.trim(); if (!code) return;
       const btn = document.getElementById('ow-go'); btn.disabled = true; btn.textContent = 'Checking…';
       let r; try { r = await ownerApi({ action: 'check', code }); } catch (e) { r = { ok: false, error: 'offline' }; }
-      if (r.ok) { setOwnerCode(code); if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey); setOwnerMode(true); route(); return; }
+      if (r.ok) { setOwnerCode(code); applyOwnerCheck(r); setOwnerMode(true); route(); return; }
       const er = document.getElementById('ow-err'); er.style.display = ''; er.textContent = r.error === 'offline' ? 'Could not reach Lease Desk. Check your connection.' : 'That code didn\'t work. Try again.';
       btn.disabled = false; btn.textContent = 'Open dashboard'; inp.value = '';
     };
@@ -5564,7 +5572,7 @@
     if (!justChecked) {
       let r; try { r = await ownerApi({ action: 'check', code: ownerCode() }); } catch (e) { r = { ok: false, status: 0 }; }
       if (!r.ok) { if (r.status === 401) { setOwnerCode(''); renderOwnerGate(); } else app.innerHTML = header() + badBox('Could not reach Lease Desk. Check your connection and try again.'); return; }
-      if (r.staffKey && !landlordAuthed()) setLandlordAuthed(r.staffKey);
+      applyOwnerCheck(r);
     }
     const k = encodeURIComponent(staffKey());
     const get = (u) => fetch(u).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }));

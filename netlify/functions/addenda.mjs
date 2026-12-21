@@ -2,6 +2,7 @@
 // Each person gets a private signing link. When everyone (and the landlord) has signed, the addendum is complete
 // and the lease's current tenants and rent are updated. The original signed lease is never changed.
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { randomBytes } from 'node:crypto';
 import { ARCHIVE_STORE, ID_STORE } from '../lib/archive-lib.mjs';
@@ -78,7 +79,7 @@ export default async (req) => {
     const out = [];
     for (const b of blobs) { const ad = await store.get(b.key, { type: 'json' }).catch(() => null); if (ad && (!lease || ad.leaseKey === lease)) out.push({ id: ad.id, leaseKey: ad.leaseKey, title: ad.title, status: ad.status, createdAt: ad.createdAt, completedAt: ad.completedAt || 0, effective: ad.effective, signed: ad.signers.filter(x => x.signedAt).length, total: ad.signers.length }); }
     out.sort((a, b) => b.createdAt - a.createdAt);
-    return json({ items: out });
+    return json({ items: scopeList(url.searchParams.get('key'), out, i => [i.property, i.propertyAddress, i.title, i.entity].join(' ')) });
   }
 
   if (req.method !== 'POST') return json({ error: 'method' }, 405);

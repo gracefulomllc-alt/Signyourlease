@@ -5,6 +5,7 @@
 // GET  ?key&photo=<id>            -> a saved photo or signature (servers and staff)
 // POST {key, action:'log', id, kind:'notice'|'court', result, date, time, who, note, photos:[dataUrl], signature:dataUrl}
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { isStaff } from '../lib/staff.mjs';
 import { addNotice } from '../lib/notices.mjs';
 
@@ -73,7 +74,7 @@ export default async (req) => {
     }
     const { blobs } = await cases.list(); const all = [];
     for (const b of blobs) { const c = await cases.get(b.key, { type: 'json' }).catch(() => null); if (c) all.push(c); }
-    return json({ name: who || pickName(url.searchParams.get('as')) || '', names: SERVER_NAMES, jobs: jobsFrom(all), today: denverToday() });
+    return json({ name: who || pickName(url.searchParams.get('as')) || '', names: SERVER_NAMES, jobs: scopeList(key, jobsFrom(all), j => j.address), today: denverToday() });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const text = await req.text(); if (text.length > 4.5e6) return json({ error: 'Photos are too big. Take fewer or smaller photos.' }, 413);

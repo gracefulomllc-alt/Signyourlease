@@ -6,6 +6,15 @@ import { runInnagoSync, innagoSnapshot, innagoAccounts, openInvoices, recordPaym
 import { buildRentRoll, rentSettingsStore, importFromInnago } from '../lib/rentroll.mjs';
 import { addNotice } from '../lib/notices.mjs';
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+import { scopeOf, isPueblo } from '../lib/scope.mjs';
+// Pueblo-only owner login: cut the Innago copy and the rent roll down to Pueblo
+function scoped(key, snapshot, roll) {
+  if (scopeOf(key) !== 'pueblo') return { snapshot, roll };
+  const snap = snapshot ? { ...snapshot, accounts: (snapshot.accounts || []).map(a => { const props = (a.properties || []).filter(P => isPueblo(P.address, P.name)); const ids = new Set(props.map(P => P.uid));
+    return { ...a, properties: props, payments: (a.payments || []).filter(x => ids.has(x.property)), maintenance: (a.maintenance || []).filter(m => ids.has(m.property) || isPueblo(m.propertyName)) }; }).filter(a => a.properties.length) } : snapshot;
+  const r = roll ? { ...roll, rows: (roll.rows || []).filter(x => isPueblo(x.property, x.entity)), unmatched: (roll.unmatched || []).filter(u => isPueblo(u.property)) } : roll;
+  return { snapshot: snap, roll: r };
+}
 const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
 // After a sync: one bell notice per short tenant per month (from the 6th on)
 export async function lateNotices(roll) {
@@ -17,8 +26,10 @@ export default async (req) => {
   const url = new URL(req.url);
   if (req.method === 'GET') {
     if (!isStaff(url.searchParams.get('key'))) return json({ error: 'unauthorized' }, 401);
-    const snapshot = await innagoSnapshot();
-    return json({ snapshot, roll: await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })), accounts: innagoAccounts().map(a => a.name || 'Innago'), logins: Object.fromEntries(innagoAccounts().map(a => [a.name || 'Innago', a.login || ''])) });
+    const key = url.searchParams.get('key'); const snapshot0 = await innagoSnapshot();
+    const sc = scoped(key, snapshot0, await buildRentRoll(snapshot0).catch(e => ({ error: e.message, rows: [] })));
+    const names = scopeOf(key) === 'pueblo' ? ((sc.snapshot && sc.snapshot.accounts) || []).map(a => a.name) : innagoAccounts().map(a => a.name || 'Innago');
+    return json({ snapshot: sc.snapshot, roll: sc.roll, accounts: names, logins: Object.fromEntries(innagoAccounts().filter(a => names.includes(a.name || 'Innago')).map(a => [a.name || 'Innago', a.login || ''])) });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
@@ -65,7 +76,7 @@ export default async (req) => {
   }
   if (b.action === 'sync') {
     try { const snapshot = await runInnagoSync(); let roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] }));
-      const added = await importFromInnago(roll).catch(() => 0); if (added) { roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); roll.added = added; } await lateNotices(roll).catch(() => {}); return json({ snapshot, roll }); }
+      const added = await importFromInnago(roll).catch(() => 0); if (added) { roll = await buildRentRoll(snapshot).catch(e => ({ error: e.message, rows: [] })); roll.added = added; } await lateNotices(roll).catch(() => {}); return json(scoped(b.key, snapshot, roll)); }
     catch (e) { return json({ error: e.message }, 500); }
   }
   return json({ error: 'unknown action' }, 400);

@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { isStaff } from '../lib/staff.mjs';
 
 // Per-property facts Lease Desk can't read off a lease: the mortgage, the
@@ -110,6 +111,7 @@ export default async (req) => {
       const rec = await store.get(s, { type: 'json' }).catch(() => null);
       if (rec) items[s] = rec;
     }));
+    if (scopeOf(url.searchParams.get('key')) === 'pueblo') for (const s of Object.keys(items)) if (!isPueblo(s, items[s].entity, items[s].address)) delete items[s];
     return json({ items });
   }
 

@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { createHash } from 'node:crypto';
 import { fixFields } from '../lib/rename.mjs';
@@ -50,7 +51,7 @@ export default async (req) => {
       }
     }
     items.sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || '') || (b.savedAt || 0) - (a.savedAt || 0));
-    return json({ items });
+    return json({ items: scopeList(url.searchParams.get('key'), items, i => [i.property, i.entity].join(' ')) });
   }
 
   if (req.method === 'POST') {

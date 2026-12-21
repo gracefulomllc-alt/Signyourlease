@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { randomBytes } from 'node:crypto';
 import { fixFields } from '../lib/rename.mjs';
@@ -56,7 +57,7 @@ export default async (req) => {
       if (c) items.push(c);
     }
     items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    return json({ items });
+    return json({ items: scopeList(url.searchParams.get('key'), items, c => [c.propertyLine, c.street, c.city, c.entity].join(' ')) });
   }
 
   if (req.method === 'POST') {

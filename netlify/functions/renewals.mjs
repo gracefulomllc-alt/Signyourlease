@@ -1,5 +1,6 @@
 // Lease renewals: the lease list (signed + uploaded), uploaded leases, each lease's renewal choices, and alert settings.
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { ARCHIVE_STORE } from '../lib/archive-lib.mjs';
 import { buildBook, IMPORT_STORE, RENEW_STORE, getSettings, saveSettings } from '../lib/lease-book.mjs';
@@ -59,7 +60,7 @@ export default async (req) => {
       const state = await renewals.get(id, { type: 'json' }).catch(() => null);
       return json({ key: id, source: src === 'a' ? 'leasedesk' : 'upload', lease, state });
     }
-    return json({ items: await buildBook(), settings: await getSettings() });
+    return json({ items: scopeList(url.searchParams.get('key'), await buildBook(), i => [i.property, i.cityZip, i.entity].join(' ')), settings: await getSettings() });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400); }

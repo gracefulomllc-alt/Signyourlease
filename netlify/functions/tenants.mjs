@@ -11,6 +11,7 @@
 //   log-del  {id}                                        remove an entry staff added
 //   add      {tenant, property, cityZip, phone, email}   a tenant with no lease on file yet
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { isStaff } from '../lib/staff.mjs';
 import { buildBook, tenancyKey } from '../lib/lease-book.mjs';
 import { ARCHIVE_STORE } from '../lib/archive-lib.mjs';
@@ -48,7 +49,7 @@ export default async (req) => {
       return new Response(r.data, { headers: { 'Content-Type': m.mime || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + String(m.name || 'file').replace(/[^\w. -]/g, '_') + '"', 'Cache-Control': 'private, no-store' } });
     }
     await runMigration(store);
-    return json({ profiles: await buildProfiles(store) });
+    return json({ profiles: scopeList(url.searchParams.get('key'), await buildProfiles(store), p => [p.property, p.cityZip, p.entity].join(' ')) });
   }
 
   if (req.method !== 'POST') return json({ error: 'method' }, 405);

@@ -7,6 +7,7 @@
 // GET  ?key&doc=<id>       -> the saved file itself (a property's or LLC's papers)
 // POST {key, action, ...}  -> see below
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { isStaff } from '../lib/staff.mjs';
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -86,6 +87,11 @@ export default async (req) => {
       return new Response(bytes, { headers: { 'Content-Type': meta.mime || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + String(meta.name || 'document').replace(/[^\w. -]/g, '_') + '"', 'Cache-Control': 'private, no-store' } });
     }
     const [props, recs, llcs, todos, marks, docs] = await Promise.all([getJ(store, 'props', { added: [], removed: [] }), getJ(store, 'recs', {}), getJ(store, 'llcs', {}), getJ(store, 'todos', []), getJ(store, 'marks', {}), getJ(store, 'docs', {})]);
+    if (scopeOf(url.searchParams.get('key')) === 'pueblo') { // Pueblo-only owner login
+      const keep = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => isPueblo(k)));
+      return json({ props: { added: (props.added || []).filter(p => isPueblo(p.street, p.entity)), removed: props.removed || [] }, recs: keep(recs), llcs: Object.fromEntries(Object.entries(llcs || {}).filter(([k]) => /tldr/i.test(k))),
+        todos: (todos || []).filter(t => isPueblo(JSON.stringify(t))), marks: keep(marks), docs: keep(docs), people: await ownerPeople(store), scope: 'pueblo' });
+    }
     return json({ props, recs, llcs, todos, marks, docs, people: await ownerPeople(store) });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);

@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { ARCHIVE_STORE, archiveIfComplete, markDeleted, purgeExpiredIds, idsFor, deleteIds } from '../lib/archive-lib.mjs';
 
@@ -48,7 +49,7 @@ export default async (req) => {
       if (m) items.push({ id: b.key, ...(m.metadata || {}), idUntil: live[b.key] || 0 });
     }
     items.sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
-    return json({ items });
+    return json({ items: scopeList(url.searchParams.get('key'), items, i => [i.property, i.propertyAddress, i.cityZip, i.entity].join(' ')) });
   }
 
   if (req.method === 'POST') {

@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { scopeOf, scopeList, isPueblo } from '../lib/scope.mjs';
 import { staffCodes } from '../lib/staff.mjs';
 import { randomBytes } from 'node:crypto';
 import { addNotice } from '../lib/notices.mjs';
@@ -22,7 +23,7 @@ export default async (req) => {
     const items = [];
     for (const b of blobs) { const d = await store.get(b.key, { type: 'json' }).catch(() => null); if (d) items.push(d); }
     items.sort((a, b) => (b.at || 0) - (a.at || 0));
-    return json({ items });
+    return json({ items: scopeList(url.searchParams.get('key'), items, i => [i.property, i.message].join(' ')) });
   }
 
   if (req.method === 'POST') {

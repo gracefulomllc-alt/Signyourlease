@@ -1,6 +1,7 @@
 // Owner code for the Owner dashboard. Starts as 4214; the owner can change it (numbers or letters, 4+ characters).
 // Stored hashed. A correct code also returns a staff key so the dashboard can load the same data staff can.
 import { getStore } from '@netlify/blobs';
+import { scopeOf } from '../lib/scope.mjs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { staffCodes } from '../lib/staff.mjs';
 const DEFAULT_CODE = '4214';
@@ -20,6 +21,11 @@ export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b; try { b = JSON.parse((await req.text()) || '{}'); } catch (e) { return json({ error: 'bad json' }, 400); }
   const store = getStore({ name: 'owner', consistency: 'strong' });
+  // Pueblo-only owner code: opens the owner dashboard with only the Pueblo properties
+  if (scopeOf(String(b.code || '').trim())) {
+    if (b.action === 'check') return json({ ok: true, staffKey: String(b.code).trim(), scope: 'pueblo' });
+    return json({ ok: false, error: 'The Pueblo code can\u2019t be changed here. Ask Terel.' }, 400);
+  }
   if (!(await matches(store, b.code))) { await sleep(600); return json({ ok: false, error: 'wrong code' }, 401); }
 
   if (b.action === 'check') return json({ ok: true, staffKey: staffCodes()[0] });
