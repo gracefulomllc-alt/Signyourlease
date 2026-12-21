@@ -121,6 +121,18 @@ export default async (req) => {
       return json({ ok: true, matched: true });
     }
 
+    if (body.action === 'retire') {
+      // "Fix and resend": the old, unsigned versions of a lease stop working once the corrected one is sent
+      if (!STAFF_CODES.includes(String(body.key || ''))) return json({ error: 'unauthorized' }, 401);
+      const keep = String(body.keep || '');
+      const ids = (Array.isArray(body.leaseIds) ? body.leaseIds : []).map(String).filter(x => x && x !== keep && /^[A-Za-z0-9_-]{4,64}$/.test(x)).slice(0, 20);
+      const leases = getStore({ name: 'leases', consistency: 'strong' });
+      for (const lid of ids) { try { await leases.delete(lid); } catch (e) {} }
+      const oldId = String(body.id || '');
+      if (oldId) { const entry = await store.getWithMetadata(oldId, { type: 'json' }).catch(() => null); if (entry && entry.data && entry.data.leaseId !== keep) { try { await store.delete(oldId); } catch (e) {} } }
+      return json({ ok: true, retired: ids.length });
+    }
+
     if (body.action === 'attach' || body.action === 'remove') {
       if (!STAFF_CODES.includes(String(body.key || ''))) return json({ error: 'unauthorized' }, 401);
       const id = String(body.id || '');
