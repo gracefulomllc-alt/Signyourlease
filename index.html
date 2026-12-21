@@ -649,7 +649,7 @@
       renderReceiptFinal(state);
       return;
     }
-    if (hash === '#/receipt') { if (!landlordAuthed()) { renderGate('#/receipt'); return; } renderReceiptForm(); return; }
+    if (hash === '#/receipt') { if (!landlordAuthed()) { renderGate('#/receipt'); return; } const rp = window.__rcPre; window.__rcPre = null; renderReceiptForm(rp || undefined); return; }
     if (hash === '#/new') { if (!landlordAuthed()) { renderGate('#/new'); return; } renderNewLeaseChooser(); return; }
     if (hash === '#/continue') { renderTenantStatus(); return; }
     if (hash === '#/start') { renderTenantIntake(); return; }
@@ -1089,7 +1089,7 @@
       const i = arch.findIndex(a => tenantPid(a.property, a.tenant) === pre.pid);
       const btn = i >= 0 && document.querySelector(`.wz-list .wz-opt[data-src="arch"][data-i="${i}"]`);
       if (btn) { btn.click(); const t0 = Date.now(); const iv = setInterval(() => { const w = WZ();
-        if (w.step === 'reason') { clearInterval(iv); const rb = document.querySelector('[data-r="rent"]'); if (rb) { rb.click(); WZ().notice.rent = [{ due: pre.due, period: pre.period, amount: String(pre.amount) }]; wzDraw(); } }
+        if (w.step === 'reason') { clearInterval(iv); if (!pre.amount) return; const rb = document.querySelector('[data-r="rent"]'); if (rb) { rb.click(); WZ().notice.rent = [{ due: pre.due, period: pre.period, amount: String(pre.amount) }]; wzDraw(); } }
         else if (Date.now() - t0 > 10000) clearInterval(iv); }, 150); }
     }
   }
@@ -5106,7 +5106,7 @@
   const setOwnerMode = (on) => { try { if (on) localStorage.setItem('ld_owner_mode', '1'); else localStorage.removeItem('ld_owner_mode'); } catch (e) {} };
   window.exitOwner = () => { setOwnerMode(false); goHash(''); };
   const OW_NAV = [
-    ['#/owner', '&#9733;', 'Dashboard'], ['#/owner/props', '&#8962;', 'Properties'], ['#/owner/tenants', '&#128100;', 'Tenants'], ['#/owner/deadlines', '&#128197;', 'Deadlines'], ['#/evict', '&#9878;', 'Evictions'],
+    ['#/owner/overview', '&#128269;', 'Overview'], ['#/owner', '&#9733;', 'Dashboard'], ['#/owner/tenants', '&#128100;', 'Tenants'], ['#/owner/deadlines', '&#128197;', 'Deadlines'], ['#/evict', '&#9878;', 'Evictions'],
     ['#/renewals', '&#128196;', 'Leases'], ['#/receipts', '&#36;', 'Receipts'], ['#/portfolio', '&#128200;', 'Portfolio'], ['#/owner/more', '&#9776;', 'Everything'],
   ];
   function drawOwnerBar(hash, authed) {
@@ -5116,7 +5116,7 @@
         <div class="ow-bar-top">
           <a class="ow-bar-exit" href="#/" onclick="exitOwner();return false;">&larr; Lease Desk</a>
           <a class="ow-bar-brand" href="#/owner" onclick="goHash('#/owner');return false;">${OW_CREST}<span class="ow-bb"><span>Owner</span><small>${ownerScope() === 'pueblo' ? 'Pueblo' : 'Dashboard'}</small></span></a>
-          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;font-size:1.1rem;font-weight:800;" href="#" onclick="ownerSignOut();return false;">Sign out</a></span>` : '<span></span>'}
+          ${authed ? `<span style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.35rem 0.8rem;"><span style="display:inline-flex;align-items:center;border:1.5px solid #E8C77A;border-radius:999px;overflow:hidden;"><a href="#/owner/innago" onclick="goHash('#/owner/innago');return false;" aria-label="Innago" title="Innago" style="font-family:Georgia,serif;font-weight:800;font-size:1.05rem;color:#4A0F1C;background:#E8C77A;padding:0.12rem 0.55rem;text-decoration:none;line-height:1.4;">I</a><a href="#" id="ow-inn-sync" aria-label="Sync Innago now" title="Sync Innago now" onclick="innBarSync(this);return false;" style="color:#E8C77A;font-size:1.05rem;font-weight:800;padding:0.12rem 0.5rem;text-decoration:none;line-height:1.4;">&#8635;</a></span><a href="#/owner/notices" onclick="goHash('#/owner/notices');return false;" class="ow-bell" aria-label="Notifications" style="position:relative;font-size:1.45rem;text-decoration:none;line-height:1;">&#128276;<span id="ow-bell-n" style="display:none;position:absolute;top:-0.45rem;right:-0.6rem;background:#E0473B;color:#fff;font-size:0.75rem;font-weight:800;border-radius:999px;padding:0.1rem 0.4rem;min-width:1.2rem;text-align:center;border:2px solid #4A0F1C;"></span></a><a class="ow-bar-exit" style="text-align:right;font-weight:800;white-space:nowrap;" href="#" onclick="ownerSignOut();return false;">Sign out</a></span>` : '<span></span>'}
         </div>
         ${authed ? `<nav class="ow-nav">${OW_NAV.map(([h, ic, l]) => `<a href="${h}" class="${isOn(h) ? 'on' : ''}" onclick="goHash('${h}');return false;"><span>${ic}</span>${l}</a>`).join('')}</nav>` : ''}
       </div>`;
@@ -5774,6 +5774,83 @@
     document.getElementById('oc-yes').addEventListener('click', async function () { this.disabled = true; this.textContent = 'Working…';
       try { await o.onYes(); } catch (e) { const er = document.getElementById('oc-err'); if (er) { er.textContent = e.message || 'Could not finish. Try again.'; er.style.display = ''; } this.disabled = false; this.textContent = o.yes; } });
   }
+  // ===== OVERVIEW: every property, unit and tenant on one page, with the buttons you need right there =====
+  async function owOverview() {
+    app.innerHTML = owShell('Overview', '<p class="hint" style="font-size:1.1rem;">Loading everything&hellip;</p>'); window.scrollTo(0, 0);
+    const k = encodeURIComponent(staffKey());
+    const [ren, profs, S] = await Promise.all([fetch('/api/renewals?key=' + k).then(r => r.json()).catch(() => ({ items: [] })), tpLoad().catch(() => []), innLoad().catch(() => ({}))]);
+    if (location.hash !== '#/owner/overview') return;
+    const cur = (ren.items || []).filter(i => i.current);
+    const rows = (S && S.roll && S.roll.rows) || [];
+    const mon = rrMonth();
+    const units = []; // one per unit: { h, u, addr, lease, prof, row }
+    propHolders().forEach(h => h.units.filter(u => !u.home).forEach(u => {
+      const key = pfNorm(u.street + ' ' + (u.unit || ''));
+      const lease = cur.find(i => pfNorm(i.property) === key);
+      const prof = lease ? profs.find(p => p.pid === tenantPid(lease.property, lease.tenant)) || profs.find(p => p.current && pfNorm(p.property) === key) : profs.find(p => p.current && pfNorm(p.property) === key);
+      const row = lease ? rows.find(r => r.key === lease.key) : null;
+      units.push({ h, u, addr: u.street + (u.unit ? ', ' + u.unit : ''), lease, prof, row });
+    }));
+    const chip = (x) => { const r = x.row;
+      if (!x.lease) return `<span style="background:#EEE;color:#555;border-radius:999px;padding:0.1rem 0.55rem;font-size:0.82rem;font-weight:700;">Vacant</span>`;
+      if (!r || !r.tracked) return `<span style="background:#F3EDE2;color:#6b5b5f;border-radius:999px;padding:0.1rem 0.55rem;font-size:0.82rem;font-weight:700;">${r && r.autoPaid ? 'Paid direct' : 'Rent not tracked'}</span>`;
+      if (r.short > 1) return `<span style="background:${r.late ? '#FDECEA' : '#FFF4D6'};color:${r.late ? '#B3261E' : '#8A6D2B'};border-radius:999px;padding:0.1rem 0.55rem;font-size:0.82rem;font-weight:700;">${rrMoney(r.short)} ${r.late ? 'late' : 'due'}</span>`;
+      return `<span style="background:#E6F4EA;color:#2E7D4F;border-radius:999px;padding:0.1rem 0.55rem;font-size:0.82rem;font-weight:700;">Paid ${esc(mon)}</span>`; };
+    const unitRow = (x, i, full) => `<div class="ov-unit" data-i="${i}" style="border-top:1px solid #EFE4D2;">
+        <button class="ov-open" data-i="${i}" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:0.6rem;width:100%;padding:0.75rem 0.2rem;box-sizing:border-box;">
+          <span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.05rem;">${esc(full ? x.addr : (x.u.unit || x.addr))}</strong><span style="display:block;color:#4a3b3f;">${x.lease ? esc(x.lease.tenant) : '<em style="color:#888;">No tenant</em>'}</span>
+            <span style="display:block;font-size:0.88rem;color:#6b5b5f;">${x.lease ? (x.lease.rent ? rrMoney(parseFloat(x.lease.rent)) + '/mo' : '') + (x.lease.endDate ? ' &middot; ends ' + esc(fmtDate(x.lease.endDate)) : x.lease.termType === 'mtm' ? ' &middot; month to month' : '') : ''}</span></span>
+          ${chip(x)}<span style="color:#C9962E;font-size:1.3rem;">&#9656;</span></button>
+        <div class="ov-acts" id="ov-acts-${i}" style="display:none;padding:0 0 0.9rem;"></div></div>`;
+    const body = `<div style="position:sticky;top:0;z-index:5;background:#FFFDF8;padding:0.3rem 0 0.6rem;">
+        <input id="ov-q" type="search" placeholder="Search a name, address, unit, phone or email" autocomplete="off" style="width:100%;font-size:1.1rem;padding:0.8rem 1rem;border:2px solid #E2D3B7;border-radius:12px;box-sizing:border-box;"></div>
+      <div id="ov-res"></div>
+      <div id="ov-list">${propHolders().map(h => { const us = units.map((x, i) => [x, i]).filter(([x]) => x.h.slug === h.slug); if (!us.length) return '';
+        const rented = us.filter(([x]) => x.lease).length; const late = us.filter(([x]) => x.row && x.row.late).length;
+        return `<details class="ow-card" style="margin:0 0 0.7rem;padding:0.2rem 1rem;">
+          <summary style="cursor:pointer;list-style:none;padding:0.7rem 0;display:flex;align-items:center;gap:0.6rem;"><span style="flex:1;min-width:0;"><strong style="display:block;font-size:1.15rem;">${esc(h.name)}</strong>
+            <span style="font-size:0.9rem;color:#6b5b5f;">${esc((h.p.cityZip || '').split(',')[0])}${h.p.entity ? ' &middot; ' + esc(h.p.entity) : ''} &middot; ${rented} of ${us.length} rented${late ? ` &middot; <strong style="color:#B3261E;">${late} late</strong>` : ''}</span></span><span style="color:#C9962E;">&#9662;</span></summary>
+          ${us.map(([x, i]) => unitRow(x, i)).join('')}
+          <div style="padding:0.5rem 0 0.8rem;"><button class="btn" onclick="goHash('#/owner/prop/${encodeURIComponent(h.slug)}')" style="font-size:0.95rem;border:1px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Property page &rarr;</button></div></details>`; }).join('')}</div>`;
+    app.innerHTML = owShell('Overview', body); window.scrollTo(0, 0);
+    const btn = (label, attrs, strong) => `<button class="btn" ${attrs} style="font-size:0.95rem;font-weight:700;${strong ? 'background:#6E1F2F;color:#FFF3E6;border:none;' : 'border:1px solid #C9962E;background:#fff;color:#6E1F2F;'}">${label}</button>`;
+    const link = (label, href) => `<a class="btn" href="${href}" style="font-size:0.95rem;font-weight:700;border:1px solid #C9962E;background:#fff;color:#6E1F2F;text-decoration:none;">${label}</a>`;
+    const actions = (x, i) => {
+      const p = x.prof || {}; const ph = (p.phones || []).filter(Boolean), em = (p.emails || []).filter(Boolean); const r = x.row;
+      const g = (title, items) => items.filter(Boolean).length ? `<div style="margin-top:0.55rem;"><div style="font-size:0.78rem;font-weight:800;letter-spacing:0.06em;color:#8A6D2B;margin-bottom:0.3rem;">${title}</div><div style="display:flex;gap:0.4rem;flex-wrap:wrap;">${items.filter(Boolean).join('')}</div></div>` : '';
+      return (r && r.tracked ? `<div style="background:#FAF5EC;border-radius:10px;padding:0.55rem 0.7rem;font-size:0.95rem;">${esc(mon)}: paid ${rrMoney(r.paid)} of ${rrMoney(r.rent)}${r.short > 1 ? ' &middot; <strong style="color:' + (r.late ? '#B3261E' : '#8A6D2B') + ';">' + rrMoney(r.short) + (r.late ? ' late' : ' still due') + '</strong>' : ''}</div>` : '')
+        + g('LEASE', x.lease ? [btn('View the lease', `data-ov="view" data-i="${i}"`), btn('Renew / change', `data-ov="renew" data-i="${i}"`)] : [btn('&#10133; Start a lease', `data-ov="new" data-i="${i}"`, true)])
+        + g('CONTACT', [ph[0] ? link('&#128222; Call', 'tel:' + String(ph[0]).replace(/[^\d+]/g, '')) : '', ph.length ? link('&#128172; Text', 'sms:' + ph.map(n => String(n).replace(/[^\d+]/g, '')).join(',')) : '', em.length ? link('&#9993;&#65039; Email', 'mailto:' + em.join(',')) : '', x.prof ? btn('Tenant profile', `data-ov="prof" data-i="${i}"`) : ''])
+        + g('MONEY', x.lease ? [btn('Make a receipt', `data-ov="rcpt" data-i="${i}"`), r && r.short > 1 ? btn('&#10003; They paid', `data-ov="paid" data-i="${i}"`, true) : '', r && r.innago && (r.innago.tenants || []).length ? btn('&#10133; Add a charge', `data-ov="charge" data-i="${i}"`) : ''] : [])
+        + g('PROBLEMS', x.lease ? [btn('&#128220; Notice / eviction', `data-ov="evict" data-i="${i}"`), r && r.innago && r.innago.propertyUid ? btn('&#128295; Log a repair', `data-ov="repair" data-i="${i}"`) : ''] : []);
+    };
+    const open = (i) => { const el = document.getElementById('ov-acts-' + i); if (!el) return; const on = el.style.display === 'none'; el.style.display = on ? '' : 'none'; if (on && !el.dataset.done) { el.innerHTML = actions(units[i], i); el.dataset.done = '1'; wireActs(el); } };
+    const wireActs = (root) => root.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => {
+      const x = units[+b.dataset.i]; const a = b.dataset.ov;
+      if (a === 'view' || a === 'renew') return goHash('#/renewals/' + encodeURIComponent(x.lease.key));
+      if (a === 'prof') return goHash('#/owner/tenant/' + encodeURIComponent(x.prof.pid));
+      if (a === 'new') { if (x.prof && !x.lease) return window.leaseForTenant(x.prof.pid); window.__leasePropPre = { street: x.u.street, unit: x.u.unit || '' }; landlordDraft = null; return goHash('#/new'); }
+      if (a === 'rcpt') { window.__rcPre = { tenantName: x.lease.tenant, propertyAddress: x.addr, entity: x.u.entity || '' }; return goHash('#/receipt'); }
+      if (a === 'paid' && x.row) return rrPaidSheet(x.row);
+      if (a === 'charge' && x.row) return rrChargeSheet(x.row);
+      if (a === 'repair' && x.row) return rrRepairSheet(x.row);
+      if (a === 'evict') { window.__wzPre = { pid: tenantPid(x.lease.property, x.lease.tenant) }; return goHash('#/evict'); }
+    }));
+    const wireOpen = (root) => root.querySelectorAll('.ov-open').forEach(b => b.addEventListener('click', () => open(+b.dataset.i)));
+    wireOpen(document.getElementById('ov-list'));
+    const q = document.getElementById('ov-q');
+    q.addEventListener('input', () => {
+      const v = q.value.trim().toLowerCase(); const res = document.getElementById('ov-res'), list = document.getElementById('ov-list');
+      if (!v) { res.innerHTML = ''; list.style.display = ''; return; }
+      const dv = v.replace(/\D/g, '');
+      const hits = units.map((x, i) => [x, i]).filter(([x]) => { const p = x.prof || {}; const hay = [x.addr, x.h.name, x.lease && x.lease.tenant, p.tenant, (p.emails || []).join(' '), x.u.entity].join(' ').toLowerCase();
+        return hay.includes(v) || (dv.length >= 3 && (p.phones || []).some(n => String(n).replace(/\D/g, '').includes(dv))); });
+      list.style.display = 'none';
+      // results sit above the (hidden) list, so their action panels are the ones found by id
+      res.innerHTML = hits.length ? `<div class="ow-card" style="padding:0.2rem 1rem;">${hits.map(([x, i]) => unitRow(x, i, true)).join('')}</div>` : '<p class="hint" style="font-size:1.05rem;">Nothing matches.</p>';
+      wireOpen(res);
+    });
+  }
   async function ownerSub(path) {
     if (!ownerCode()) { renderOwnerGate(); return; }
     if (!landlordAuthed()) { setOwnerCode(''); renderOwnerGate(); return; }
@@ -5791,6 +5868,7 @@
     if (path.startsWith('llc/')) return owLlc(od, decodeURIComponent(path.slice(4)));
     if (path === 'deadlines') return owDeadlines(od, book);
     if (path === 'more') return owMore();
+    if (path === 'overview') return owOverview();
     if (path === 'tenants' || path === 'tenant-new' || /^tenant(-log|-notice|-edit|-entry)?\//.test(path)) {
       window.__ownerRecs = od.recs || window.__ownerRecs;
       if (path === 'tenant-new') return owTenantNew();
@@ -7774,7 +7852,9 @@ ${steps(0, LL_STEPS)}
     document.getElementById('f-property-select').addEventListener('change', () => setTimeout(tpFill, 0));
     document.getElementById('f-address').addEventListener('change', tpFill);
     document.getElementById('f-tenant').addEventListener('change', tpFill);
-    setTimeout(() => { if (window.__leaseFromTenant) startLeaseFromProfile(window.__leaseFromTenant); else tpFill(); }, 0);
+    setTimeout(() => { if (window.__leaseFromTenant) startLeaseFromProfile(window.__leaseFromTenant); else tpFill();
+      const lp = window.__leasePropPre; window.__leasePropPre = null; const ps = document.getElementById('f-property-select');
+      if (lp && ps) { const nz = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); const ix = PROPERTIES.findIndex(p => nz(p.street) === nz(lp.street) && nz(p.unit) === nz(lp.unit)); if (ix >= 0) { ps.value = String(ix); ps.dispatchEvent(new Event('change')); } } }, 0);
     ['f-storage'].forEach(id => document.getElementById(id).addEventListener('change', syncStorageUI));
     document.getElementById('f-address').addEventListener('input', syncStorageUI);
     document.getElementById('f-property-select').addEventListener('change', () => setTimeout(syncStorageUI, 0));
