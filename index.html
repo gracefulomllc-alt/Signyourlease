@@ -425,8 +425,8 @@
   // Pueblo vs everything else: in "View all", lists show Pueblo in its own green-and-gold section
   const isPbText = (t) => PUEBLO_RE_C.test(String(t || '')) || /\bpueblo\b/i.test(String(t || '')) && !/pueblo west/i.test(String(t || ''));
   const pbBand = (pb, big) => big
-    ? `<div class="no-print" style="display:flex;align-items:center;gap:0.6rem;margin:1.1rem 0 0.6rem;padding:0.7rem 0.9rem;border-radius:14px;background:${pb ? '#1E4D2B' : '#6E1F2F'};color:${pb ? '#E3E0A8' : '#FFF1D6'};"><span style="font-size:1.4rem;">${pb ? '&#127956;' : '&#127968;'}</span><span><strong style="display:block;font-size:1.2rem;letter-spacing:0.02em;">${pb ? 'Pueblo' : 'Other properties'}</strong><span style="font-size:0.9rem;opacity:0.9;">${pb ? 'TLDR Enterprise &middot; 411 Thunderwolf Dr, 2043 / 2045 E 4th St' : 'Colorado Springs, Fountain and the rest'}</span></span></div>`
-    : `<div class="no-print" style="display:flex;align-items:center;gap:0.5rem;margin:0.8rem 0 0.35rem;"><span style="font-size:0.78rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;padding:0.2rem 0.6rem;border-radius:999px;background:${pb ? '#1E4D2B' : '#6E1F2F'};color:${pb ? '#E3E0A8' : '#FFF1D6'};">${pb ? 'Pueblo' : 'Other properties'}</span><span style="flex:1;height:2px;background:${pb ? '#C8C372' : '#E8C77A'};opacity:0.6;"></span></div>`;
+    ? `<div class="no-print" style="display:flex;align-items:center;gap:0.6rem;margin:1.1rem 0 0.6rem;padding:0.7rem 0.9rem;border-radius:14px;background:${pb ? '#1E4D2B' : '#6E1F2F'};color:${pb ? '#E3E0A8' : '#FFF1D6'};"><span style="font-size:1.4rem;">${pb ? '&#127956;' : '&#127968;'}</span><span><strong style="display:block;font-size:1.2rem;letter-spacing:0.02em;">${pb ? 'Pueblo &middot; TLDR' : 'Bregitta &amp; Eddie'}</strong><span style="font-size:0.9rem;opacity:0.9;">${pb ? 'TLDR Enterprise &middot; 411 Thunderwolf Dr, 2043 / 2045 E 4th St' : 'Every other property: Colorado Springs, Fountain'}</span></span></div>`
+    : `<div class="no-print" style="display:flex;align-items:center;gap:0.5rem;margin:0.8rem 0 0.35rem;"><span style="font-size:0.78rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;padding:0.2rem 0.6rem;border-radius:999px;background:${pb ? '#1E4D2B' : '#6E1F2F'};color:${pb ? '#E3E0A8' : '#FFF1D6'};">${pb ? 'Pueblo &middot; TLDR' : 'Bregitta &amp; Eddie'}</span><span style="flex:1;height:2px;background:${pb ? '#C8C372' : '#E8C77A'};opacity:0.6;"></span></div>`;
   // parts: [{ pb, html }] -> grouped html; only splits when showing all properties and both kinds are present
   function pbSections(parts, big) {
     const pb = parts.filter(x => x.pb), ot = parts.filter(x => !x.pb);
@@ -5694,8 +5694,8 @@
   function renderViewChooser() {
     app.innerHTML = owHeader() + `<div class="ow-wrap rw">${RW_CSS}
       <h2 style="margin-top:0.6rem;">Which properties do you want to see?</h2><p class="rw-why">You can switch any time from the top of Today.</p>
-      <button class="rw-choice" onclick="setOwnerView('pueblo')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127968; Pueblo only<small>411 Thunderwolf Dr and 2043 / 2045 E 4th St (TLDR Enterprise)</small></button>
-      <button class="rw-choice" onclick="setOwnerView('all')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127757; View all<small>Every property: Pueblo, Colorado Springs and Fountain</small></button></div>`;
+      <button class="rw-choice" onclick="setOwnerView('pueblo')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127968; Pueblo only<small>TLDR Enterprise: 411 Thunderwolf Dr and 2043 / 2045 E 4th St</small></button>
+      <button class="rw-choice" onclick="setOwnerView('all')" style="padding:1.2rem 1rem;font-size:1.35rem;">&#127757; View all<small>Pueblo (TLDR) plus Bregitta&rsquo;s and Eddie&rsquo;s properties</small></button></div>`;
     window.scrollTo(0, 0);
   }
   async function renderOwner(justChecked) {
