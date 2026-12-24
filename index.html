@@ -10489,8 +10489,8 @@ ${steps(3, TN_STEPS)}
   function renderReceiptForm(prefill) {
     const pre = prefill || {};
     app.innerHTML = header() + `
-      <button class="step-back" onclick="goHash('#/new');return false;">&larr; Back to lease</button>
-      <h1>New receipt</h1>
+      <button class="step-back pg-back" onclick="goHash('#/new');return false;">&larr; Back to lease</button>
+      <h1 class="pg-h1">New receipt</h1>
       <p class="subhead">Record what was actually collected today — full rent, prorated rent, a security deposit, or any mix. This isn't part of the lease; it's its own record.</p>
       <form id="receipt-form">
         <div class="card">
@@ -10504,6 +10504,7 @@ ${steps(3, TN_STEPS)}
                 <option value="__manual__">Other / not listed — type it below</option>
               </select>
             </div>
+            <div class="field full" id="r-found" style="display:none;"></div>
             <div class="field full"><label>Property address</label><input type="text" id="r-address" value="${esc(pre.propertyAddress)}" placeholder="Type the property address" required></div>
             <div class="field"><label>Tenant name</label><input type="text" id="r-tenant" value="${esc(pre.tenantName)}" placeholder="Full name" required></div>
             <div class="field"><label>Date received</label><input type="date" id="r-date" value="${new Date().toISOString().slice(0,10)}" required></div>
@@ -10563,8 +10564,40 @@ ${steps(3, TN_STEPS)}
       const match = PROPERTIES[parseInt(val, 10)];
       if (!match) return;
       document.getElementById('r-address').value = match.unit ? match.street + ', ' + match.unit + ', ' + match.cityZip : match.street + ', ' + match.cityZip;
+      rcFillFromLease(match);
     });
-    let rows = [{ label: 'Rent (prorated)', amount: '' }];
+    // Pick an address -> the tenants living there, their phone, who owns it, and this month's rent fill in by themselves
+    let rcLeases = null, rcRent = 0; window.__rcPhone = '';
+    const rcGetLeases = async () => { if (rcLeases) return rcLeases; try { rcLeases = ((await fetch('/api/renewals?key=' + encodeURIComponent(staffKey())).then(r => r.json())).items || []).filter(i => i.current); } catch (e) { rcLeases = []; } return rcLeases; };
+    async function rcFillFromLease(u) {
+      const box = document.getElementById('r-found'); box.style.display = ''; box.innerHTML = '<p class="hint" style="margin:0;">Looking up who lives there&hellip;</p>';
+      const key = pfNorm(u.street + ' ' + (u.unit || ''));
+      const L = (await rcGetLeases()).filter(i => pfNorm(i.property) === key || (!u.unit && pfNorm(i.property).startsWith(pfNorm(u.street)))).sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')))[0];
+      const owner = receiptOwner({ propertyAddress: document.getElementById('r-address').value, entity: u.entity || (L && L.entity) || '' });
+      if (owner && owner !== 'Landlord') document.getElementById('r-receivedby').value = owner;
+      if (!L) { box.innerHTML = '<div style="background:#FFF4D6;border-radius:12px;padding:0.7rem 0.9rem;"><strong>No current lease at this address.</strong> Type the tenant&rsquo;s name below.</div>'; document.getElementById('r-tenant').value = ''; window.__rcPhone = ''; rcRent = 0; return; }
+      const profs = await tpProfiles().catch(() => []); const pr = profs.find(x => x.pid === tenantPid(L.property, L.tenant));
+      const names = pr && tpNames(pr).length ? tpNames(pr).join(' and ') : L.tenant;
+      const phones = ((pr && pr.phones) || []).filter(Boolean); window.__rcPhone = phones[0] || '';
+      rcRent = parseFloat(L.rent) || 0;
+      document.getElementById('r-tenant').value = names;
+      const mon = new Date().toLocaleDateString('en-US', { month: 'long' });
+      const row = (S0 => S0 && S0.roll && (S0.roll.rows || []).find(r => r.pid === tenantPid(L.property, L.tenant)))(window.__inn);
+      if (rows.length === 1 && !rows[0].amount) { rows[0].label = mon + ' rent'; renderRows(); }
+      const amt = document.querySelector('#receipt-rows [data-field="amount"]');
+      const owedEl = document.getElementById('r-owed'); if (owedEl && rcRent && !owedEl.value) owedEl.value = (row && row.short > 1 ? row.short : rcRent).toFixed(2);
+      const forEl = document.getElementById('r-balancefor'); if (forEl && !forEl.value) forEl.value = mon + ' ' + new Date().getFullYear() + ' rent';
+      box.innerHTML = `<div style="background:#E6F4EA;border-radius:12px;padding:0.75rem 0.9rem;"><div style="font-weight:800;color:#2E7D4F;margin-bottom:0.2rem;">&#10003; Filled in from the lease</div>
+        <div><strong>${esc(names)}</strong>${phones.length ? ' &middot; ' + esc(phones.join(', ')) : ''}</div>
+        <div class="hint" style="margin:0.15rem 0 0;">${rcRent ? 'Rent ' + fmtMoney(rcRent) + '/month' : ''}${L.endDate ? ' &middot; lease ends ' + esc(fmtDate(L.endDate)) : L.termType === 'mtm' ? ' &middot; month to month' : ''}${row && row.tracked ? ' &middot; ' + (row.short > 1 ? fmtMoney(row.short) + ' still owed for ' + mon : mon + ' already paid') : ''}</div>
+        ${rcRent ? `<button type="button" id="r-full" class="btn" style="margin-top:0.55rem;background:#2E7D4F;color:#fff;border:none;font-weight:800;font-size:1.05rem;">&#10003; Paid in full (${esc(fmtMoney(row && row.tracked && row.short > 1 ? row.short : rcRent))})</button>` : ''}
+        <div class="hint" style="margin:0.45rem 0 0;">${rcRent ? 'Or type the amount they paid below.' : 'Type the amount they paid below.'}</div></div>`;
+      const fb = document.getElementById('r-full'); if (fb) fb.onclick = () => { const v = (row && row.tracked && row.short > 1 ? row.short : rcRent).toFixed(2); rows[0].amount = v; renderRows(); const a2 = document.querySelector('#receipt-rows [data-field="amount"]'); if (a2) a2.scrollIntoView({ behavior: 'smooth', block: 'center' }); fb.innerHTML = '&#10003; Amount filled in'; };
+      if (amt) setTimeout(() => amt.focus({ preventScroll: true }), 50);
+    }
+    // a prefilled receipt (from a tenant's card) also looks up the lease
+    if (pre.propertyAddress) { const m = PROPERTIES.find(p0 => pfNorm(pre.propertyAddress).startsWith(pfNorm(p0.street + ' ' + (p0.unit || '')))); if (m) { const sel = document.getElementById('r-property-select'); sel.value = String(PROPERTIES.indexOf(m)); setTimeout(() => rcFillFromLease(m), 0); } }
+    let rows = [{ label: new Date().toLocaleDateString('en-US', { month: 'long' }) + ' rent', amount: '' }];
     function renderRows() {
       const wrap = document.getElementById('receipt-rows');
       wrap.innerHTML = rows.map((row, i) => `
@@ -10625,6 +10658,8 @@ ${steps(3, TN_STEPS)}
         tenantName: document.getElementById('r-tenant').value.trim(),
         dateReceived: document.getElementById('r-date').value,
         receivedBy: document.getElementById('r-receivedby').value.trim(),
+        entity: document.getElementById('r-receivedby').value.trim(),
+        tenantPhone: window.__rcPhone || '',
         method: document.getElementById('r-method').value,
         items: items,
         partial: partial,
