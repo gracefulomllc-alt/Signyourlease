@@ -2585,6 +2585,79 @@
     };
     draw();
   }
+
+  // ---- "Did they pay?" on a rent eviction: record it and say what Colorado law means for the case right now
+  function evPayStage(c) {
+    const t = c.track; const done = (id) => { const x = trSteps(c).find(z => z.id === id); return x ? trStepDone(c, x) : false; };
+    if (done('judgment')) return 'judged';
+    if (done('file')) return 'court';
+    const dl = trDeadline(c); if (dl && dl < todayISO()) return 'after';
+    return 'notice';
+  }
+  function evNoticeTotal(c) { const n = trNotice(c); const g = (n && n.grounds) || {}; const rows = g.rent && g.rent.on ? (g.rent.rows || []) : []; return rows.reduce((t, r) => t + (parseFloat(r.amount) || 0), 0); }
+  function evPayCard(c) {
+    const t = c.track; if (!t || !t.rent || t.closed) return '';
+    const owed = evNoticeTotal(c); const stage = evPayStage(c); const pays = t.payments || [];
+    const paidSum = pays.reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+    const stageTxt = { notice: 'The notice deadline (' + (trDeadline(c) ? trDate(trDeadline(c)) : 'not set yet') + ') hasn\u2019t passed', after: 'The notice deadline passed, and the case isn\u2019t filed yet', court: 'The case is filed, and there\u2019s no judgment yet', judged: 'The judge already entered judgment' }[stage];
+    return `<div class="card no-print" id="evpay" style="border:2px solid #2E7D4F;border-top-width:6px;margin:0 0 1rem;">
+      <div style="font-size:1.3rem;font-weight:800;color:#1F5C3A;">&#128181; Did they pay?</div>
+      <p style="margin:0.3rem 0 0.2rem;">${owed ? 'The notice asks for <strong>' + fmtMoney(owed) + '</strong>.' : ''} <span class="hint" style="margin:0;">Where you are: ${esc(stageTxt)}.</span></p>
+      ${pays.length ? `<p style="margin:0.3rem 0;font-weight:700;">Payments since the notice: ${pays.map(p => esc(fmtMoney(parseFloat(p.amount) || 0) + ' on ' + trDate(p.date))).join(', ')} (total ${fmtMoney(paidSum)})</p>` : ''}
+      <div class="btn-row" style="flex-wrap:wrap;margin-top:0.5rem;">
+        <button class="btn" data-evp="none" style="${t.payNone ? 'background:#6E1F2F;color:#fff;' : ''}">No, nothing</button>
+        <button class="btn" data-evp="full" style="background:#2E7D4F;color:#fff;border:none;">Yes, all of it</button>
+        <button class="btn" data-evp="part" style="background:#8A6D2B;color:#fff;border:none;">Yes, part of it</button></div>
+      <div id="evpay-body"></div></div>`;
+  }
+  function evPayExplain(c, kind, amt) {
+    const stage = evPayStage(c); const owed = evNoticeTotal(c); const first = String(c.tenantName || '').split(' ')[0];
+    const law = '<p class="hint" style="margin:0.5rem 0 0;">Colorado law (C.R.S. 13-40-104 and 13-40-115(4)). Lease Desk is not a lawyer. If the case is filed or the amounts are disputed, check with a Colorado attorney before you take money.</p>';
+    if (kind === 'full') {
+      const what = stage === 'judged'
+        ? `<p><strong>The judge already entered judgment.</strong> Colorado&rsquo;s rule that you <em>must</em> accept full payment only runs until judgment. You can still choose to take it and end the eviction, but taking money after judgment can affect the move-out. Talk to an attorney before you accept it if you still want them out.</p>`
+        : stage === 'court'
+        ? `<p><strong>You have to accept it.</strong> Until the judge enters judgment, Colorado requires you to accept full payment of everything on the notice plus any rent that has come due since. ${first} can pay you or the court.</p><p>Once the court confirms it was paid in full, the case is <strong>dismissed for good</strong> (with prejudice). Court costs and other damages are not part of that amount.</p><p><strong>Next:</strong> give the court proof of payment (the receipt), or file a dismissal, so the case comes off the calendar.</p>`
+        : `<p><strong>You have to accept it, and the eviction ends.</strong> Paying the full amount on the notice ${stage === 'notice' ? 'before the deadline' : ''} cures it: you can&rsquo;t file an eviction on this notice.</p>${stage === 'after' ? '<p>Even after the deadline, until a judge enters judgment Colorado requires you to accept full payment of what&rsquo;s on the notice plus any rent due since, and the case would be dismissed. So filing now would just be dismissed if they pay.</p>' : ''}`;
+      return what + (owed && amt + 0.005 < owed ? `<p style="color:#B3261E;font-weight:700;">${fmtMoney(amt)} is less than the ${fmtMoney(owed)} on the notice, so this is a partial payment. Tap &ldquo;Yes, part of it&rdquo; instead.</p>` : '') + law;
+    }
+    const left = Math.max(0, owed - amt);
+    const what = stage === 'judged'
+      ? `<p><strong>After judgment, you don&rsquo;t have to take a partial payment.</strong> If you take it, the tenant may argue you agreed to let them stay. Talk to an attorney before you accept money and still go ahead with the move-out.</p>`
+      : `<p><strong>Careful: taking part of the rent can cancel this notice.</strong> In Colorado, accepting a partial payment after the notice can be treated as giving up (waiving) your right to evict on it${stage === 'court' ? ', and the tenant can use it as a defense in court' : ''}. If you take it, you will likely need to <strong>serve a new notice</strong> for what&rsquo;s still owed${left ? ' (' + fmtMoney(left) + ')' : ''} and wait the new deadline.</p>
+         <p>You <strong>can say no</strong> to a partial payment. You can&rsquo;t say no to full payment before judgment.</p>`;
+    return what + law;
+  }
+  function bindEvPay(c) {
+    const card = document.getElementById('evpay'); if (!card) return; const t = c.track; const body = document.getElementById('evpay-body');
+    const pid = tenantPid(c.propertyLine || '', c.tenantName || ''); const owed = evNoticeTotal(c);
+    const record = async (amt, then) => {
+      let row = null; try { const S = await innLoad(); row = ((S && S.roll && S.roll.rows) || []).find(r => r.pid === pid) || null; } catch (e) {}
+      const r = Object.assign({ pid, tenant: c.tenantName, property: c.propertyLine || '', entity: c.entity || '', rent: parseFloat(c.rent) || 0, paid: 0, payments: [] }, row || {}, { short: amt });
+      rrPaidSheet(r, { auto: true, onSaved: (got) => { t.payments = (t.payments || []).concat([{ amount: (+got).toFixed(2), date: todayISO() }]); if (then) then(); trSave(c, true); } });
+    };
+    card.querySelectorAll('[data-evp]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.evp;
+      if (k === 'none') { t.payNone = todayISO(); trSave(c); body.innerHTML = '<p style="margin:0.6rem 0 0;">Okay. Nothing to record. Keep going with the steps below.</p>'; return; }
+      body.innerHTML = `<div style="margin-top:0.8rem;"><label style="font-weight:700;display:block;margin-bottom:0.2rem;">How much did they pay?</label>
+        <input id="evp-amt" type="number" min="0" step="0.01" inputmode="decimal" value="${k === 'full' && owed ? owed.toFixed(2) : ''}" style="width:100%;box-sizing:border-box;font-size:1.25rem;padding:0.7rem;border:2px solid #E2D3B7;border-radius:12px;">
+        <div id="evp-why" style="margin-top:0.6rem;"></div>
+        <div class="btn-row" id="evp-acts" style="flex-wrap:wrap;"></div></div>`;
+      const amtEl = document.getElementById('evp-amt'); const why = document.getElementById('evp-why'); const acts = document.getElementById('evp-acts');
+      const draw = () => { const a = parseFloat(amtEl.value) || 0; why.innerHTML = a > 0 ? evPayExplain(c, k, a) : '';
+        if (!(a > 0)) { acts.innerHTML = ''; return; }
+        acts.innerHTML = k === 'full'
+          ? `<button class="btn btn-primary" id="evp-close" style="font-size:1.05rem;">&#10003; Record it and close the eviction</button>`
+          : `<button class="btn btn-ghost" id="evp-no">Don&rsquo;t take it</button><button class="btn" id="evp-new" style="background:#8A6D2B;color:#fff;border:none;">Take it, then serve a new notice${owed > a ? ' for ' + fmtMoney(owed - a) : ''}</button><button class="btn btn-ghost" id="evp-keep">Take it and keep going (attorney said OK)</button>`;
+        const cl = document.getElementById('evp-close'); if (cl) cl.onclick = () => record(a, () => { t.closed = { why: 'They paid in full (' + fmtMoney(a) + ')', date: todayISO(), snap: { servedISO: trServed(c), deadlineISO: trDeadline(c) } }; });
+        const no = document.getElementById('evp-no'); if (no) no.onclick = () => { body.innerHTML = '<p style="margin:0.6rem 0 0;">Okay, don&rsquo;t take the partial payment. If they offer the <strong>full</strong> amount before judgment, you have to accept it.</p>'; };
+        const nw = document.getElementById('evp-new'); if (nw) nw.onclick = () => record(a, () => { t.closed = { why: 'Took a partial payment (' + fmtMoney(a) + '); serving a new notice', date: todayISO(), snap: { servedISO: trServed(c), deadlineISO: trDeadline(c) } }; const nr = ((trNotice(c) || {}).grounds || {}).rent; const r0 = (nr && nr.rows || [])[0] || {}; window.__evNewNotice = { pid, due: r0.due || todayISO(), period: r0.period || '', amount: Math.max(0, owed - a).toFixed(2) }; });
+        const kp = document.getElementById('evp-keep'); if (kp) kp.onclick = () => record(a); };
+      amtEl.addEventListener('input', draw); draw(); amtEl.focus();
+    }));
+  }
+  // after a partial payment, the new notice starts with what's still owed
+  document.addEventListener('click', (e) => { const b = e.target.closest('#sh-done, #rp-done'); if (!b || !window.__evNewNotice) return; const pre = window.__evNewNotice; window.__evNewNotice = null; setTimeout(() => { if (parseFloat(pre.amount) > 0) { window.__wzPre = pre; goHash('#/evict'); } }, 900); }, true);
   function renderTrackFocus(c, o) {
     const t = c.track; const all = o.all; const cur = o.cur;
     if (window.__trFor !== c.id) { window.__trFor = c.id; window.__trIdx = null; }
@@ -2609,6 +2682,7 @@
         <h1 style="margin-bottom:0.15rem;">Eviction: step ${idx + 1} of ${all.length}</h1>
         <p class="subhead" style="margin-bottom:0.2rem;">${esc(trWho(c))} &middot; ${esc(c.propertyLine || '')}${trF(t, 'caseNumber') ? ' &middot; Case ' + esc(trF(t, 'caseNumber')) : ''}</p>
         <div class="trf-dots">${dots}</div>
+        ${evPayCard(c)}
         ${t.closed ? `<div class="tr-next" style="border-color:#256B45;background:#E7F4EC;"><strong style="font-size:1.15rem;">Case closed</strong><p style="margin:0.3rem 0 0;">${esc(t.closed.why)} &middot; ${esc(trDate(t.closed.date))}.</p></div>` : ''}
         <div class="trf-do">
           <div style="font-size:0.85rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${done ? '#256B45' : isCur ? '#8A5A00' : 'var(--slate)'};">${done ? '&#10003; Done' : isCur ? 'Do this now' : 'Coming up later'}</div>
@@ -2629,7 +2703,7 @@
         <p class="hint" style="text-align:center;">Lease Desk is not a lawyer. Dates follow Colorado law (C.R.S. 13-40-104 to 13-40-123) and court rules as of 2026; your court's papers and the judge's orders control.</p>
       ${serveLogHtml(c)}</div>`;
     window.scrollTo(0, 0);
-    bindTrack(c);
+    bindTrack(c); bindEvPay(c);
     const go = (i) => { window.__trIdx = i; window.__trWasCur = null; renderTrack(c); };
     document.querySelectorAll('[data-trf-go]').forEach(b => b.addEventListener('click', () => go(+b.dataset.trfGo)));
     document.getElementById('trf-prev').addEventListener('click', () => go(idx - 1));
@@ -5453,7 +5527,7 @@
     wrap.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,15,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center;';
     const box = document.createElement('div'); box.style.cssText = 'background:#FFFDF8;width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:1.2rem 1.2rem 1.6rem;max-height:90vh;overflow:auto;font-size:1.05rem;';
     wrap.appendChild(box); document.body.appendChild(wrap);
-    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else location.reload(); } };
+    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else route(); } };
     wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
     const mon = rrMonth(); const tUid = r.innago && (r.innago.tenants || [])[0] && r.innago.tenants[0].uid;
     box.innerHTML = `<h3 style="margin:0 0 0.3rem;color:#6E1F2F;">Record a payment</h3>
@@ -5474,6 +5548,7 @@
       if (!sv.ok) { msg.textContent = 'Couldn\u2019t save the receipt. Check your connection and try again.'; box.querySelector('#rp-save').disabled = false; return; }
       tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Payment received: ' + rrMoney(amt) + ' ' + method, detail: mon + ' rent, received ' + date });
       const done = (html) => { box.innerHTML = html + `<button class="btn ow-big ow-gold-btn" id="rp-done" style="margin-top:0.8rem;width:100%;">Done</button>`; box.querySelector('#rp-done').onclick = () => close(true); };
+      if (opt.onSaved) { try { opt.onSaved(amt, sv.id); } catch (e) {} }
       const savedTxt = `<h3 style="margin:0 0 0.4rem;color:#2E7D4F;">&#10003; Receipt saved in Lease Desk</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} ${esc(method)} from ${esc(r.tenant)}, ${esc(fmtDate(date))}.</p>${sv.id ? `<button class="btn ow-big" data-rctext="${esc(sv.id)}" style="width:100%;margin:0 0 0.7rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:800;">&#128172; Text them the receipt</button>` : ''}`;
       rrInnagoStep(box, r, amt, method, savedTxt, close, sv.id, !!opt.auto);
     };
@@ -5483,7 +5558,7 @@
     const wrap = document.createElement('div'); wrap.id = 'rr-sheet'; wrap.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,15,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center;';
     const box = document.createElement('div'); box.style.cssText = 'background:#FFFDF8;width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:1.2rem 1.2rem 1.6rem;max-height:90vh;overflow:auto;font-size:1.05rem;';
     wrap.appendChild(box); document.body.appendChild(wrap);
-    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else location.reload(); } };
+    const close = (refresh) => { wrap.remove(); if (refresh) { __inn.at = 0; if (location.hash === '#/owner/innago') owInnago(true); else route(); } };
     wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
     rrInnagoStep(box, r, amt, method || 'cash', `<h3 style="margin:0 0 0.4rem;color:#6E1F2F;">Add a Lease Desk receipt to Innago</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} from ${esc(r.tenant)}.</p>`, close, receiptId);
   }
