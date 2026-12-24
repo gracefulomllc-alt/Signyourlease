@@ -31,6 +31,13 @@ export default async (req) => {
   const url = new URL(req.url);
 
   if (req.method === 'GET') {
+    // Tenant's copy: the receipt id is a long unguessable hash, so the texted link works without a code (like a lease signing link)
+    const view = url.searchParams.get('view');
+    if (view) {
+      if (!/^r[0-9a-f]{20}$/.test(view)) return json({ error: 'not found' }, 404);
+      const d = await store.get(view, { type: 'json' }).catch(() => null);
+      return d ? json(d) : json({ error: 'not found' }, 404);
+    }
     if (!STAFF_CODES.includes(String(url.searchParams.get('key') || ''))) return json({ error: 'unauthorized' }, 401);
     const id = url.searchParams.get('id');
     if (id) {

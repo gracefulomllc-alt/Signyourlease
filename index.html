@@ -690,6 +690,7 @@
       renderLeaseView(state);
       return;
     }
+    if (/^#\/r\/r[0-9a-f]{20}$/.test(hash)) { renderPublicReceipt(hash.slice(4)); return; }
     if (hash.startsWith('#receipt=')) {
       const state = decodeState(hash.slice(9));
       if (!state) { renderBadLink(); return; }
@@ -5439,12 +5440,12 @@
       const amt = parseFloat(box.querySelector('#rp-amt').value); const method = box.querySelector('#rp-m').value; const date = box.querySelector('#rp-d').value || todayISO();
       const msg = box.querySelector('#rp-msg'); if (!(amt > 0)) { msg.textContent = 'Enter the amount they paid.'; return; }
       box.querySelector('#rp-save').disabled = true; msg.textContent = 'Saving…';
-      const receipt = { tenantName: r.tenant, propertyAddress: r.property, entity: r.entity || '', dateReceived: date, method, items: [{ label: mon + ' rent', amount: amt.toFixed(2) }], receivedBy: 'Lease Desk' };
+      const receipt = { tenantName: r.tenant, propertyAddress: r.property, entity: r.entity || '', dateReceived: date, method, items: [{ label: mon + ' rent', amount: amt.toFixed(2) }] }; receipt.receivedBy = receiptOwner(receipt) || 'Landlord';
       const sv = await fetch('/api/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', key: staffKey(), receipt }) }).then(x => x.json()).catch(() => ({}));
       if (!sv.ok) { msg.textContent = 'Couldn\u2019t save the receipt. Check your connection and try again.'; box.querySelector('#rp-save').disabled = false; return; }
       tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Payment received: ' + rrMoney(amt) + ' ' + method, detail: mon + ' rent, received ' + date });
       const done = (html) => { box.innerHTML = html + `<button class="btn ow-big ow-gold-btn" id="rp-done" style="margin-top:0.8rem;width:100%;">Done</button>`; box.querySelector('#rp-done').onclick = () => close(true); };
-      const savedTxt = `<h3 style="margin:0 0 0.4rem;color:#2E7D4F;">&#10003; Receipt saved in Lease Desk</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} ${esc(method)} from ${esc(r.tenant)}, ${esc(fmtDate(date))}.</p>`;
+      const savedTxt = `<h3 style="margin:0 0 0.4rem;color:#2E7D4F;">&#10003; Receipt saved in Lease Desk</h3><p style="margin:0 0 0.6rem;">${rrMoney(amt)} ${esc(method)} from ${esc(r.tenant)}, ${esc(fmtDate(date))}.</p>${sv.id ? `<button class="btn ow-big" data-rctext="${esc(sv.id)}" style="width:100%;margin:0 0 0.7rem;background:#6E1F2F;color:#FFF3E6;border:none;font-weight:800;">&#128172; Text them the receipt</button>` : ''}`;
       rrInnagoStep(box, r, amt, method, savedTxt, close, sv.id, !!opt.auto);
     };
   }
@@ -10947,6 +10948,53 @@ ${steps(3, TN_STEPS)}
     app.querySelectorAll('details.card[open] summary .btn').forEach(b => { b.textContent = 'Hide'; });
     window.scrollTo(0, 0);
   }
+
+  // ---- Text a receipt: a short link the tenant opens on their phone (no code needed)
+  const rcLink = (id) => baseUrl() + '#/r/' + id;
+  const rcTextMsg = (d, id) => { const total = (d.items || []).reduce((t, it) => t + (parseFloat(it.amount) || 0), 0); const first = String(d.tenantName || '').split(/\s+and\s+|,/)[0].trim().split(/\s+/)[0] || '';
+    const bal = d.partial && parseFloat(d.partial.balance) > 0 ? ' Remaining balance: ' + fmtMoney(parseFloat(d.partial.balance)) + '.' : '';
+    return (first ? 'Hi ' + first + ', here' : 'Here') + '\u2019s your receipt' + ((() => { const o = receiptOwner(d); return o && !/lease desk|landlord/i.test(o) ? ' from ' + o : ''; })()) + ' for ' + fmtMoney(total) + ' received ' + fmtDate(d.dateReceived) + ' (' + String(d.propertyAddress || '').split(',')[0] + ').' + bal + ' View or save it here: ' + rcLink(id); };
+  window.textReceipt = async (id, d) => {
+    const { box, close } = rrSheet(); box.innerHTML = '<p>Getting the receipt&hellip;</p>';
+    try { if (!d || !d.items) d = await fetchReceipt(id); } catch (e) { box.innerHTML = '<p>Couldn&rsquo;t load that receipt. Try again.</p>'; return; }
+    const profs = await tpProfiles().catch(() => []);
+    const last = String(d.tenantName || '').split(/\s+and\s+|,/)[0].trim().split(/\s+/).pop().toLowerCase();
+    const key = pfNorm(d.propertyAddress || '');
+    const p = profs.find(x => x.pid === tenantPid(d.propertyAddress || '', d.tenantName || '')) || profs.find(x => last && String(x.tenant || '').toLowerCase().includes(last) && (pfNorm(x.property || '').startsWith(key.slice(0, 8)) || key.startsWith(pfNorm(x.property || '').slice(0, 8))));
+    const phones = Array.from(new Set(((p && p.phones) || []).concat(d.tenantPhone ? [d.tenantPhone] : []).map(n => String(n || '').trim()).filter(n => n.replace(/\D/g, '').length >= 10)));
+    const msg = rcTextMsg(d, id);
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;font-size:1.3rem;color:#6E1F2F;">&#128172; Text the receipt</h3><button class="btn" id="tr-x" style="font-size:1.3rem;padding:0.2rem 0.7rem;">&times;</button></div>
+      <p style="margin:0.5rem 0 0.3rem;font-weight:700;">Send it to:</p>
+      ${phones.map((n, i) => `<label style="display:flex;gap:0.6rem;align-items:center;padding:0.6rem 0.7rem;border:2px solid #E2D3B7;border-radius:12px;margin:0.35rem 0;font-size:1.15rem;"><input type="checkbox" class="tr-ph" value="${esc(n)}" checked style="width:1.4rem;height:1.4rem;"> ${esc(n)}</label>`).join('')}
+      <label style="display:block;font-weight:700;margin:0.6rem 0 0.2rem;">${phones.length ? 'Or another number' : 'Their cell phone'}</label>
+      <input id="tr-new" type="tel" inputmode="tel" placeholder="719-555-0123" style="width:100%;box-sizing:border-box;font-size:1.2rem;padding:0.7rem;border:2px solid #E2D3B7;border-radius:12px;">
+      <p style="margin:0.8rem 0 0.3rem;font-weight:700;">Message:</p><textarea id="tr-msg" rows="5" style="width:100%;box-sizing:border-box;font-size:1rem;padding:0.6rem;border:2px solid #E2D3B7;border-radius:12px;">${esc(msg)}</textarea>
+      <p class="hint" style="margin:0.3rem 0 0;">The link opens their receipt. They can save it as a PDF.</p>
+      <p id="tr-err" style="color:#B3261E;font-weight:700;margin:0.4rem 0 0;"></p>
+      <div style="display:flex;gap:0.5rem;margin-top:0.6rem;flex-wrap:wrap;"><button class="btn ow-big ow-gold-btn" id="tr-go" style="flex:1;">&#128172; Open my texts to send</button><button class="btn" id="tr-copy" style="border:1.5px solid #C9962E;background:#fff;color:#6E1F2F;font-weight:700;">Copy</button></div>`;
+    box.querySelector('#tr-x').onclick = () => close(false);
+    box.querySelector('#tr-copy').onclick = function () { copyLinkText(box.querySelector('#tr-msg').value, this); };
+    box.querySelector('#tr-go').onclick = () => {
+      const nums = Array.from(box.querySelectorAll('.tr-ph:checked')).map(x => x.value); const extra = box.querySelector('#tr-new').value.trim(); if (extra) nums.push(extra);
+      const clean = nums.map(n => n.replace(/[^\d+]/g, '')).filter(n => n.replace(/\D/g, '').length >= 10);
+      if (!clean.length) { box.querySelector('#tr-err').textContent = 'Add a cell phone number (all 10 digits).'; return; }
+      if (p) tLog({ pid: p.pid, property: p.property, tenant: d.tenantName, kind: 'text', title: 'Texted receipt: ' + fmtMoney((d.items || []).reduce((t, it) => t + (parseFloat(it.amount) || 0), 0)), detail: 'Received ' + fmtDate(d.dateReceived) + '. To ' + clean.join(', ') });
+      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      location.href = 'sms:' + clean.join(',') + (ios ? '&' : '?') + 'body=' + encodeURIComponent(box.querySelector('#tr-msg').value);
+    };
+  };
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-rctext]'); if (!b) return; e.preventDefault(); textReceipt(b.dataset.rctext); });
+  async function renderPublicReceipt(id) {
+    app.innerHTML = header(true) + '<p class="hint" style="padding:1rem;">Opening your receipt&hellip;</p>';
+    let d = null; try { const r = await fetch('/api/receipts?view=' + encodeURIComponent(id)); if (r.ok) d = await r.json(); } catch (e) {}
+    if (!d) { app.innerHTML = header(true) + '<div class="card"><h2>Receipt not found</h2><p>This link may be wrong, or the receipt was removed. Ask your landlord to text it again.</p></div>'; return; }
+    app.innerHTML = header(true) + `<div class="paper" id="receipt-paper">${receiptBody(d)}${receiptSigBlockHtml(d)}</div>
+      <div class="card no-print" style="margin-top:1.2rem;"><div class="section-label">Save your copy</div>
+        <div class="btn-row" style="margin-top:0;flex-wrap:wrap;"><button class="btn btn-primary" id="pr-pdf">Download PDF</button><button class="btn" onclick="window.print()">Print</button></div>
+        <p class="hint" style="margin:0.6rem 0 0;">Keep this for your records. Questions about it? Contact your landlord.</p></div>`;
+    document.getElementById('pr-pdf').addEventListener('click', function () { downloadReceiptPdf(d, this); });
+    window.scrollTo(0, 0);
+  }
   async function fetchReceipt(id) {
     const r = await fetch('/api/receipts?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(staffKey()));
     if (!r.ok) throw new Error('not found');
@@ -10973,6 +11021,7 @@ ${steps(3, TN_STEPS)}
         <div class="btn-row" style="margin-top:0;flex-wrap:wrap;">
           <button class="btn btn-primary" id="sr-pdf">Download PDF</button>
           <button class="btn" onclick="window.print()">Print</button>
+          <button class="btn btn-primary" data-rctext="${esc(d._id)}">&#128172; Text it to them</button>
           <a class="btn btn-brass" href="${mailto}" style="text-decoration:none;display:inline-flex;align-items:center;">Email a copy</a>
           <button class="btn btn-ghost" style="color:#A8372D;" id="sr-del">Delete receipt</button>
         </div>
@@ -10997,6 +11046,7 @@ ${steps(3, TN_STEPS)}
       <div class="banner banner-success">Receipt recorded — ${fmtMoney(total)} on ${fmtDate(d.dateReceived)}.${landlordAuthed() ? ' <span id="rc-saved">Saving to Receipts…</span>' : ''}</div>
       <div class="paper" id="receipt-paper">${receiptBody(d)}${receiptSigBlockHtml(d)}</div>
       <div class="card no-print" style="margin-top:1.5rem;">
+        ${landlordAuthed() ? `<button class="btn btn-primary" id="rc-text" disabled style="width:100%;font-size:1.15rem;padding:0.9rem;margin-bottom:0.8rem;">&#128172; Text it to them <span style="font-weight:500;font-size:0.95rem;">(saving&hellip;)</span></button>` : ''}
         <div class="section-label">Keep a copy</div>
         <div class="btn-row" style="margin-top:0;">
           <a class="btn btn-brass" href="${mailto}" style="text-decoration:none;display:inline-flex;align-items:center;">Email a copy</a>
@@ -11006,7 +11056,8 @@ ${steps(3, TN_STEPS)}
       </div>
     `;
     document.getElementById('btn-download-receipt').addEventListener('click', function () { downloadReceiptPdf(d, this); });
-    if (landlordAuthed()) saveReceiptToServer(d).then(() => { const s = document.getElementById('rc-saved'); if (s) s.innerHTML = 'Saved in <a href="#/receipts">Receipts</a>.'; })
+    if (landlordAuthed()) saveReceiptToServer(d).then((rid) => { const s = document.getElementById('rc-saved'); if (s) s.innerHTML = 'Saved in <a href="#/receipts">Receipts</a>.';
+        const tb = document.getElementById('rc-text'); if (tb && rid) { tb.disabled = false; tb.innerHTML = '&#128172; Text it to them'; tb.onclick = () => textReceipt(rid, d); } })
       .catch(() => { const s = document.getElementById('rc-saved'); if (s) s.innerHTML = '<strong>Not saved to Receipts</strong> (connection problem). Reload this page to try again.'; });
   }
 
