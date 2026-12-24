@@ -2611,22 +2611,26 @@
       <div id="evpay-body"></div></div>`;
   }
   function evPayExplain(c, kind, amt) {
-    const stage = evPayStage(c); const owed = evNoticeTotal(c); const first = String(c.tenantName || '').split(' ')[0];
-    const law = '<p class="hint" style="margin:0.5rem 0 0;">Colorado law (C.R.S. 13-40-104 and 13-40-115(4)). Lease Desk is not a lawyer. If the case is filed or the amounts are disputed, check with a Colorado attorney before you take money.</p>';
-    if (kind === 'full') {
-      const what = stage === 'judged'
-        ? `<p><strong>The judge already entered judgment.</strong> Colorado&rsquo;s rule that you <em>must</em> accept full payment only runs until judgment. You can still choose to take it and end the eviction, but taking money after judgment can affect the move-out. Talk to an attorney before you accept it if you still want them out.</p>`
-        : stage === 'court'
-        ? `<p><strong>You have to accept it.</strong> Until the judge enters judgment, Colorado requires you to accept full payment of everything on the notice plus any rent that has come due since. ${first} can pay you or the court.</p><p>Once the court confirms it was paid in full, the case is <strong>dismissed for good</strong> (with prejudice). Court costs and other damages are not part of that amount.</p><p><strong>Next:</strong> give the court proof of payment (the receipt), or file a dismissal, so the case comes off the calendar.</p>`
-        : `<p><strong>You have to accept it, and the eviction ends.</strong> Paying the full amount on the notice ${stage === 'notice' ? 'before the deadline' : ''} cures it: you can&rsquo;t file an eviction on this notice.</p>${stage === 'after' ? '<p>Even after the deadline, until a judge enters judgment Colorado requires you to accept full payment of what&rsquo;s on the notice plus any rent due since, and the case would be dismissed. So filing now would just be dismissed if they pay.</p>' : ''}`;
-      return what + (owed && amt + 0.005 < owed ? `<p style="color:#B3261E;font-weight:700;">${fmtMoney(amt)} is less than the ${fmtMoney(owed)} on the notice, so this is a partial payment. Tap &ldquo;Yes, part of it&rdquo; instead.</p>` : '') + law;
-    }
+    const stage = evPayStage(c); const owed = evNoticeTotal(c); const first = String(c.tenantName || '').split(' ')[0] || 'They';
     const left = Math.max(0, owed - amt);
-    const what = stage === 'judged'
-      ? `<p><strong>After judgment, you don&rsquo;t have to take a partial payment.</strong> If you take it, the tenant may argue you agreed to let them stay. Talk to an attorney before you accept money and still go ahead with the move-out.</p>`
-      : `<p><strong>Careful: taking part of the rent can cancel this notice.</strong> In Colorado, accepting a partial payment after the notice can be treated as giving up (waiving) your right to evict on it${stage === 'court' ? ', and the tenant can use it as a defense in court' : ''}. If you take it, you will likely need to <strong>serve a new notice</strong> for what&rsquo;s still owed${left ? ' (' + fmtMoney(left) + ')' : ''} and wait the new deadline.</p>
-         <p>You <strong>can say no</strong> to a partial payment. You can&rsquo;t say no to full payment before judgment.</p>`;
-    return what + law;
+    const steps = (title, list) => `<div style="background:#F3F8F4;border-radius:12px;padding:0.75rem 0.9rem;margin-top:0.6rem;"><div style="font-weight:800;color:#1F5C3A;margin-bottom:0.3rem;">${title}</div><ol style="margin:0;padding-left:1.25rem;line-height:1.5;">${list.map(x => `<li style="margin:0.2rem 0;">${x}</li>`).join('')}</ol></div>`;
+    const law = '<p class="hint" style="margin:0.5rem 0 0;font-size:0.85rem;">Based on Colorado law: C.R.S. 13-40-104 and 13-40-115(4).</p>';
+    const rcpt = 'Give them a receipt: tap <strong>Text them the receipt</strong> after you record it.';
+    if (kind === 'full') {
+      if (owed && amt + 0.005 < owed) return `<p style="color:#B3261E;font-weight:700;margin:0.4rem 0 0;">${fmtMoney(amt)} is less than the ${fmtMoney(owed)} on the notice, so this is a partial payment. Tap &ldquo;Yes, part of it&rdquo; instead.</p>`;
+      if (stage === 'judged') return `<p style="margin:0.4rem 0 0;"><strong>The judge already ruled for you.</strong> You don&rsquo;t have to take the money now. Decide what you want first:</p>`
+        + steps('If you want them to stay (take the money)', ['Take the payment and record it here.', rcpt, 'Tell the court you&rsquo;re not going forward, and don&rsquo;t request the writ (or cancel it with the sheriff if you already did).', 'Close the eviction here.'])
+        + steps('If you still want them out', ['Don&rsquo;t take the money.', 'Keep going with the next step below (writ of restitution, then the sheriff move-out).']) + law;
+      if (stage === 'court') return `<p style="margin:0.4rem 0 0;"><strong>You have to accept it.</strong> Until the judge rules, Colorado requires you to take full payment of the notice amount plus any rent that&rsquo;s come due since. ${esc(first)} can also pay the court. Once it&rsquo;s confirmed, the case is dismissed for good. Court costs aren&rsquo;t part of that amount.</p>`
+        + steps('Best next steps', ['Take the payment and record it here.', rcpt, 'Before the court date, file a dismissal or give the clerk the receipt, so the case comes off the calendar.', 'Close the eviction here (the button below does it).']) + law;
+      return `<p style="margin:0.4rem 0 0;"><strong>You have to accept it, and this eviction is over.</strong> Paying everything on the notice${stage === 'notice' ? ' before the deadline' : ''} fixes it.${stage === 'after' ? ' Even after the deadline, until a judge rules you have to take full payment, so a filed case would just be dismissed.' : ''}</p>`
+        + steps('Best next steps', ['Take the payment and record it here.', rcpt, 'Don&rsquo;t file. Close the eviction here (the button below does it).']) + law;
+    }
+    if (stage === 'judged') return `<p style="margin:0.4rem 0 0;"><strong>The judge already ruled for you.</strong> You don&rsquo;t have to take a partial payment, and taking it can look like you agreed to let them stay.</p>`
+      + steps('Best move', ['If you still want them out: <strong>don&rsquo;t take it</strong>, and keep going with the writ and the sheriff move-out.', 'If you&rsquo;d rather work it out: get a written payment agreement first, then take the money.']) + law;
+    return `<p style="margin:0.4rem 0 0;"><strong>Careful: taking part of the rent can cancel this notice.</strong> In Colorado, a partial payment after the notice can count as giving up your right to evict on it${stage === 'court' ? ', and the tenant can use it as a defense in court' : ''}. You can say no to a partial payment. You can&rsquo;t say no to full payment before judgment.</p>`
+      + steps('Best move: don&rsquo;t take it', ['Tell ' + esc(first) + ' you can only take the full ' + fmtMoney(owed) + '.', 'Keep going with the steps below.'])
+      + steps('If you need the money now: take it and start over', ['Record it here. The receipt says it&rsquo;s a partial payment and the balance is still owed.', rcpt, 'Serve a new 10-day notice for what&rsquo;s left' + (left ? ' (' + fmtMoney(left) + ')' : '') + '. The button below starts it for you.', 'Wait for the new deadline. If it&rsquo;s still not paid, file on the new notice.' + (stage === 'court' ? ' Dismiss the case you already filed.' : '')]) + law;
   }
   function bindEvPay(c) {
     const card = document.getElementById('evpay'); if (!card) return; const t = c.track; const body = document.getElementById('evpay-body');
@@ -2634,7 +2638,8 @@
     const record = async (amt, then) => {
       let row = null; try { const S = await innLoad(); row = ((S && S.roll && S.roll.rows) || []).find(r => r.pid === pid) || null; } catch (e) {}
       const r = Object.assign({ pid, tenant: c.tenantName, property: c.propertyLine || '', entity: c.entity || '', rent: parseFloat(c.rent) || 0, paid: 0, payments: [] }, row || {}, { short: amt });
-      rrPaidSheet(r, { auto: true, onSaved: (got) => { t.payments = (t.payments || []).concat([{ amount: (+got).toFixed(2), date: todayISO() }]); if (then) then(); trSave(c, true); } });
+      const nr0 = ((trNotice(c) || {}).grounds || {}).rent; const owedFor = ((nr0 && nr0.rows) || []).map(x => x.period).filter(Boolean).join(', ');
+      rrPaidSheet(r, { auto: true, owed: evNoticeTotal(c) || 0, owedFor: owedFor ? owedFor + ' rent (on the notice)' : '', onSaved: (got) => { t.payments = (t.payments || []).concat([{ amount: (+got).toFixed(2), date: todayISO() }]); if (then) then(); trSave(c, true); } });
     };
     card.querySelectorAll('[data-evp]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.evp;
@@ -2648,7 +2653,7 @@
         if (!(a > 0)) { acts.innerHTML = ''; return; }
         acts.innerHTML = k === 'full'
           ? `<button class="btn btn-primary" id="evp-close" style="font-size:1.05rem;">&#10003; Record it and close the eviction</button>`
-          : `<button class="btn btn-ghost" id="evp-no">Don&rsquo;t take it</button><button class="btn" id="evp-new" style="background:#8A6D2B;color:#fff;border:none;">Take it, then serve a new notice${owed > a ? ' for ' + fmtMoney(owed - a) : ''}</button><button class="btn btn-ghost" id="evp-keep">Take it and keep going (attorney said OK)</button>`;
+          : `<button class="btn btn-ghost" id="evp-no">Don&rsquo;t take it</button><button class="btn" id="evp-new" style="background:#8A6D2B;color:#fff;border:none;">Take it, then serve a new notice${owed > a ? ' for ' + fmtMoney(owed - a) : ''}</button><button class="btn btn-ghost" id="evp-keep">Take it and keep this case going (risky)</button>`;
         const cl = document.getElementById('evp-close'); if (cl) cl.onclick = () => record(a, () => { t.closed = { why: 'They paid in full (' + fmtMoney(a) + ')', date: todayISO(), snap: { servedISO: trServed(c), deadlineISO: trDeadline(c) } }; });
         const no = document.getElementById('evp-no'); if (no) no.onclick = () => { body.innerHTML = '<p style="margin:0.6rem 0 0;">Okay, don&rsquo;t take the partial payment. If they offer the <strong>full</strong> amount before judgment, you have to accept it.</p>'; };
         const nw = document.getElementById('evp-new'); if (nw) nw.onclick = () => record(a, () => { t.closed = { why: 'Took a partial payment (' + fmtMoney(a) + '); serving a new notice', date: todayISO(), snap: { servedISO: trServed(c), deadlineISO: trDeadline(c) } }; const nr = ((trNotice(c) || {}).grounds || {}).rent; const r0 = (nr && nr.rows || [])[0] || {}; window.__evNewNotice = { pid, due: r0.due || todayISO(), period: r0.period || '', amount: Math.max(0, owed - a).toFixed(2) }; });
@@ -5544,6 +5549,7 @@
       const msg = box.querySelector('#rp-msg'); if (!(amt > 0)) { msg.textContent = 'Enter the amount they paid.'; return; }
       box.querySelector('#rp-save').disabled = true; msg.textContent = 'Saving…';
       const receipt = { tenantName: r.tenant, propertyAddress: r.property, entity: r.entity || '', dateReceived: date, method, items: [{ label: mon + ' rent', amount: amt.toFixed(2) }] }; receipt.receivedBy = receiptOwner(receipt) || 'Landlord';
+      if (opt.owed && amt + 0.005 < opt.owed) receipt.partial = { owed: opt.owed, balance: Math.round((opt.owed - amt) * 100) / 100, dueBy: '', forWhat: opt.owedFor || 'rent on the notice' };
       const sv = await fetch('/api/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', key: staffKey(), receipt }) }).then(x => x.json()).catch(() => ({}));
       if (!sv.ok) { msg.textContent = 'Couldn\u2019t save the receipt. Check your connection and try again.'; box.querySelector('#rp-save').disabled = false; return; }
       tLog({ pid: r.pid, property: r.property, tenant: r.tenant, kind: 'payment', title: 'Payment received: ' + rrMoney(amt) + ' ' + method, detail: mon + ' rent, received ' + date });
