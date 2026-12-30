@@ -448,7 +448,7 @@
   const pbList = (items, textOf, render, big) => pbSections(items.map((it, i) => ({ pb: isPbText(textOf(it)), html: render(it, i) })), big);
   function applyOwnerCheck(r) {
     if (OWNER_GROUPS[r.scope]) { try { localStorage.setItem('ld_scope', r.scope); localStorage.setItem('ld_landlord_ok', r.staffKey); } catch (e) {} setLandlordAuthed(r.staffKey); }
-    else { let was = false; try { was = !!localStorage.getItem('ld_scope'); localStorage.removeItem('ld_scope'); } catch (e) {} if (r.staffKey && (!landlordAuthed() || was)) setLandlordAuthed(r.staffKey); }
+    else { let was = false; try { was = !!localStorage.getItem('ld_scope'); localStorage.removeItem('ld_scope'); } catch (e) {} let cur = ''; try { cur = localStorage.getItem('ld_landlord') || ''; } catch (e) {} if (r.staffKey && (!landlordAuthed() || was || cur !== r.staffKey)) setLandlordAuthed(r.staffKey); }
   }
   function propHolders() {
     const out = []; const seen = {};
@@ -7277,7 +7277,7 @@
     });
   }
 
-  const LANDLORD_CODES = ['1208', '6040'];
+  const LANDLORD_CODES = ['6040']; // others (and group codes) are checked by the server
   function landlordAuthed() {
     try { const c = localStorage.getItem('ld_landlord'); return LANDLORD_CODES.includes(c) || (!!c && localStorage.getItem('ld_landlord_ok') === c); } catch (e) { return window.__ldAuth === true; }
   }
@@ -7880,7 +7880,7 @@
   }
 
   // ---------- LANDLORD PENDING QUEUE ----------
-  function staffKey() { let k = ''; try { k = localStorage.getItem('ld_landlord') || ''; } catch (e) { return '1208'; }
+  function staffKey() { let k = ''; try { k = localStorage.getItem('ld_landlord') || ''; } catch (e) { return ''; }
     try { if (k && localStorage.getItem('ld_owner') && !ownerBaseScope() && OWNER_GROUPS[ownerView()]) return k + '~' + ownerView(); } catch (e) {}
     return k; }
   async function loadPendingIntakes() {

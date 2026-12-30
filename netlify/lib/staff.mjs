@@ -4,7 +4,7 @@
 // move them out of the repo entirely. Until that's set, the built-in pair is
 // used, so nothing breaks by adding this file. The other functions still carry
 // their own copies; new ones should import from here.
-const BUILT_IN = ['1208', '6040'];
+const BUILT_IN = ['6040'];
 
 export const STAFF_CODES = (process.env.LEASE_DESK_STAFF_CODES || '')
   .split(',').map(s => s.trim()).filter(Boolean);

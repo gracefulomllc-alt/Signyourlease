@@ -28,7 +28,7 @@ export default async (req) => {
   }
   if (!(await matches(store, b.code))) { await sleep(600); return json({ ok: false, error: 'wrong code' }, 401); }
 
-  if (b.action === 'check') return json({ ok: true, staffKey: staffCodes()[0] });
+  if (b.action === 'check') return json({ ok: true, staffKey: staffCodes().find(c => !scopeOf(c)) || staffCodes()[0] }); // a full-access key, never a group code
 
   if (b.action === 'change') {
     const next = String(b.newCode || '').trim();

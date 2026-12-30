@@ -10,7 +10,7 @@ const list = (v) => String(v || '').split(',').map(s => s.trim()).filter(Boolean
 export const puebloCodes = () => list(process.env.PUEBLO_OWNER_CODES);
 export const groupCodes = () => { const m = {}; puebloCodes().forEach(c => { m[c] = 'pueblo'; });
   list(process.env.OWNER_SCOPE_CODES).forEach(p => { const [c, g] = p.split(':').map(s => (s || '').trim()); if (c && ['pueblo', 'tl', 'be'].includes(g)) m[c] = g; }); return m; };
-// A full-access key can narrow itself with a suffix (the main owner's view picker): "1208~pueblo", "~tl", "~be"
+// A full-access key can narrow itself with a suffix (the main owner's view picker): "<key>~pueblo", "~tl", "~be"
 export const scopeOf = (key) => { const k = String(key == null ? '' : key).trim(); const g = groupCodes()[k]; if (g) return g; const m = /~(pueblo|tl|be)$/.exec(k); return m ? m[1] : ''; };
 
 const PUEBLO_RE = /\b411\s+(thunder\s*wolf|troy)\b|\b204[35]\s+(e\.?|east)\s*4(th)?\b|tldr\s*enterprise|\b411-thunderwolf|\b204[35]-(e|east)-4/i;
