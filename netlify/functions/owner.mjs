@@ -23,8 +23,8 @@ export default async (req) => {
   const store = getStore({ name: 'owner', consistency: 'strong' });
   // Pueblo-only owner code: opens the owner dashboard with only the Pueblo properties
   if (scopeOf(String(b.code || '').trim())) {
-    if (b.action === 'check') return json({ ok: true, staffKey: String(b.code).trim(), scope: 'pueblo' });
-    return json({ ok: false, error: 'The Pueblo code can\u2019t be changed here. Ask Terel.' }, 400);
+    if (b.action === 'check') return json({ ok: true, staffKey: String(b.code).trim(), scope: scopeOf(String(b.code).trim()) });
+    return json({ ok: false, error: 'This code can\u2019t be changed here. Ask Terel.' }, 400);
   }
   if (!(await matches(store, b.code))) { await sleep(600); return json({ ok: false, error: 'wrong code' }, 401); }
 
