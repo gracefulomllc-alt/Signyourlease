@@ -715,6 +715,7 @@
       return;
     }
     if (/^#\/r\/r[0-9a-f]{20}$/.test(hash)) { renderPublicReceipt(hash.slice(4)); return; }
+    if (hash === '#/apply') { renderScreeningNotice(); return; }
     if (hash.startsWith('#receipt=')) {
       const state = decodeState(hash.slice(9));
       if (!state) { renderBadLink(); return; }
@@ -783,7 +784,7 @@
         <strong style="display:block;">${title}</strong><span style="font-size:0.82rem;opacity:.85;font-weight:normal;">${sub}</span>
       </button>`;
     const link = (url, title, sub) => `
-      <a class="btn btn-ghost" style="width:100%;text-align:left;display:block;padding:0.9rem 1rem;text-decoration:none;" href="${url}" target="_blank" rel="noopener">
+      <a class="btn btn-ghost" style="width:100%;text-align:left;display:block;padding:0.9rem 1rem;text-decoration:none;" href="${url}"${/^https?:/.test(url) ? ' target="_blank" rel="noopener"' : ''}>
         <strong style="display:block;">${title}</strong><span style="font-size:0.82rem;opacity:.85;">${sub}</span>
       </a>`;
     app.innerHTML = header(true) + `
@@ -803,7 +804,7 @@
           <div class="section-label">Looking for a place</div>
           <div style="display:flex;flex-direction:column;gap:0.6rem;">
             ${link('https://tldrleaseagreement.netlify.app/properties.html', 'See available properties', 'Map of our rentals in Pueblo, Colorado Springs, and Fountain.')}
-            ${link('https://my.innago.com/a/M2P3Rl0S1bT', 'Apply for a unit', 'Opens the rental application.')}
+            ${link('#/apply', 'Apply for a unit', 'Read what we look at, then open the rental application.')}
           </div>
         </div>
 
@@ -832,7 +833,7 @@
       <div style="padding:0.85rem 0;border-bottom:1px solid #F1E4D8;">
         <strong>${esc(it.tenant || 'Tenant')}</strong><br>
         <span style="font-size:0.88rem;color:var(--ink-soft);">${esc(it.property)}${it.entity ? ' &middot; ' + esc(it.entity) : ''}</span><br>
-        <span style="font-size:0.85rem;color:var(--ink-soft);">${esc(fmtTerm(it))}${it.rent ? ' &middot; ' + fmtMoney(it.rent) + '/mo' : ''}</span><br>
+        <span style="font-size:0.85rem;color:var(--ink-soft);">${esc(fmtTerm(it))}${it.rent ? ' &middot; ' + fmtMoney(it.rent) + '/mo total' : ''}</span><br>
         <span style="display:inline-block;margin-top:0.3rem;font-size:0.78rem;font-weight:700;padding:0.15rem 0.6rem;border-radius:999px;color:#256B45;background:#E7F4EC;">Completed ${it.completedAt ? esc(fmtDateTime(it.completedAt)) : ''}</span>${it.idUntil ? ` <span style="display:inline-block;margin-top:0.3rem;font-size:0.78rem;font-weight:700;padding:0.15rem 0.6rem;border-radius:999px;color:#3B4A6B;background:#E8ECF5;">ID photo until ${esc(fmtDateTime(it.idUntil).split(',').slice(0, 2).join(','))}</span>` : ''}
         <div class="btn-row" style="margin-top:0.6rem;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="archivePdf('${esc(it.id)}', this)">Download PDF</button>
@@ -1852,7 +1853,7 @@
       </details>
       <p class="error-text" id="cf-err" style="display:none;"></p>
       <div class="btn-row"><button class="btn btn-primary" id="cf-go">Download pre-filled forms</button></div>
-      <p class="hint">Check every page before you sign. Anything Lease Desk doesn't know (like the clerk's return date) stays blank for you to fill in. Attach the lease and the served notice to the complaint; you can download both from this file.</p>
+      <p class="hint">Check every page before you sign. Anything Lease Desk doesn't know (like the clerk's return date) stays blank for you to fill in. Attach the lease and the served notice to the complaint; you can download both from this file. Before filing, black out any Social Security number, birth date, license or ID number, or bank or card number on anything you attach (C.R.S. 13-40-110.2).</p>
     </div>`;
   }
   function courtData(c, n) {
@@ -2040,7 +2041,8 @@
     { id: 'papers', title: 'Get the court papers ready', remindLabel: '',
       due: (c, t) => trFileOn(c) ? { iso: trFileOn(c), label: 'Have them ready by' } : null,
       intro: () => `<p>Lease Desk fills in the official court forms from this file. Print them, check every page, and sign the complaint.</p>
-        <p><strong>Each tenant gets a full set:</strong> the summons, the complaint with its attachments, a blank answer, a blank request for documents, and blank fee waiver forms (JDF 205 and 206).</p>`,
+        <p><strong>Each tenant gets a full set:</strong> the summons, the complaint with its attachments, a blank answer, a blank request for documents, and blank fee waiver forms (JDF 205 and 206).</p>
+        <div class="banner" style="background:#FBF1DC;border:1px solid #E9D3A3;color:#5A3E0B;margin-top:0.75rem;"><span><strong>Black out private numbers first.</strong> Before you file, cover up any Social Security number, date of birth, driver's license or state ID number, and bank, credit card, or debit card number on the lease, the notice, ledgers, or anything else you attach. Colorado law requires it (HB26-1196, C.R.S. 13-40-110.2). If the court asks for one of them, ask the clerk how to give it confidentially.</span></div>`,
       pages: (c, t) => [
         trForm('JDF101', 'JDF 101 Eviction Complaint', 'You sign this one'),
         trForm('JDF102', 'JDF 102 Eviction Summons', 'The clerk fills in the court date'),
@@ -2057,6 +2059,7 @@
         { id: 'check', text: 'Checked every page and filled in anything left blank' },
         { id: 'sign', text: 'Signed the complaint (JDF 101)' },
         { id: 'attach', text: 'Attached the lease (Attachment 1) and the notice you served (Attachment 2)' },
+        { id: 'redact', text: 'Blacked out any Social Security, birth date, license or ID, bank, or card numbers on everything attached' },
         { id: 'copies', text: 'Made copies: the originals for the court, a full set for each tenant, and a set for you' },
       ],
       reminders: () => [] },
@@ -2150,7 +2153,7 @@
       reminders: (c, t) => {
         const d = trF(t, 'trialISO'); if (!d) return [];
         return [{ key: 'trial.' + d, on: addDaysISO(d, -1), subject: 'Trial tomorrow: ' + trWho(c),
-          text: `Trial for ${trWho(c)} is tomorrow, ${trDate(d)}${trF(t, 'trialTime') ? ' at ' + trF(t, 'trialTime') : ''}.\n\nBring 3 copies of the lease, the notice you served, the affidavit of service, your rent ledger or receipts, and photos.` }];
+          text: `Trial for ${trWho(c)} is tomorrow, ${trDate(d)}${trF(t, 'trialTime') ? ' at ' + trF(t, 'trialTime') : ''}.\n\nBring 3 copies of the lease, the notice you served, the affidavit of service, your rent ledger or receipts, and photos. Black out any Social Security, birth date, license or ID, bank, or card numbers on anything you hand the court.` }];
       } },
 
     { id: 'judgment', title: 'Judgment', remindLabel: '',
@@ -4934,7 +4937,7 @@
           ${f('pl-unit', 'Unit (optional)', it.unit)}${f('pl-type', 'Type', it.type, 'text', 'House, Studio apartments, Duplex unit, Cottage…')}
           ${f('pl-city', 'City', it.city)}${f('pl-zip', 'ZIP', it.zip)}
           ${f('pl-beds', 'Beds', it.beds)}${f('pl-baths', 'Baths', it.baths)}
-          ${f('pl-rent', 'Rent per month', it.rent, 'number', 'Shown only when available.')}${f('pl-sale', 'Sale price (if for sale)', it.salePrice, 'number', 'Leave blank to show \'Ask about price\'.')}${f('pl-rentnote', 'Rent note', it.rentNote, 'text', 'e.g. all utilities included')}
+          ${f('pl-rent', 'Total monthly price', it.rent, 'number', 'Rent plus every required monthly fee (like a flat utility or trash fee). Colorado requires ads to show one total price. Shown only when available.')}${f('pl-sale', 'Sale price (if for sale)', it.salePrice, 'number', 'Leave blank to show \'Ask about price\'.')}${f('pl-rentnote', 'Rent note', it.rentNote, 'text', 'e.g. all utilities included')}
           ${f('pl-availnote', 'Availability note', it.availableNote, 'text', 'e.g. Available December 1, or Limited space', true)}
           ${f('pl-apply', 'Apply link', it.applyUrl, 'text', 'Innago or other application link. Blank = the Call / Email buttons only.', true)}
           <div class="field full"><label>Description</label><textarea id="pl-notes" rows="3">${esc(it.notes || '')}</textarea></div>
@@ -7968,6 +7971,34 @@
       </div>`}`;
   }
 
+  // Colorado HB26-1196 (C.R.S. 38-12-904(1.7)): every rental application must say what the landlord
+  // will look at, the factors used, and whether a screening company is used. Keep in step with the
+  // copy on the TLDR listings site and the text pasted into Innago.
+  const APPLY_URL = 'https://my.innago.com/a/M2P3Rl0S1bT';
+  const SCREENING_NOTICE_HTML = `
+    <h2 style="margin-top:0;">Tenant screening notice</h2>
+    <p>Colorado law asks every landlord to tell you this before you apply (C.R.S. 38-12-904).</p>
+    <h3>What we will look at</h3>
+    <ul>
+      <li><strong>Your rental history.</strong> Where you have lived, what past landlords say, and whether you have been evicted. We may look up eviction cases in public court records.</li>
+      <li><strong>Your income.</strong> Pay stubs, benefit letters, or a housing voucher, to see that you can pay your share of the rent.</li>
+    </ul>
+    <h3>What we do not look at</h3>
+    <p>We do not pull a credit report, and we do not run a criminal background check.</p>
+    <h3>Screening company</h3>
+    <p>We do not use a third-party tenant screening service. We review every application ourselves. Applications are collected through Innago, the rental software we use; Innago does not screen or score you for us.</p>
+    <h3>Good to know</h3>
+    <ul>
+      <li>If you use a housing voucher or other rent help, we look only at the part of the rent you pay.</li>
+      <li>If we turn down your application, we will tell you why in writing.</li>
+    </ul>`;
+  function renderScreeningNotice() {
+    app.innerHTML = header() + `<div class="card" style="max-width:640px;">${SCREENING_NOTICE_HTML}
+      <div class="btn-row" style="margin-top:1.25rem;"><a class="btn btn-primary" href="${APPLY_URL}" target="_blank" rel="noopener">I've read this. Open the application</a></div>
+      <p class="hint" style="margin-top:0.75rem;">Questions before you apply? Ask us before you fill it out.</p></div>`;
+    window.scrollTo(0, 0);
+  }
+
   function renderBadLink() {
     app.innerHTML = header() + `<p class="hint">This link looks incomplete or was cut off when it was copied. Ask for the link to be resent, or paste the whole thing.</p>`;
   }
@@ -9156,6 +9187,10 @@ ${steps(0, LL_STEPS)}
       const label = dep.label || 'Deposit';
       if (amt <= 0) warns.push(label + ' is $0.');
       if (rent > 0 && amt > rent * 2 && dep.status === 'nonrefundable') warns.push(label + ' of ' + fmtMoney(amt) + ' is more than twice the rent. Check for a typo.');
+      if (dep.status === 'nonrefundable' && !/pet/i.test(dep.label || '')) {
+        if (/clean|carpet|paint|turn ?over|wear|redecor|rekey|re-key|repair|damage|move.?out/i.test(dep.label || '')) errors.push(label + ' can\'t be a non-refundable fee. Since 2026 Colorado voids any charge for cleaning or repairs from normal wear and tear (HB25-1249). Make it part of the refundable deposit instead.');
+        else warns.push(label + ' is a non-refundable fee. Colorado only allows it for something you actually provide (HB25-1090), not for your own upkeep, common areas, or property taxes, and any required fee must be in the total price you advertise.');
+      }
       if (dep.status === 'plan') {
         const plan = dep.plan || [];
         const scheduled = (parseFloat(dep.down) || 0) + plan.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
